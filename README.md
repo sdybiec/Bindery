@@ -66,7 +66,7 @@ Bindery is one of four related EMF projects:
 
 Bindery is in design, and the API is not yet stable. The draft specification is in [docs/spec](docs/spec/README.md), and the logo and brand files are in [docs/brand](docs/brand/USAGE.md).
 
-The core bundle, `com.humanfactor.bindery.core`, has the EDocument API, the engine registry and the error catalog. The XMI engine, `com.humanfactor.bindery.engine.xmi`, covers New, Open, Save, Save As..., Save On... and Close; Tessera partitioning (FS-03) and attachments (FS-04) are not in it yet.
+The core bundle, `com.humanfactor.bindery.core`, has the EDocument API, the engine registry and the error catalog. The XMI engine, `com.humanfactor.bindery.engine.xmi`, covers New, Open, Save, Save As..., Save On... and Close, and partitions documents with Tessera (FS-03) for content types that register partition boundaries. Attachments (FS-04) are not in it yet.
 
 ## Build
 

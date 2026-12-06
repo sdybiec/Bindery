@@ -1,9 +1,17 @@
 package com.humanfactor.bindery.engine.xmi;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
+import org.eclipse.emf.common.CommonPlugin;
 import org.eclipse.emf.common.util.BasicMonitor;
 import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
@@ -25,7 +33,8 @@ import com.humanfactor.bindery.core.EDocumentWarningHandler;
  * directory tree, and its URIs use the {@code file:} and {@code platform:/resource} schemes (SPI-01,
  * SPI-02).
  * <p>
- * Not yet here: Tessera partitioning (FS-03) and attachments (FS-04).
+ * Documents whose content type has boundaries in {@link XmiPartitioning} are partitioned with Tessera
+ * (FS-03): see 02-engines.md, Partitioning. Not yet here: attachments (FS-04).
  */
 public class XmiDocumentEngine implements EDocumentEngine {
 
@@ -33,6 +42,7 @@ public class XmiDocumentEngine implements EDocumentEngine {
 	public static final String ID = "xmi";
 
 	private final Supplier<EDocumentEngines> engines;
+	private final Supplier<XmiPartitioning> partitioning;
 	private final Map<URI, XmiDocument> openDocuments = new HashMap<>();
 	private final XmiNamespace namespace = new XmiNamespace(this);
 
@@ -43,7 +53,15 @@ public class XmiDocumentEngine implements EDocumentEngine {
 
 	/** Creates the engine for a given registry, which Save On... uses to find the target engine. */
 	public XmiDocumentEngine(Supplier<EDocumentEngines> engines) {
+		this(engines, XmiPartitioning::getDefault);
+	}
+
+	/**
+	 * Creates the engine for a given registry and given partition boundaries (FS-03).
+	 */
+	public XmiDocumentEngine(Supplier<EDocumentEngines> engines, Supplier<XmiPartitioning> partitioning) {
 		this.engines = engines;
+		this.partitioning = partitioning;
 	}
 
 	@Override
@@ -70,6 +88,10 @@ public class XmiDocumentEngine implements EDocumentEngine {
 	/**
 	 * New (SPI-03): writes a new XMI document holding {@code root} and opens it. If a document already
 	 * exists at {@code uri}, the warning handler is asked whether to replace it (EDOC-103).
+	 * <p>
+	 * If the root's content type has partition boundaries, the document is written partitioned (FS-03):
+	 * a descriptor at {@code uri} and its partitions in the sibling folder named after it, which replacing
+	 * empties first.
 	 *
 	 * @throws EDocumentException EDOC-103 if replacing was cancelled, which leaves the existing document
 	 *                            as it was; EDOC-102 if this engine does not take {@code uri}
@@ -81,10 +103,14 @@ public class XmiDocumentEngine implements EDocumentEngine {
 			throw new IllegalArgumentException("A new document needs a root element");
 		}
 		checkAddress(uri);
-		if (exists(uri)) {
+		String contentType = root.eClass().getEPackage().getNsURI();
+		TesseraModel model = partitioning.get().isPartitioned(contentType)
+				? newModel(PartitionDescriptor.folderFor(uri), contentType)
+				: null;
+		if (exists(uri) || model != null && exists(model.folder())) {
 			EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
 		}
-		XmiDocument document = new XmiDocument(this, uri, options);
+		XmiDocument document = new XmiDocument(this, uri, options, model);
 		document.create(root, monitor(monitor));
 		openDocuments.put(uri, document);
 		return document;
@@ -92,9 +118,14 @@ public class XmiDocumentEngine implements EDocumentEngine {
 
 	/**
 	 * Open (SPI-03). If the document is already open, returns the open document (EDOC-105).
+	 * <p>
+	 * A file whose root element is in the descriptor namespace opens as a partitioned document (FS-03),
+	 * found by reading the first lines of the file. Any other file opens as one XMI file, and stays one
+	 * until Save As....
 	 *
 	 * @throws EDocumentException EDOC-101, EDOC-201, EDOC-301, EDOC-302 or EDOC-502; EDOC-303 if
-	 *                            references could not be resolved and the warning handler cancelled
+	 *                            references could not be resolved and the warning handler cancelled;
+	 *                            EDOC-304 if the root partition of a partitioned document is missing
 	 */
 	@Override
 	public synchronized EDocument open(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
@@ -103,10 +134,44 @@ public class XmiDocumentEngine implements EDocumentEngine {
 		if (open != null) {
 			return open;
 		}
-		XmiDocument document = new XmiDocument(this, uri, options);
-		document.load(monitor(monitor));
+		if (!exists(uri)) {
+			throw diagnostic(EDocumentError.NOT_FOUND, uri).toException();
+		}
+		XmiDocument document;
+		if (PartitionDescriptor.isDescriptor(URIConverter.INSTANCE, uri)) {
+			PartitionDescriptor.Contents contents;
+			try {
+				contents = PartitionDescriptor.read(uri);
+			} catch (IOException | RuntimeException e) {
+				throw diagnostic(EDocumentError.UNREADABLE, uri).value("detail", "its partition descriptor is not valid")
+						.cause(e).toException();
+			}
+			TesseraModel model = newModel(PartitionDescriptor.folderOf(uri, contents), contents.contentType());
+			document = new XmiDocument(this, uri, options, model);
+			document.loadPartitioned(contents.rootPartition(), monitor(monitor));
+		} else {
+			String contentType = partitionableContentType(uri);
+			TesseraModel model = contentType == null ? null
+					: newModel(PartitionDescriptor.folderFor(uri), contentType);
+			document = new XmiDocument(this, uri, options, model);
+			document.load(monitor(monitor));
+		}
 		openDocuments.put(uri, document);
 		return document;
+	}
+
+	/** @return the content type with partition boundaries the plain file at {@code uri} has, or {@code null} */
+	private String partitionableContentType(URI uri) {
+		for (String contentType : partitioning.get().getContentTypes()) {
+			if (PartitionDescriptor.hasRootNamespace(URIConverter.INSTANCE, uri, contentType)) {
+				return contentType;
+			}
+		}
+		return null;
+	}
+
+	private TesseraModel newModel(URI folder, String contentType) {
+		return new TesseraModel(folder, partitioning.get().getBoundaries(contentType));
 	}
 
 	/** @return the registry that Save On... uses to find the target engine */
@@ -126,6 +191,47 @@ public class XmiDocumentEngine implements EDocumentEngine {
 
 	boolean exists(URI uri) {
 		return URIConverter.INSTANCE.exists(uri, null);
+	}
+
+	/** Deletes a partition folder and everything in it, if it exists. */
+	void deleteFolder(URI folder) throws IOException {
+		Path path = path(folder);
+		if (path == null || !Files.exists(path)) {
+			return;
+		}
+		try (Stream<Path> files = Files.walk(path)) {
+			for (Path file : files.sorted(Comparator.reverseOrder()).toList()) {
+				Files.delete(file);
+			}
+		}
+	}
+
+	void deleteFolderQuietly(URI folder) {
+		try {
+			deleteFolder(folder);
+		} catch (IOException e) {
+			// Best effort, after a failed Save As...: the error that caused it is what gets reported.
+		}
+	}
+
+	/** Copies a partition folder and everything in it to {@code to}, which must not exist. */
+	void copyFolder(URI from, URI to) throws IOException {
+		Path source = path(from);
+		Path target = path(to);
+		if (source == null || target == null) {
+			throw new IOException("Partition folders must be files: " + from + ", " + to);
+		}
+		try (Stream<Path> files = Files.walk(source)) {
+			for (Path file : files.toList()) {
+				Files.copy(file, target.resolve(source.relativize(file).toString()), StandardCopyOption.COPY_ATTRIBUTES);
+			}
+		}
+	}
+
+	/** @return the file system path of a {@code file:} or {@code platform:/resource} URI, or {@code null} */
+	static Path path(URI uri) {
+		URI file = uri.isFile() ? uri : CommonPlugin.resolve(uri);
+		return file.isFile() ? Paths.get(file.toFileString()) : null;
 	}
 
 	void checkAddress(URI uri) throws EDocumentException {

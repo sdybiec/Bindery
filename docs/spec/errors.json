@@ -366,7 +366,7 @@
         "emfstore",
         "cdo"
       ],
-      "message": "{uri} has {count} validation errors and was not saved.",
+      "message": "{uri} has {count} validation {count:error/errors} and was not saved.",
       "placeholders": [
         "count",
         "uri"
@@ -503,7 +503,7 @@
         "vellum",
         "emfstore"
       ],
-      "message": "Update found {count} conflicts in {uri}.",
+      "message": "Update found {count} {count:conflict/conflicts} in {uri}.",
       "placeholders": [
         "count",
         "uri"

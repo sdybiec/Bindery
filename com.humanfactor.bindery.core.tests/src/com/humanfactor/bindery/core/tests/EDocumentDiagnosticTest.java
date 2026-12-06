@@ -107,4 +107,24 @@ class EDocumentDiagnosticTest {
 		assertEquals("2 files", EDocumentMessages.fill(template, Map.of("n", 2L)));
 		assertEquals("{n} {n:file/files}", EDocumentMessages.fill(template, Map.of()));
 	}
+
+	@Test
+	void edoc405_oneValidationErrorIsSingular() {
+		assertEquals("Orders has 1 validation error and was not saved.",
+				EDocumentDiagnostic.of(EDocumentError.INVALID_MODEL).document(ORDERS).value("count", 1).build()
+						.getMessage());
+		assertEquals("Orders has 3 validation errors and was not saved.",
+				EDocumentDiagnostic.of(EDocumentError.INVALID_MODEL).document(ORDERS).value("count", 3).build()
+						.getMessage());
+	}
+
+	@Test
+	void edoc702_oneConflictIsSingular() {
+		assertEquals("Update found 1 conflict in Orders.",
+				EDocumentDiagnostic.of(EDocumentError.MERGE_NEEDED).document(ORDERS).value("count", 1).build()
+						.getMessage());
+		assertEquals("Update found 4 conflicts in Orders.",
+				EDocumentDiagnostic.of(EDocumentError.MERGE_NEEDED).document(ORDERS).value("count", 4).build()
+						.getMessage());
+	}
 }

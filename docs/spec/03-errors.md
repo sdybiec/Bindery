@@ -51,7 +51,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-402 | Read-only | Error | All | {uri} is read-only. | Save As... a new document |
 | EDOC-403 | Changed elsewhere | Warning | FS | {uri} changed on disk after it was opened. | Overwrite, reload, or Save As... |
 | EDOC-404 | Attachment not saved | Error | All | Attachment {name} could not be stored with {uri}. | Retry, or remove the attachment |
-| EDOC-405 | Invalid model | Error | All | {uri} has {count} validation errors and was not saved. | Fix the errors, then save |
+| EDOC-405 | Invalid model | Error | All | {uri} has {count} validation {count:error/errors} and was not saved. | Fix the errors, then save |
 
 ## Access (5xx)
 
@@ -74,7 +74,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | Code | Name | Severity | Engines | Message | Recovery |
 | --- | --- | --- | --- | --- | --- |
 | EDOC-701 | Commit refused | Error | CDO | Your changes to {uri} conflict with changes committed by {user}. | Roll back, or reload and reapply |
-| EDOC-702 | Merge needed | Warning | Offline | Update found {count} conflicts in {uri}. | Resolve the conflicts, then commit |
+| EDOC-702 | Merge needed | Warning | Offline | Update found {count} {count:conflict/conflicts} in {uri}. | Resolve the conflicts, then commit |
 | EDOC-703 | Out of date | Error | Offline | {uri} is behind the server. | Update, then commit |
 | EDOC-704 | Locked | Error | CDO | {element} in {uri} is locked by {user}. | Wait, or ask {user} to release it |
 

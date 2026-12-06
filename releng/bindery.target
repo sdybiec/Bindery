@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <?pde version="3.8"?>
-<!-- Bindery target platform: Eclipse 2025-09 (4.37), docs/spec/00-overview.md#platform.
-     Cambium joins here once an engine needs it (open-questions.md, Cambium dependency). -->
+<!-- Bindery target platform: Eclipse 2025-09 (4.37), docs/spec/00-overview.md#platform. -->
 <target name="Bindery (Eclipse 2025-09)" sequenceNumber="1">
   <locations>
     <location includeAllPlatforms="false" includeConfigurePhase="false" includeMode="planner" includeSource="true" type="InstallableUnit">
@@ -11,6 +10,9 @@
       <unit id="org.eclipse.emf.ecore" version="0.0.0"/>
       <unit id="org.eclipse.emf.ecore.xmi" version="0.0.0"/>
       <unit id="org.eclipse.emf.edit" version="0.0.0"/>
+      <!-- Cambium needs these two (SPI-05): its bundle imports org.eclipse.emf.codegen.ecore.genmodel and org.slf4j. -->
+      <unit id="org.eclipse.emf.codegen.ecore" version="0.0.0"/>
+      <unit id="slf4j.api" version="0.0.0"/>
       <unit id="org.eclipse.equinox.launcher" version="0.0.0"/>
       <unit id="com.google.gson" version="0.0.0"/>
       <unit id="junit-jupiter-api" version="0.0.0"/>
@@ -20,6 +22,18 @@
       <unit id="junit-platform-suite-api" version="0.0.0"/>
       <unit id="junit-platform-suite-engine" version="0.0.0"/>
       <unit id="junit-platform-suite-commons" version="0.0.0"/>
+    </location>
+    <!-- Cambium (SPI-05), pinned: its private 4.2.x releases would sort higher (00-overview.md, Platform). Its
+         dependencies come from the Eclipse release above, not from Maven. -->
+    <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" missingManifest="error" type="Maven">
+      <dependencies>
+        <dependency>
+          <groupId>com.humanfactor.emf</groupId>
+          <artifactId>emodel</artifactId>
+          <version>1.0.0</version>
+          <type>jar</type>
+        </dependency>
+      </dependencies>
     </location>
     <!-- Tessera 2.0.0 is not released, so a build of it is vendored (FS-03, releng/vendor/tessera.properties,
          tools/vendor_tessera.py). Replace with a Maven location once it is on Maven Central. -->

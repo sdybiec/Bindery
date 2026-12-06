@@ -13,6 +13,15 @@ The filesystem engine stores each document as XMI files on disk. It is the defau
 
 The namespace (SPI-01) is the file system's own directory tree, and document URIs use the `file:` or `platform:/resource` schemes.
 
+### Upgrading (SPI-05)
+
+- **Upgraders.** The engine asks the Cambium upgraders in `XmiUpgrading`: one `EModelEvolutionModelUpgrader` for each evolution in Cambium's global registry, which in Eclipse Cambium fills from its `emodel_evolution` and `emodel_migrator` extension points, plus any registered with `XmiUpgrading.register`.
+- **Asking first.** Before loading, Open reads the root element's namespace, the document's content type (SPI-08), from the first lines of the file, and asks each upgrader's `needsUpgrade`. If one needs it, Open asks the warning handler (EDOC-202, with `{from}` and `{to}` as the version segments of the two nsURIs). Cancelling fails Open with EDOC-202, before Cambium runs. Continuing installs Bindery's upgrading URI handler on the document's resource set, and Cambium upgrades the file as it loads, reporting progress to Open's monitor.
+- **After an upgrade.** The file on disk is not written by Open. The upgraded document needs a save (`isSaveNeeded()` is true) until Save, Save As... or Close with SAVE writes it at the new version.
+- **Referenced documents.** A file the document references that needs an upgrade is upgraded in memory without asking, because it is not the document being opened. It is read-only in the document's editing domain and is never written: it belongs to another document, which is upgraded when it is opened itself.
+- **Failures.** If Cambium fails, Open fails with EDOC-203. Until Cambium names the failing step, `{step}` carries Cambium's message ([open-questions.md](open-questions.md), Upgrade errors).
+- **Partitioned documents.** Open reads a partitioned document's content type from its descriptor. Until the old version's fate is decided ([open-questions.md](open-questions.md)), a partitioned document that needs an upgrade fails Open with EDOC-202 and is not upgraded; Partitioning, below, describes the upgrade.
+
 ### Partitioning (FS-03)
 
 A partitioned document is stored as a descriptor file and a folder of partitions beside it:

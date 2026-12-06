@@ -51,6 +51,7 @@ public class XmiDocumentEngine implements EDocumentEngine {
 
 	private final Supplier<EDocumentEngines> engines;
 	private final Supplier<XmiPartitioning> partitioning;
+	private final Supplier<XmiUpgrading> upgrading;
 	private final Map<URI, XmiDocument> openDocuments = new HashMap<>();
 	private final XmiNamespace namespace = new XmiNamespace(this);
 
@@ -68,8 +69,17 @@ public class XmiDocumentEngine implements EDocumentEngine {
 	 * Creates the engine for a given registry and given partition boundaries (FS-03).
 	 */
 	public XmiDocumentEngine(Supplier<EDocumentEngines> engines, Supplier<XmiPartitioning> partitioning) {
+		this(engines, partitioning, XmiUpgrading::getDefault);
+	}
+
+	/**
+	 * Creates the engine for a given registry, partition boundaries (FS-03) and Cambium upgraders (SPI-05).
+	 */
+	public XmiDocumentEngine(Supplier<EDocumentEngines> engines, Supplier<XmiPartitioning> partitioning,
+			Supplier<XmiUpgrading> upgrading) {
 		this.engines = engines;
 		this.partitioning = partitioning;
+		this.upgrading = upgrading;
 	}
 
 	@Override
@@ -118,7 +128,7 @@ public class XmiDocumentEngine implements EDocumentEngine {
 		if (exists(uri) || model != null && exists(model.folder())) {
 			EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
 		}
-		XmiDocument document = new XmiDocument(this, uri, options, model);
+		XmiDocument document = new XmiDocument(this, uri, options, model, upgrading.get());
 		document.create(root, monitor(monitor));
 		openDocuments.put(uri, document);
 		return document;
@@ -130,8 +140,17 @@ public class XmiDocumentEngine implements EDocumentEngine {
 	 * A file whose root element is in the descriptor namespace opens as a partitioned document (FS-03),
 	 * found by reading the first lines of the file. Any other file opens as one XMI file, and stays one
 	 * until Save As....
+	 * <p>
+	 * If the root element's namespace is an older version of a metamodel that a Cambium upgrader in
+	 * {@link XmiUpgrading} knows (SPI-05), the warning handler is asked first (EDOC-202). If it continues,
+	 * Cambium upgrades the file as it loads, and the document needs a save; the file is not written until
+	 * then. Referenced files of older versions are upgraded in memory without asking, and are read-only.
+	 * A partitioned document that needs an upgrade cannot be opened yet: 02-engines.md, Partitioning,
+	 * describes the upgrade, and where the old version goes is an open question.
 	 *
-	 * @throws EDocumentException EDOC-101, EDOC-201, EDOC-301, EDOC-302 or EDOC-502; EDOC-303 if
+	 * @throws EDocumentException EDOC-202 if the document needs an upgrade and the warning handler
+	 *                            cancelled, or it is partitioned; EDOC-203 if Cambium failed;
+	 *                            EDOC-101, EDOC-201, EDOC-301, EDOC-302 or EDOC-502; EDOC-303 if
 	 *                            references could not be resolved and the warning handler cancelled;
 	 *                            EDOC-304 if the root partition of a partitioned document is missing
 	 */
@@ -154,15 +173,26 @@ public class XmiDocumentEngine implements EDocumentEngine {
 				throw diagnostic(EDocumentError.UNREADABLE, uri).value("detail", "its partition descriptor is not valid")
 						.cause(e).toException();
 			}
+			XmiUpgrading.Upgrade upgrade = upgrading.get().find(contents.contentType());
+			if (upgrade != null) {
+				throw upgradeNeeded(uri, upgrade).toException();
+			}
 			TesseraModel model = newModel(PartitionDescriptor.folderOf(uri, contents), contents.contentType());
-			document = new XmiDocument(this, uri, options, model);
+			document = new XmiDocument(this, uri, options, model, upgrading.get());
 			document.loadPartitioned(contents.rootPartition(), monitor(monitor));
 		} else {
-			String contentType = partitionableContentType(uri);
-			TesseraModel model = contentType == null ? null
-					: newModel(PartitionDescriptor.folderFor(uri), contentType);
-			document = new XmiDocument(this, uri, options, model);
-			document.load(monitor(monitor));
+			XmiUpgrading upgraders = upgrading.get();
+			String contentType = RootNamespace.of(URIConverter.INSTANCE, uri);
+			XmiUpgrading.Upgrade upgrade = upgraders.isEmpty() ? null : upgraders.find(contentType);
+			if (upgrade != null) {
+				EDocumentWarningHandler.confirm(options, upgradeNeeded(uri, upgrade).build());
+				contentType = upgrade.to();
+			}
+			TesseraModel model = contentType != null && partitioning.get().isPartitioned(contentType)
+					? newModel(PartitionDescriptor.folderFor(uri), contentType)
+					: null;
+			document = new XmiDocument(this, uri, options, model, upgraders);
+			document.load(upgrade, monitor(monitor));
 		}
 		openDocuments.put(uri, document);
 		return document;
@@ -173,14 +203,10 @@ public class XmiDocumentEngine implements EDocumentEngine {
 		return options == null || !Boolean.FALSE.equals(options.get(OPTION_PARTITIONED));
 	}
 
-	/** @return the content type with partition boundaries the plain file at {@code uri} has, or {@code null} */
-	private String partitionableContentType(URI uri) {
-		for (String contentType : partitioning.get().getContentTypes()) {
-			if (PartitionDescriptor.hasRootNamespace(URIConverter.INSTANCE, uri, contentType)) {
-				return contentType;
-			}
-		}
-		return null;
+	/** EDOC-202: the document at {@code uri} uses an older version of its metamodel. */
+	private EDocumentDiagnostic.Builder upgradeNeeded(URI uri, XmiUpgrading.Upgrade upgrade) {
+		return diagnostic(EDocumentError.UPGRADE_NEEDED, uri).value("from", upgrade.fromVersion())
+				.value("to", upgrade.toVersion());
 	}
 
 	private TesseraModel newModel(URI folder, String contentType) {

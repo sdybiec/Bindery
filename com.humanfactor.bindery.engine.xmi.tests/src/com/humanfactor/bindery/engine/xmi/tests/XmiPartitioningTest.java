@@ -296,6 +296,64 @@ class XmiPartitioningTest {
 		assertEquals("Section 1", sections(target.getRoot()).get(1).eGet(sectionName));
 	}
 
+	static final Map<String, Object> ONE_FILE = Map.of(XmiDocumentEngine.OPTION_PARTITIONED, Boolean.FALSE);
+
+	@Test
+	void fs03_saveAsToOneFileKeepsTheObjectsAndLeavesTheOriginal() throws Exception {
+		EDocument doc = engine.create(uri("Orders.shelf"), newShelf("Main", 3), Map.of(), null);
+		EObject root = doc.getRoot();
+		EObject second = sections(root).get(1);
+		renameSection(doc, 1, "Unsaved");
+		doc.saveAs(uri("Single.shelf"), ONE_FILE, null);
+
+		assertEquals(uri("Single.shelf"), doc.getURI());
+		assertFalse(doc.isSaveNeeded());
+		assertTrue(root == doc.getRoot() && second == sections(doc.getRoot()).get(1), "the same objects");
+		assertFalse(Files.exists(dir.resolve("Single.shelf.partitions")));
+		String file = Files.readString(dir.resolve("Single.shelf"));
+		assertTrue(file.contains("Unsaved") && file.contains("Section 2") && !file.contains(DESCRIPTOR_NS), file);
+
+		// Editing goes on in the one file, with the command history kept.
+		renameSection(doc, 0, "Later");
+		doc.getEditingDomain().getCommandStack().undo();
+		doc.getEditingDomain().getCommandStack().undo();
+		assertEquals("Section 1", second.eGet(sectionName));
+		doc.getEditingDomain().getCommandStack().redo();
+		execute(doc, AddCommand.create(doc.getEditingDomain(), doc.getRoot(), sections, newSection("Added")));
+		doc.save(Map.of(), null);
+		assertFalse(Files.exists(dir.resolve("Single.shelf.partitions")));
+		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
+
+		EDocument single = engine.open(uri("Single.shelf"), Map.of(), null);
+		assertEquals(List.of("Section 0", "Unsaved", "Section 2", "Added"),
+				sections(single.getRoot()).stream().map(o -> o.eGet(sectionName)).toList());
+		assertEquals("Section 2", ((EObject) single.getRoot().eGet(favorite)).eGet(sectionName));
+		EDocument original = engine.open(uri("Orders.shelf"), Map.of(), null);
+		assertEquals("Section 1", sections(original.getRoot()).get(1).eGet(sectionName));
+	}
+
+	@Test
+	void fs03_aDocumentSavedToOneFileCanBePartitionedAgain() throws Exception {
+		EDocument doc = engine.create(uri("Orders.shelf"), newShelf("Main", 2), Map.of(), null);
+		doc.saveAs(uri("Single.shelf"), ONE_FILE, null);
+		doc.saveAs(uri("Again.shelf"), Map.of(), null);
+		assertEquals(3, partitionFiles("Again.shelf").size());
+		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
+		assertEquals("Section 1", sections(engine.open(uri("Again.shelf"), Map.of(), null).getRoot()).get(1)
+				.eGet(sectionName));
+	}
+
+	@Test
+	void fs03_newAndSaveOnWriteOneFileWhenAsked() throws Exception {
+		EDocument doc = engine.create(uri("Single.shelf"), newShelf("Main", 2), ONE_FILE, null);
+		assertFalse(Files.exists(dir.resolve("Single.shelf.partitions")));
+		assertFalse(Files.readString(dir.resolve("Single.shelf")).contains(DESCRIPTOR_NS));
+
+		EDocument target = doc.saveOn(uri("Target.shelf"), ONE_FILE, null);
+		assertFalse(Files.exists(dir.resolve("Target.shelf.partitions")));
+		assertEquals("Section 1", sections(target.getRoot()).get(1).eGet(sectionName));
+	}
+
 	@Test
 	void fs03_closeReleasesTheModel() throws Exception {
 		EDocument doc = engine.create(uri("Orders.shelf"), newShelf("Main", 2), Map.of(), null);

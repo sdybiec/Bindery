@@ -97,10 +97,14 @@ final class TesseraModel {
 		return URI.decode(partitionUri.trimFileExtension().lastSegment());
 	}
 
-	/** Close: drops the model from memory and leaves its files as they are. */
+	/**
+	 * Close, and Save As... to one file: drops the model from Tessera's bookkeeping and leaves its files as
+	 * they are. The document is no longer partitioned afterwards.
+	 */
 	void release() {
 		if (root != null) {
 			manager.releaseModel(root);
+			root = null;
 		}
 	}
 }

@@ -19,6 +19,7 @@ import org.eclipse.emf.common.util.BasicMonitor;
 import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
@@ -39,6 +40,7 @@ import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.emf.partitioning.concurrency.ConflictException;
 import com.humanfactor.emf.partitioning.core.PartitionReadException;
+import com.humanfactor.emf.partitioning.eviction.DefaultEvictionManager;
 
 /**
  * A document stored by the {@link XmiDocumentEngine}: a root XMI resource (SPI-04) and any resources
@@ -291,11 +293,16 @@ final class XmiDocument implements EDocument {
 	public void saveAs(URI newUri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkOpen();
 		engine.checkAddress(newUri);
-		if (engine.exists(newUri) || model != null && engine.exists(PartitionDescriptor.folderFor(newUri))) {
+		boolean partition = model != null && XmiDocumentEngine.partitionedOption(options);
+		if (engine.exists(newUri) || partition && engine.exists(PartitionDescriptor.folderFor(newUri))) {
 			EDocumentWarningHandler.confirm(options, engine.diagnostic(EDocumentError.ALREADY_EXISTS, newUri).build());
 		}
-		if (model != null) {
+		if (partition) {
 			saveAsPartitioned(newUri, monitor);
+			return;
+		}
+		if (isPartitioned()) {
+			saveAsOneFile(newUri, monitor);
 			return;
 		}
 		URI oldUri = uri;
@@ -353,6 +360,66 @@ final class XmiDocument implements EDocument {
 		uri = newUri;
 		timeStamps.clear();
 		recordTimeStamp(uri);
+		recordLoadedTimeStamps();
+		((BasicCommandStack) editingDomain.getCommandStack()).saveIsDone();
+		engine.moved(oldUri, newUri, this);
+	}
+
+	/**
+	 * Save As... with {@link XmiDocumentEngine#OPTION_PARTITIONED} {@code false}, for a partitioned document
+	 * (FS-03, unpartitioning): loads every partition and writes the whole model to one XMI file at
+	 * {@code newUri}. The open document then follows that file with the same objects, so its editors and
+	 * command history stay valid, and Tessera releases the model. The original descriptor and folder are
+	 * left as they were. This needs memory for the whole model.
+	 * <p>
+	 * The file is written from a copy first, so a failure leaves the open document as it was.
+	 */
+	private void saveAsOneFile(URI newUri, Monitor progress) throws EDocumentException {
+		Monitor monitor = progress != null ? progress : new BasicMonitor();
+		monitor.beginTask("Saving " + getDisplayName(), 2);
+		EObject root = getRoot();
+		try (DefaultEvictionManager.Operation operation = model.manager().operation()) {
+			EcoreUtil.resolveAll(root);
+		} catch (PartitionReadException e) {
+			monitor.done();
+			throw engine.diagnostic(EDocumentError.MISSING_PARTITION, uri)
+					.value("partition", model.partitionId(e.partitionUri())).cause(e).toException();
+		}
+		monitor.worked(1);
+		Resource copy = createFromGlobalRegistry(newUri);
+		if (copy == null) {
+			copy = new XMIResourceImpl(newUri);
+		}
+		copy.getContents().add(EcoreUtil.copy(root));
+		try {
+			copy.save(SAVE_OPTIONS);
+		} catch (IOException | RuntimeException e) {
+			throw saveFailure(e);
+		} finally {
+			copy.getContents().clear();
+			monitor.done();
+		}
+
+		// Move the model's own objects out of their partitions into one resource, as the file holds them.
+		List<EObject> fragmentRoots = new ArrayList<>();
+		for (java.util.Iterator<EObject> all = root.eAllContents(); all.hasNext();) {
+			EObject object = all.next();
+			if (((InternalEObject) object).eDirectResource() != null) {
+				fragmentRoots.add(object);
+			}
+		}
+		Resource single = newResource(newUri);
+		for (EObject fragmentRoot : fragmentRoots) {
+			((InternalEObject) fragmentRoot).eDirectResource().getContents().remove(fragmentRoot);
+		}
+		single.getContents().add(root);
+		single.setModified(false);
+		model.release();
+
+		URI oldUri = uri;
+		rootResource = single;
+		uri = newUri;
+		timeStamps.clear();
 		recordLoadedTimeStamps();
 		((BasicCommandStack) editingDomain.getCommandStack()).saveIsDone();
 		engine.moved(oldUri, newUri, this);

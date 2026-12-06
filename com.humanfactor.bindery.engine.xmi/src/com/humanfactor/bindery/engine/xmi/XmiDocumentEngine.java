@@ -41,6 +41,14 @@ public class XmiDocumentEngine implements EDocumentEngine {
 	/** The engine's short ID. */
 	public static final String ID = "xmi";
 
+	/**
+	 * Option for New, Save As... and Save On... (FS-03): {@link Boolean#FALSE} writes one XMI file even when
+	 * the content type has partition boundaries. Save As... of a partitioned document with this option loads
+	 * every partition, so it needs memory for the whole model. Absent or {@link Boolean#TRUE}, a content
+	 * type with boundaries is written partitioned.
+	 */
+	public static final String OPTION_PARTITIONED = "com.humanfactor.bindery.engine.xmi.partitioned";
+
 	private final Supplier<EDocumentEngines> engines;
 	private final Supplier<XmiPartitioning> partitioning;
 	private final Map<URI, XmiDocument> openDocuments = new HashMap<>();
@@ -104,7 +112,7 @@ public class XmiDocumentEngine implements EDocumentEngine {
 		}
 		checkAddress(uri);
 		String contentType = root.eClass().getEPackage().getNsURI();
-		TesseraModel model = partitioning.get().isPartitioned(contentType)
+		TesseraModel model = partitionedOption(options) && partitioning.get().isPartitioned(contentType)
 				? newModel(PartitionDescriptor.folderFor(uri), contentType)
 				: null;
 		if (exists(uri) || model != null && exists(model.folder())) {
@@ -158,6 +166,11 @@ public class XmiDocumentEngine implements EDocumentEngine {
 		}
 		openDocuments.put(uri, document);
 		return document;
+	}
+
+	/** @return whether {@code options} let a content type with boundaries be written partitioned */
+	static boolean partitionedOption(Map<String, ?> options) {
+		return options == null || !Boolean.FALSE.equals(options.get(OPTION_PARTITIONED));
 	}
 
 	/** @return the content type with partition boundaries the plain file at {@code uri} has, or {@code null} */

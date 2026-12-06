@@ -35,9 +35,20 @@ The filesystem engine extends the base SPI directly. Vellum, EMFStore, and CDO e
 | Root resource | The one EMF Resource that holds the document's root element; other resources (such as Tessera partitions) hang off it |
 | Content type | The versioned nsURI of the document's metamodel, used to pick editors and Cambium migrations |
 | Namespace | The hierarchical, directory-like structure an engine uses to name and find documents |
-| Cambium | The model-migration component that upgrades instances to newer metamodel versions |
+| Cambium | The model-migration component that upgrades instances to newer metamodel versions ([EMF-Model-Evolution](https://github.com/sdybiec/EMF-Model-Evolution), formerly `com.humanfactor.emf.emodel`) |
 | Tessera | The model-partitioning component that splits large XMI documents across files |
 | EMFStore-NG | The codebase behind Vellum; not the same as EMFStore |
+
+## Platform
+
+Bindery targets Eclipse 2025-09 and Java 17 or 21. [open-questions.md](open-questions.md) tracks which Java version the bundles require.
+
+## Prior work
+
+Bindery starts from the earlier EDocument framework ([sdybiec/EDocument](https://github.com/sdybiec/EDocument)). Bindery is a new codebase laid out as this specification describes. Code is ported from EDocument one piece at a time, and each piece is checked against the spec and given tests as it comes in. Nothing is carried over wholesale.
+
+- Model migration comes from Cambium. EDocument's `com.humanfactor.emf.upgrade` bundle is not ported; Cambium replaces it.
+- EDocument behavior that this specification does not describe is listed in [open-questions.md](open-questions.md) until it is added here or dropped.
 
 ## Naming conventions
 

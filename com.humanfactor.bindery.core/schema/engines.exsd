@@ -1,0 +1,48 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<schema targetNamespace="com.humanfactor.bindery.core" xmlns="http://www.w3.org/2001/XMLSchema">
+<annotation>
+   <appInfo>
+      <meta.schema plugin="com.humanfactor.bindery.core" id="engines" name="Bindery persistence engines"/>
+   </appInfo>
+   <documentation>
+      Registers a Bindery persistence engine and the URI schemes it owns (SPI-02). The engine class is
+      created the first time a document with one of its schemes is opened or created.
+   </documentation>
+</annotation>
+
+<element name="extension">
+   <complexType>
+      <sequence>
+         <element ref="engine" minOccurs="1" maxOccurs="unbounded"/>
+      </sequence>
+      <attribute name="point" type="string" use="required"/>
+      <attribute name="id" type="string"/>
+      <attribute name="name" type="string"/>
+   </complexType>
+</element>
+
+<element name="engine">
+   <complexType>
+      <sequence>
+         <element ref="scheme" minOccurs="1" maxOccurs="unbounded"/>
+      </sequence>
+      <attribute name="id" type="string" use="required">
+         <annotation><documentation>The engine's short ID: xmi, vellum, emfstore or cdo.</documentation></annotation>
+      </attribute>
+      <attribute name="class" type="string" use="required">
+         <annotation>
+            <documentation>The engine implementation.</documentation>
+            <appInfo><meta.attribute kind="java" basedOn=":com.humanfactor.bindery.core.EDocumentEngine"/></appInfo>
+         </annotation>
+      </attribute>
+   </complexType>
+</element>
+
+<element name="scheme">
+   <complexType>
+      <attribute name="name" type="string" use="required">
+         <annotation><documentation>A URI scheme the engine owns, without the colon, such as cdo.</documentation></annotation>
+      </attribute>
+   </complexType>
+</element>
+</schema>

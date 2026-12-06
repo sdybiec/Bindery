@@ -1,0 +1,92 @@
+package com.humanfactor.bindery.core;
+
+import java.util.Map;
+
+import org.eclipse.emf.common.util.Monitor;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
+
+/**
+ * A persisted EMF model that a user opens, edits and saves as one unit (00-overview.md, Terminology).
+ * An engine returns one from {@link EDocumentEngine#create New} or {@link EDocumentEngine#open Open};
+ * the document then carries out Save, Save As..., Save On... and Close (SPI-03, SPI-09).
+ * <p>
+ * Code written against this interface runs unchanged on any engine. Failures throw
+ * {@link EDocumentException} with a catalog code (SPI-07).
+ */
+public interface EDocument {
+
+	/**
+	 * Option key for New and Open: the {@link AdapterFactoryProvider} whose adapter factory the
+	 * editing domain uses (SPI-06). Without it, the engine uses the global registry of item providers.
+	 */
+	String OPTION_ADAPTER_FACTORY_PROVIDER = "com.humanfactor.bindery.core.adapterFactoryProvider";
+
+	/** @return the document's URI (SPI-02); its scheme names the owning engine */
+	URI getURI();
+
+	/** @return the document's name for messages and titles, such as "Orders" */
+	default String getDisplayName() {
+		return getEngine().getDisplayName(getURI());
+	}
+
+	/** @return the engine that stores this document */
+	EDocumentEngine getEngine();
+
+	/**
+	 * @return the content type (SPI-08): the nsURI, including its version, of the root element's
+	 *         EPackage
+	 */
+	String getContentType();
+
+	/** @return the one resource that holds the document's root element (SPI-04) */
+	Resource getRootResource();
+
+	/** @return the document's root element (SPI-04) */
+	EObject getRoot();
+
+	/**
+	 * @return the editing domain (SPI-06), an {@link AdapterFactoryEditingDomain} using the adapter
+	 *         factory from the {@link #OPTION_ADAPTER_FACTORY_PROVIDER} option
+	 */
+	AdapterFactoryEditingDomain getEditingDomain();
+
+	/** @return whether the document is open; after {@link #close} it is not */
+	boolean isOpen();
+
+	/** @return whether the document has changes not yet saved */
+	boolean isSaveNeeded();
+
+	/** Save (SPI-03): stores the document's changes where it already lives. */
+	void save(Map<String, ?> options, Monitor monitor) throws EDocumentException;
+
+	/**
+	 * Save As... (SPI-03): stores the document under a new URI on the same engine, and the document
+	 * takes that URI. To store it on another engine, use {@link #saveOn}.
+	 */
+	void saveAs(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException;
+
+	/**
+	 * Save On... (SPI-09): stores the document on the engine that owns {@code uri}'s scheme, under that
+	 * URI, and returns the document there. What happens to this document afterward is an open question
+	 * (open-questions.md, Save On... and the original).
+	 */
+	EDocument saveOn(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException;
+
+	/**
+	 * Close (SPI-03). If the document has unsaved changes, {@code unsavedChanges} says what to do with
+	 * them, as 02-engines.md, Closing with unsaved changes, describes for each engine. If saving fails,
+	 * the document stays open with its changes and this throws.
+	 */
+	void close(UnsavedChanges unsavedChanges, Monitor monitor) throws EDocumentException;
+
+	/** The user's choice for unsaved changes on Close; Cancel means Close is never called. */
+	enum UnsavedChanges {
+		/** Save the changes, then close. */
+		SAVE,
+		/** Discard the changes, then close. */
+		DISCARD
+	}
+}

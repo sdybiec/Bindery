@@ -40,15 +40,15 @@ Save On... and Open From... move a document between any two engines, for example
 ```java
 URI uri = URI.createPlatformResourceURI("/library/orders.xmi", true);
 
-EDocument doc = EDocumentEngines.forUri(uri).open(uri);
+EDocument doc = EDocumentEngines.getDefault().open(uri, Map.of(), monitor);
 Library library = (Library) doc.getRoot();
 
-library.setName("Main library");
-doc.save();
+// ...edit through doc.getEditingDomain()...
+doc.save(Map.of(), monitor);
 
-// Move the same document to a shared CDO repository
-doc.saveOn(URI.createURI("cdo://models.example.com/repo/orders"));
-doc.close();
+// Move the document to a shared CDO repository
+EDocument shared = doc.saveOn(URI.createURI("cdo://models.example.com/repo/orders"), Map.of(), monitor);
+shared.close(EDocument.UnsavedChanges.SAVE, monitor);
 ```
 
 ## Project family
@@ -65,6 +65,18 @@ Bindery is one of four related EMF projects:
 ## Status
 
 Bindery is in design, and the API is not yet stable. The draft specification is in [docs/spec](docs/spec/README.md), and the logo and brand files are in [docs/brand](docs/brand/USAGE.md).
+
+The core bundle, `com.humanfactor.bindery.core`, has the EDocument API, the engine registry and the error catalog. The XMI engine, `com.humanfactor.bindery.engine.xmi`, covers New, Open, Save, Save As..., Save On... and Close; Tessera partitioning (FS-03) and attachments (FS-04) are not in it yet.
+
+## Build
+
+Bindery builds with Maven and Tycho against Eclipse 2025-09. It needs JDK 21 and Maven 3.9.9 or newer.
+
+```bash
+mvn clean verify
+```
+
+After changing the error catalog in `docs/spec/03-errors.md`, regenerate `errors.json`, then the `EDocumentError` enum and its messages, as [tools/README.md](tools/README.md) describes.
 
 ## License
 

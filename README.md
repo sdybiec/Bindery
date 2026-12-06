@@ -30,7 +30,7 @@ Save On... and Open From... move a document between any two engines, for example
 
 - **One API for every engine.** The base EDocument SPI covers naming, URIs, the New, Open, Save, Save As..., Close, Save On... and Open From... actions, the root element, the editing domain, and errors.
 - **Generated UI.** Bindery's code generator adds the actions to your EMF editor's menus and toolbars.
-- **Model upgrades.** Documents saved with an older metamodel version are upgraded with Cambium when they open.
+- **Model upgrades.** Documents saved with an older metamodel version are upgraded with Cambium when they open, after the user agrees.
 - **One error catalog.** Every engine reports failures with the same `EDOC-nnn` codes and messages.
 
 ## Quick example
@@ -66,7 +66,7 @@ Bindery is one of four related EMF projects:
 
 Bindery is in design, and the API is not yet stable. The draft specification is in [docs/spec](docs/spec/README.md), and the logo and brand files are in [docs/brand](docs/brand/USAGE.md).
 
-The core bundle, `com.humanfactor.bindery.core`, has the EDocument API, the engine registry and the error catalog. The XMI engine, `com.humanfactor.bindery.engine.xmi`, covers New, Open, Save, Save As..., Save On... and Close, and partitions documents with Tessera (FS-03) for content types that register partition boundaries. Attachments (FS-04) are not in it yet.
+The core bundle, `com.humanfactor.bindery.core`, has the EDocument API, the engine registry and the error catalog. The XMI engine, `com.humanfactor.bindery.engine.xmi`, covers New, Open, Save, Save As..., Save On... and Close, and partitions documents with Tessera (FS-03) for content types that register partition boundaries. It upgrades older documents with Cambium (SPI-05) after asking (EDOC-202). Attachments (FS-04) are not in it yet.
 
 ## Build
 

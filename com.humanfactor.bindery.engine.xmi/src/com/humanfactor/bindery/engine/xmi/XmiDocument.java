@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.eclipse.emf.common.command.BasicCommandStack;
+import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
 import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.common.notify.impl.AdapterImpl;
@@ -65,13 +66,18 @@ final class XmiDocument implements EDocument {
 	private final AdapterFactory adapterFactory;
 	private final boolean ownsAdapterFactory;
 	private final AdapterFactoryEditingDomain editingDomain;
+	/** Upgrades files with Cambium as they load (SPI-05), or {@code null} if no upgrader is known. */
+	private final UpgradingURIHandler upgrader;
+	/** Whether Open upgraded the document's file, which stays unwritten until the next save (SPI-05). */
+	private boolean upgraded;
 	/** When each file was last read or written by this document, to detect changes on disk (EDOC-403). */
 	private final Map<URI, Long> timeStamps = new HashMap<>();
 	private URI uri;
 	private Resource rootResource;
 	private boolean open;
 
-	XmiDocument(XmiDocumentEngine engine, URI uri, Map<String, ?> options, TesseraModel model) {
+	XmiDocument(XmiDocumentEngine engine, URI uri, Map<String, ?> options, TesseraModel model,
+			XmiUpgrading upgrading) {
 		this.engine = engine;
 		this.model = model;
 		this.uri = uri;
@@ -84,13 +90,18 @@ final class XmiDocument implements EDocument {
 			this.adapterFactory = new ComposedAdapterFactory(ComposedAdapterFactory.Descriptor.Registry.INSTANCE);
 			this.ownsAdapterFactory = true;
 		}
+		this.upgrader = upgrading == null || upgrading.isEmpty() ? null
+				: new UpgradingURIHandler(upgrading, () -> this.uri);
 		if (model == null) {
-			this.editingDomain = new AdapterFactoryEditingDomain(adapterFactory, new BasicCommandStack());
+			this.editingDomain = new Domain(adapterFactory, new BasicCommandStack());
 		} else {
-			this.editingDomain = new AdapterFactoryEditingDomain(adapterFactory,
-					new PartitionedCommandStack(model.manager()), model.resourceSet());
+			this.editingDomain = new Domain(adapterFactory, new PartitionedCommandStack(model.manager()),
+					model.resourceSet());
 			// Partitions load as they are navigated to: note when each was read, for EDOC-403.
 			model.resourceSet().eAdapters().add(new LoadRecorder());
+		}
+		if (upgrader != null) {
+			upgrader.install(editingDomain.getResourceSet().getURIConverter());
 		}
 	}
 
@@ -134,11 +145,20 @@ final class XmiDocument implements EDocument {
 		open = true;
 	}
 
-	void load(Monitor monitor) throws EDocumentException {
+	/**
+	 * Open, one XMI file.
+	 *
+	 * @param upgrade the Cambium upgrade the user agreed to (SPI-05, EDOC-202), or {@code null}; Cambium
+	 *                reports its progress to {@code monitor}
+	 */
+	void load(XmiUpgrading.Upgrade upgrade, Monitor monitor) throws EDocumentException {
 		if (!engine.exists(uri)) {
 			throw engine.diagnostic(EDocumentError.NOT_FOUND, uri).toException();
 		}
 		monitor.beginTask("Opening " + getDisplayName(), 1);
+		if (upgrader != null) {
+			upgrader.agree(upgrade, monitor);
+		}
 		try {
 			rootResource = newResource(uri);
 			rootResource.load(null);
@@ -147,6 +167,9 @@ final class XmiDocument implements EDocument {
 			unload();
 			throw failure;
 		} finally {
+			if (upgrader != null) {
+				upgrader.loaded();
+			}
 			monitor.done();
 		}
 		if (rootResource.getContents().isEmpty()) {
@@ -165,6 +188,7 @@ final class XmiDocument implements EDocument {
 			}
 		}
 		recordLoadedTimeStamps();
+		upgraded = upgrade != null;
 		open = true;
 	}
 
@@ -255,9 +279,10 @@ final class XmiDocument implements EDocument {
 		return open;
 	}
 
+	/** Also true after Open upgraded the document with Cambium, until it is saved (SPI-05). */
 	@Override
 	public boolean isSaveNeeded() {
-		return open && ((BasicCommandStack) editingDomain.getCommandStack()).isSaveNeeded();
+		return open && (upgraded || ((BasicCommandStack) editingDomain.getCommandStack()).isSaveNeeded());
 	}
 
 	/**
@@ -361,7 +386,7 @@ final class XmiDocument implements EDocument {
 		timeStamps.clear();
 		recordTimeStamp(uri);
 		recordLoadedTimeStamps();
-		((BasicCommandStack) editingDomain.getCommandStack()).saveIsDone();
+		saveIsDone();
 		engine.moved(oldUri, newUri, this);
 	}
 
@@ -421,8 +446,13 @@ final class XmiDocument implements EDocument {
 		uri = newUri;
 		timeStamps.clear();
 		recordLoadedTimeStamps();
-		((BasicCommandStack) editingDomain.getCommandStack()).saveIsDone();
+		saveIsDone();
 		engine.moved(oldUri, newUri, this);
+	}
+
+	private void saveIsDone() {
+		((BasicCommandStack) editingDomain.getCommandStack()).saveIsDone();
+		upgraded = false;
 	}
 
 	private void writeDescriptor(URI descriptor, URI folder) throws IOException {
@@ -522,7 +552,7 @@ final class XmiDocument implements EDocument {
 		} finally {
 			monitor.done();
 		}
-		((BasicCommandStack) editingDomain.getCommandStack()).saveIsDone();
+		saveIsDone();
 	}
 
 	/**
@@ -547,7 +577,7 @@ final class XmiDocument implements EDocument {
 			monitor.done();
 		}
 		recordLoadedTimeStamps();
-		((BasicCommandStack) editingDomain.getCommandStack()).saveIsDone();
+		saveIsDone();
 	}
 
 	private boolean changedOnDisk() {
@@ -655,6 +685,16 @@ final class XmiDocument implements EDocument {
 	// --- Error mapping (SPI-07) ---
 
 	private EDocumentException loadFailure(Exception e) {
+		UpgradingURIHandler.UpgradeFailedException upgradeFailed = find(e,
+				UpgradingURIHandler.UpgradeFailedException.class);
+		if (upgradeFailed != null) {
+			// Cambium does not name the failing step yet (open-questions.md, Upgrade errors): its message does.
+			Throwable cause = upgradeFailed.getCause();
+			String step = cause != null && cause.getMessage() != null ? cause.getMessage() : "unknown";
+			return engine.diagnostic(EDocumentError.UPGRADE_FAILED, upgradeFailed.uri)
+					.value("from", upgradeFailed.upgrade.fromVersion()).value("to", upgradeFailed.upgrade.toVersion())
+					.value("step", step).cause(e).toException();
+		}
 		PackageNotFoundException unknownPackage = find(e, PackageNotFoundException.class);
 		if (unknownPackage == null && rootResource != null) {
 			for (Resource.Diagnostic error : rootResource.getErrors()) {
@@ -694,6 +734,29 @@ final class XmiDocument implements EDocument {
 			detail = "the file could not be written";
 		}
 		return engine.diagnostic(EDocumentError.SAVE_FAILED, uri).value("detail", detail).cause(e).toException();
+	}
+
+	/**
+	 * The document's editing domain (SPI-06). A file the document references that Cambium upgraded in
+	 * memory is read-only (SPI-05): it belongs to another document, so this one never writes it. Other
+	 * files are read-only as EMF finds them on disk only if a read-only map is set, which it is not:
+	 * Save reports read-only files instead (EDOC-402).
+	 */
+	private final class Domain extends AdapterFactoryEditingDomain {
+
+		Domain(AdapterFactory adapterFactory, CommandStack commandStack) {
+			super(adapterFactory, commandStack);
+		}
+
+		Domain(AdapterFactory adapterFactory, CommandStack commandStack, ResourceSet resourceSet) {
+			super(adapterFactory, commandStack, resourceSet);
+		}
+
+		@Override
+		public boolean isReadOnly(Resource resource) {
+			return upgrader != null && resource != null && upgrader.isUpgradedReference(resource.getURI())
+					|| super.isReadOnly(resource);
+		}
 	}
 
 	/** @return the first throwable of {@code type} in {@code e}'s cause chain, or {@code null} */

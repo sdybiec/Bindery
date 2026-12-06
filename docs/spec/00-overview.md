@@ -43,6 +43,8 @@ The filesystem engine extends the base SPI directly. Vellum, EMFStore, and CDO e
 
 Bindery targets Eclipse 2025-09 and Java 21. Every bundle declares `Bundle-RequiredExecutionEnvironment: JavaSE-21`.
 
+The target platform, `releng/bindery.target`, takes Cambium 1.0.0 (`com.humanfactor.emf:emodel`) from Maven Central through a Maven location pinned to exactly 1.0.0, because Cambium's private 4.2.x releases sort higher. Its dependencies, `org.eclipse.emf.codegen.ecore` and the SLF4J API, come from the Eclipse release, not from Maven. Bundles require `com.humanfactor.emf.emodel` with the range `[1.0.0,2.0.0)`. When Cambium's p2 site is hosted, the target can take Cambium from there instead.
+
 ## Prior work
 
 Bindery starts from the earlier EDocument framework ([sdybiec/EDocument](https://github.com/sdybiec/EDocument)). Bindery is a new codebase laid out as this specification describes. Code is ported from EDocument one piece at a time, and each piece is checked against the spec and given tests as it comes in. Nothing is carried over wholesale.

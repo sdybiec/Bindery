@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <!-- FS-02: the default engine, always available. Owns file: and platform:/resource (00-overview.md, URI schemes). -->
+   <extension point="com.humanfactor.bindery.core.engines">
+      <engine id="xmi" class="com.humanfactor.bindery.engine.xmi.XmiDocumentEngine">
+         <scheme name="file"/>
+         <scheme name="platform"/>
+      </engine>
+   </extension>
+</plugin>

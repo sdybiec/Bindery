@@ -1,0 +1,12 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: Bindery XMI Engine Tests
+Bundle-Vendor: Human Factor
+Bundle-SymbolicName: com.humanfactor.bindery.engine.xmi.tests
+Bundle-Version: 0.1.0.qualifier
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Require-Bundle: com.humanfactor.bindery.engine.xmi
+Import-Package: org.junit.jupiter.api;version="5.10.0",
+ org.junit.jupiter.api.function;version="5.10.0",
+ org.junit.jupiter.api.io;version="5.10.0"
+Automatic-Module-Name: com.humanfactor.bindery.engine.xmi.tests

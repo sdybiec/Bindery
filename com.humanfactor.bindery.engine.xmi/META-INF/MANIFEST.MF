@@ -1,0 +1,12 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: %pluginName
+Bundle-Vendor: %providerName
+Bundle-SymbolicName: com.humanfactor.bindery.engine.xmi;singleton:=true
+Bundle-Version: 0.1.0.qualifier
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-Localization: plugin
+Require-Bundle: com.humanfactor.bindery.core;visibility:=reexport,
+ org.eclipse.emf.ecore.xmi
+Export-Package: com.humanfactor.bindery.engine.xmi
+Automatic-Module-Name: com.humanfactor.bindery.engine.xmi

@@ -13,7 +13,7 @@ Resolve each in a pull request that updates the affected spec file and removes t
 
 ## EDocument API
 
-- [ ] **Answering warnings.** Warnings such as EDOC-103, EDOC-202 and EDOC-801 let an action continue after the user agrees. Decide how the caller gives that answer partway through an action: a callback the caller passes in, an option set before retrying, or the interaction providers below. Until then, `com.humanfactor.bindery.core` reports a warning only as an `EDocumentDiagnostic`.
+- [ ] **Answering warnings.** Warnings such as EDOC-103, EDOC-202 and EDOC-801 let an action continue after the user agrees. Decide how the caller gives that answer partway through an action: a callback the caller passes in, an option set before retrying, or the interaction providers below. Until then, an engine that meets a warning stops the action, changes nothing, and throws an `EDocumentException` with the warning's code. The XMI engine does this for EDOC-103 and EDOC-403, and does not yet report EDOC-303.
 - [ ] **Save On... and the original.** Decide whether the original document stays open after Save On... (SPI-09), and whether its editor switches to the new document. `EDocument.saveOn` returns the new document and leaves this undecided.
 
 ## Platform and dependencies

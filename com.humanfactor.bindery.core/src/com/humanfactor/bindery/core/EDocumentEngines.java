@@ -12,6 +12,7 @@ import org.eclipse.emf.common.EMFPlugin;
 import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 
 import com.humanfactor.bindery.core.internal.EngineExtensionReader;
 
@@ -139,6 +140,27 @@ public final class EDocumentEngines {
 	/** Open From... (SPI-10): opens the document at {@code uri} on whichever engine owns it. */
 	public EDocument open(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		return getEngine(uri).open(uri, options, monitor);
+	}
+
+	/**
+	 * Save On... (SPI-09): copies {@code source}'s root element to a new document at {@code target} on
+	 * whichever engine owns that URI. The source document is left as it was.
+	 *
+	 * @throws EDocumentException the target engine's own error, such as EDOC-103 if a document already
+	 *                            exists at {@code target}, or EDOC-802 if the move failed for another reason
+	 */
+	public EDocument saveOn(EDocument source, URI target, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
+		EDocumentEngine engine = getEngine(target);
+		EObject copy = EcoreUtil.copy(source.getRoot());
+		try {
+			return engine.create(target, copy, options, monitor);
+		} catch (RuntimeException e) {
+			throw EDocumentDiagnostic.of(EDocumentError.MOVE_FAILED)
+					.document(source.getURI(), source.getDisplayName()).engine(engine.getId())
+					.value("target", engine.getName()).value("detail", "the target engine stopped unexpectedly")
+					.cause(e).toException();
+		}
 	}
 
 	/** New (SPI-03) on whichever engine owns {@code uri}. */

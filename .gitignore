@@ -1,0 +1,12 @@
+# Maven / Tycho
+target/
+.polyglot.*
+# Eclipse
+.metadata/
+bin/
+*.launch.bak
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+*.iml

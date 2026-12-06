@@ -1,0 +1,117 @@
+# Overview
+
+Bindery is a persistence framework for EMF that maps the familiar New, Open, Save, Save As..., and Close actions (NOSSC) onto EMF Resource persistence engines. Its goal is to make EMF models simpler to reach and work with, for one user or for many sharing the same models.
+
+Bindery is the product name. In the Java API, a persisted model is an EDocument, and the classes and the SPI keep that name. [Naming conventions](#naming-conventions) says where each name is used.
+
+Every engine implements one base Service Provider Interface (SPI). There are three engine types, and each adds capabilities on top of the base:
+
+| Engine type | Implementations | Connection model | Required |
+| --- | --- | --- | --- |
+| Filesystem | XML/XMI | Local only | Yes, the default |
+| Offline sharable | Vellum, EMFStore | Works disconnected, syncs later | No |
+| Online sharable | CDO | Assumes a reliable connection | No |
+
+Applications are written against the base SPI. They opt into sharing features only when they need them, so an editor built for files can later be pointed at Vellum, EMFStore, or CDO without rewriting its NOSSC handling.
+
+Requirements in this specification carry IDs (SPI-, FS-, SH-, OFF-, ON-) so other documents can cite them.
+
+## Architecture
+
+The SPI is layered. Every engine implements the base SPI, so editors and applications that call only the base work on any engine. The sharable engines (Vellum, EMFStore, and CDO) also implement a shared layer for multi-user work, then add their own requirements on top.
+
+![Every engine implements the base SPI; sharable engines add a shared layer](architecture.svg)
+
+The filesystem engine extends the base SPI directly. Vellum, EMFStore, and CDO extend it through the shared layer.
+
+## Terminology
+
+| Term | Meaning |
+| --- | --- |
+| EDocument | A persisted EMF model a user opens, edits, and saves as one unit, identified by a URI |
+| Persistence engine | An implementation of the EDocument SPI on top of a storage technology (file system, Vellum, EMFStore, CDO) |
+| SPI | The Service Provider Interface every engine implements |
+| NOSSC | The base action set: New, Open, Save, Save As..., Close |
+| Root resource | The one EMF Resource that holds the document's root element; other resources (such as Tessera partitions) hang off it |
+| Content type | The versioned nsURI of the document's metamodel, used to pick editors and Cambium migrations |
+| Namespace | The hierarchical, directory-like structure an engine uses to name and find documents |
+| Cambium | The model-migration component that upgrades instances to newer metamodel versions |
+| Tessera | The model-partitioning component that splits large XMI documents across files |
+| EMFStore-NG | The codebase behind Vellum; not the same as EMFStore |
+
+## Naming conventions
+
+Bindery is the product, EDocument is the API, and each engine is named after its storage technology. The rules below keep names consistent across code, builds, and documentation. Where code already exists, its names win and this section is updated to match.
+
+### Tagline
+
+**One way to open, save and share EMF models, wherever they live.**
+
+Use it word for word as the GitHub repository description, the Maven and p2 descriptions, the Eclipse Marketplace summary, and the first line of the README.
+
+### Product and component names
+
+| Name | Use it for | Example |
+| --- | --- | --- |
+| Bindery | The product, in documentation and conversation | "Bindery saves the document to CDO." |
+| EMF Bindery | Places where other projects called Bindery could be confused with it: the GitHub repository, the Eclipse Marketplace listing, the first mention in an external article | "EMF Bindery 1.0 is available." |
+| EDocument | The Java API and the SPI, never the product | "Implement `EDocumentEngine`." |
+| Vellum, EMFStore, CDO, XMI | The storage technology behind each engine | "the Bindery Vellum engine" |
+| Tessera, Cambium | The partitioning and migration components Bindery depends on | "partitioned with Tessera" |
+
+### Engine names
+
+| Engine | Name in prose | Short ID | Engine type |
+| --- | --- | --- | --- |
+| XML/XMI | Bindery XMI engine | `xmi` | Filesystem |
+| Vellum | Bindery Vellum engine | `vellum` | Offline sharable |
+| EMFStore | Bindery EMFStore engine | `emfstore` | Offline sharable |
+| CDO | Bindery CDO engine | `cdo` | Online sharable |
+
+The short ID appears in bundle names, preference keys, and extension IDs. Engine types (filesystem, offline sharable, online sharable) are lowercase in prose.
+
+### Bundles and build artifacts
+
+Bundles use the `com.humanfactor.bindery` prefix. The Maven group ID is `com.humanfactor.bindery`, and each artifact ID equals its bundle's symbolic name.
+
+| Bundle | Contents |
+| --- | --- |
+| `com.humanfactor.bindery.core` | EDocument API, base SPI, error catalog |
+| `com.humanfactor.bindery.ui` | NOSSC actions, Save On... and Open From... dialogs, shared icons |
+| `com.humanfactor.bindery.codegen` | Edit and editor generator templates |
+| `com.humanfactor.bindery.engine.xmi` | XMI engine, including Tessera integration |
+| `com.humanfactor.bindery.engine.vellum` | Vellum engine |
+| `com.humanfactor.bindery.engine.emfstore` | EMFStore engine |
+| `com.humanfactor.bindery.engine.cdo` | CDO engine |
+| `com.humanfactor.bindery.engine.<id>.ui` | One engine's extra actions and icons, such as Vellum's Commit |
+| `com.humanfactor.bindery.feature` | Feature that installs the core, UI, and XMI engine |
+
+Test bundles add `.tests` to the bundle they test. Java packages start with the bundle name.
+
+### Java types
+
+| Kind | Pattern | Example |
+| --- | --- | --- |
+| API types | `EDocument` prefix | `EDocument`, `EDocumentEngine`, `EDocumentException` |
+| Engine implementations | `<Engine>DocumentEngine` | `XmiDocumentEngine`, `CdoDocumentEngine` |
+| Error codes | Enum constants named after the catalog entry | `EDocumentError.NOT_FOUND` for EDOC-101 |
+
+### URI schemes
+
+| Engine | Scheme |
+| --- | --- |
+| XMI | `file:` and `platform:/resource` |
+| Vellum | `vellum:` |
+| EMFStore | `emfstore:` |
+| CDO | `cdo:` |
+
+### Identifiers in documents
+
+- **Requirement IDs** use the prefixes SPI-, FS-, SH-, OFF-, and ON-, numbered in two digits.
+- **Error codes** use `EDOC-nnn`. They stay tied to the API name, so a future change of product name does not change any code.
+
+### Writing the names
+
+- Write Bindery with a capital B and no article: "Bindery opens the document," not "the Bindery opens it." Use lowercase `bindery` only inside identifiers.
+- Write EMFStore, CDO, and XMI in capitals, and Vellum, Tessera, and Cambium with an initial capital.
+- Write action names as they appear in menus: New, Open, Save, Save As..., Close, Save On..., Open From..., using three periods.

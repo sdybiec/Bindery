@@ -1,0 +1,28 @@
+# Base EDocument SPI
+
+Every persistence engine meets the ten requirements below. Code that depends only on these runs unchanged on any engine.
+
+| ID | Requirement |
+| --- | --- |
+| SPI-01 | **Namespace.** Exposes the documents it stores through a hierarchical namespace. |
+| SPI-02 | **Identity.** Identifies each EDocument by a unique URI. Each engine uses its own URI scheme. |
+| SPI-03 | **NOSSC actions.** Implements New, Open, Save, Save As..., and Close. |
+| SPI-04 | **Root resource.** Defines one root resource per document and gives access to the document's root element through it. |
+| SPI-05 | **Migration.** Upgrades model instances to the current metamodel version with Cambium. |
+| SPI-06 | **Editing domain.** Creates an EMF editing domain that extends `AdapterFactoryEditingDomain`, uses a command stack that implements `MonitorableCommandStack`, and uses the `AdapterFactory` returned by the `AdapterFactoryProvider`. |
+| SPI-07 | **Errors.** Reports persistence failures through a standard set of error messages ([03-errors.md](03-errors.md)). |
+| SPI-08 | **Content type.** Uses the metamodel's nsURI, including its version, as the document's content type. A Cambium upgrade therefore changes the content type. |
+| SPI-09 | **Save On...** Saves the document to another engine, such as from XMI to CDO, under that engine's URI. |
+| SPI-10 | **Open From...** Opens a document from any other configured engine. |
+
+## Notes on the base SPI
+
+- **SPI-02:** The URI scheme tells clients which engine owns a document. Moving a document to another engine with Save On... (SPI-09) therefore changes its URI.
+- **SPI-04:** The root resource is the document's entry point. Engines that split a document into several resources still present exactly one root.
+- **SPI-08:** For documents that mix metamodels, the content type is the nsURI of the root element's EPackage.
+
+## Edit and editor code generation
+
+The framework extends EMF code generation for the edit and editor plug-ins. The generated components contribute New, Open, Save, Save As..., and Close actions to menus and toolbars, wired to the base SPI.
+
+Because the generated actions call only the base SPI, the same generated editor works with any engine. Engine-specific actions, such as Vellum's Checkout or Commit, are contributed separately by that engine's client library.

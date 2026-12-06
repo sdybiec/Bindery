@@ -1,0 +1,20 @@
+# Bindery Persistence Framework Specification
+
+Draft 0.1 · December 2026 · Scott Dybiec
+
+**One way to open, save and share EMF models, wherever they live.**
+
+This folder is the source of truth for Bindery's design. Code follows the spec; when the two disagree, fix one of them in the same pull request.
+
+| File | Covers |
+| --- | --- |
+| [00-overview.md](00-overview.md) | Purpose, engine types, architecture, terminology, naming conventions |
+| [01-base-spi.md](01-base-spi.md) | The ten base SPI requirements (SPI-01 to SPI-10), edit and editor code generation |
+| [02-engines.md](02-engines.md) | Filesystem, shared, offline and online engine requirements, closing with unsaved changes, capability matrix |
+| [03-errors.md](03-errors.md) | Error catalog (EDOC codes) and message voice |
+| [04-icons.md](04-icons.md) | Icon set: engine icons, action icons, state overlays |
+| [open-questions.md](open-questions.md) | Decisions still to make |
+| [errors.json](errors.json) | Machine-readable error catalog, kept in step with 03-errors.md |
+| [architecture.svg](architecture.svg) | The SPI layer diagram |
+
+Requirement IDs (SPI-, FS-, SH-, OFF-, ON-) and error codes (EDOC-nnn) are stable: cite them in code comments, tests and commit messages.

@@ -1,0 +1,607 @@
+{
+  "$comment": "Generated from docs/spec/03-errors.md. Keep both in step; 03-errors.md is the reviewed text.",
+  "version": "0.1",
+  "errors": [
+    {
+      "code": "EDOC-101",
+      "constant": "NOT_FOUND",
+      "name": "Not found",
+      "category": "Location and identity",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} was not found.",
+      "placeholders": [
+        "uri"
+      ],
+      "recovery": "Choose another document"
+    },
+    {
+      "code": "EDOC-102",
+      "constant": "INVALID_URI",
+      "name": "Invalid URI",
+      "category": "Location and identity",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} is not a valid {engine} document address.",
+      "placeholders": [
+        "engine",
+        "uri"
+      ],
+      "recovery": "Correct the address"
+    },
+    {
+      "code": "EDOC-103",
+      "constant": "ALREADY_EXISTS",
+      "name": "Already exists",
+      "category": "Location and identity",
+      "severity": "warning",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "A document already exists at {uri}.",
+      "placeholders": [
+        "uri"
+      ],
+      "recovery": "Replace it, or choose another name"
+    },
+    {
+      "code": "EDOC-104",
+      "constant": "NO_ENGINE_FOR_SCHEME",
+      "name": "No engine for scheme",
+      "category": "Location and identity",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "No persistence engine is configured for {scheme} addresses.",
+      "placeholders": [
+        "scheme"
+      ],
+      "recovery": "Install or configure the engine"
+    },
+    {
+      "code": "EDOC-105",
+      "constant": "ALREADY_OPEN",
+      "name": "Already open",
+      "category": "Location and identity",
+      "severity": "info",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} is already open.",
+      "placeholders": [
+        "uri"
+      ],
+      "recovery": "Switch to the open editor"
+    },
+    {
+      "code": "EDOC-201",
+      "constant": "UNKNOWN_CONTENT_TYPE",
+      "name": "Unknown content type",
+      "category": "Content type and migration",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} uses metamodel {nsUri}, which is not installed.",
+      "placeholders": [
+        "nsUri",
+        "uri"
+      ],
+      "recovery": "Install the metamodel"
+    },
+    {
+      "code": "EDOC-202",
+      "constant": "UPGRADE_NEEDED",
+      "name": "Upgrade needed",
+      "category": "Content type and migration",
+      "severity": "warning",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} uses version {from} of its metamodel. The current version is {to}.",
+      "placeholders": [
+        "from",
+        "to",
+        "uri"
+      ],
+      "recovery": "Upgrade with Cambium, or open read-only"
+    },
+    {
+      "code": "EDOC-203",
+      "constant": "UPGRADE_FAILED",
+      "name": "Upgrade failed",
+      "category": "Content type and migration",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "Upgrading {uri} from {from} to {to} failed at step {step}.",
+      "placeholders": [
+        "from",
+        "step",
+        "to",
+        "uri"
+      ],
+      "recovery": "Open the original version read-only"
+    },
+    {
+      "code": "EDOC-204",
+      "constant": "NEWER_VERSION",
+      "name": "Newer version",
+      "category": "Content type and migration",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} uses version {version}, newer than this application supports.",
+      "placeholders": [
+        "uri",
+        "version"
+      ],
+      "recovery": "Update the application"
+    },
+    {
+      "code": "EDOC-205",
+      "constant": "WRONG_CONTENT_TYPE",
+      "name": "Wrong content type",
+      "category": "Content type and migration",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} is a {actual} document, but {expected} was expected.",
+      "placeholders": [
+        "actual",
+        "expected",
+        "uri"
+      ],
+      "recovery": "Open it with a matching editor"
+    },
+    {
+      "code": "EDOC-301",
+      "constant": "UNREADABLE",
+      "name": "Unreadable",
+      "category": "Loading",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} could not be read: {detail}.",
+      "placeholders": [
+        "detail",
+        "uri"
+      ],
+      "recovery": "Restore an earlier copy or version"
+    },
+    {
+      "code": "EDOC-302",
+      "constant": "MISSING_ROOT",
+      "name": "Missing root",
+      "category": "Loading",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} has no root element.",
+      "placeholders": [
+        "uri"
+      ],
+      "recovery": "Restore an earlier copy or version"
+    },
+    {
+      "code": "EDOC-303",
+      "constant": "UNRESOLVED_REFERENCES",
+      "name": "Unresolved references",
+      "category": "Loading",
+      "severity": "warning",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{count} references in {uri} could not be resolved.",
+      "placeholders": [
+        "count",
+        "uri"
+      ],
+      "recovery": "Open anyway, or cancel"
+    },
+    {
+      "code": "EDOC-304",
+      "constant": "MISSING_PARTITION",
+      "name": "Missing partition",
+      "category": "Loading",
+      "severity": "error",
+      "engines": [
+        "xmi"
+      ],
+      "message": "Partition {partition} of {uri} is missing.",
+      "placeholders": [
+        "partition",
+        "uri"
+      ],
+      "recovery": "Restore the partition file"
+    },
+    {
+      "code": "EDOC-305",
+      "constant": "MISSING_ATTACHMENT",
+      "name": "Missing attachment",
+      "category": "Loading",
+      "severity": "warning",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "Attachment {name} of {uri} is missing.",
+      "placeholders": [
+        "name",
+        "uri"
+      ],
+      "recovery": "Open without it"
+    },
+    {
+      "code": "EDOC-401",
+      "constant": "SAVE_FAILED",
+      "name": "Save failed",
+      "category": "Saving",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} could not be saved: {detail}.",
+      "placeholders": [
+        "detail",
+        "uri"
+      ],
+      "recovery": "Retry, or Save On... another location"
+    },
+    {
+      "code": "EDOC-402",
+      "constant": "READ_ONLY",
+      "name": "Read-only",
+      "category": "Saving",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} is read-only.",
+      "placeholders": [
+        "uri"
+      ],
+      "recovery": "Save As... a new document"
+    },
+    {
+      "code": "EDOC-403",
+      "constant": "CHANGED_ELSEWHERE",
+      "name": "Changed elsewhere",
+      "category": "Saving",
+      "severity": "warning",
+      "engines": [
+        "xmi"
+      ],
+      "message": "{uri} changed on disk after it was opened.",
+      "placeholders": [
+        "uri"
+      ],
+      "recovery": "Overwrite, reload, or Save As..."
+    },
+    {
+      "code": "EDOC-404",
+      "constant": "ATTACHMENT_NOT_SAVED",
+      "name": "Attachment not saved",
+      "category": "Saving",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "Attachment {name} could not be stored with {uri}.",
+      "placeholders": [
+        "name",
+        "uri"
+      ],
+      "recovery": "Retry, or remove the attachment"
+    },
+    {
+      "code": "EDOC-405",
+      "constant": "INVALID_MODEL",
+      "name": "Invalid model",
+      "category": "Saving",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} has {count} validation errors and was not saved.",
+      "placeholders": [
+        "count",
+        "uri"
+      ],
+      "recovery": "Fix the errors, then save"
+    },
+    {
+      "code": "EDOC-501",
+      "constant": "SIGN_IN_NEEDED",
+      "name": "Sign-in needed",
+      "category": "Access",
+      "severity": "error",
+      "engines": [
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "Sign in to {server} to open {uri}.",
+      "placeholders": [
+        "server",
+        "uri"
+      ],
+      "recovery": "Sign in"
+    },
+    {
+      "code": "EDOC-502",
+      "constant": "ACCESS_DENIED",
+      "name": "Access denied",
+      "category": "Access",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "You don't have {permission} access to {uri}.",
+      "placeholders": [
+        "permission",
+        "uri"
+      ],
+      "recovery": "Request access"
+    },
+    {
+      "code": "EDOC-503",
+      "constant": "SESSION_EXPIRED",
+      "name": "Session expired",
+      "category": "Access",
+      "severity": "error",
+      "engines": [
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "Your session on {server} has expired.",
+      "placeholders": [
+        "server"
+      ],
+      "recovery": "Sign in again"
+    },
+    {
+      "code": "EDOC-601",
+      "constant": "SERVER_UNREACHABLE",
+      "name": "Server unreachable",
+      "category": "Connection",
+      "severity": "error",
+      "engines": [
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{server} can't be reached.",
+      "placeholders": [
+        "server"
+      ],
+      "recovery": "Retry; on offline engines, keep working locally"
+    },
+    {
+      "code": "EDOC-602",
+      "constant": "CONNECTION_LOST",
+      "name": "Connection lost",
+      "category": "Connection",
+      "severity": "error",
+      "engines": [
+        "cdo"
+      ],
+      "message": "The connection to {server} was lost. Your uncommitted changes are still open.",
+      "placeholders": [
+        "server"
+      ],
+      "recovery": "Reconnect, or Save On... a local file"
+    },
+    {
+      "code": "EDOC-603",
+      "constant": "TIMED_OUT",
+      "name": "Timed out",
+      "category": "Connection",
+      "severity": "error",
+      "engines": [
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{server} did not respond in {seconds} seconds.",
+      "placeholders": [
+        "seconds",
+        "server"
+      ],
+      "recovery": "Retry"
+    },
+    {
+      "code": "EDOC-701",
+      "constant": "COMMIT_REFUSED",
+      "name": "Commit refused",
+      "category": "Conflicts and locks",
+      "severity": "error",
+      "engines": [
+        "cdo"
+      ],
+      "message": "Your changes to {uri} conflict with changes committed by {user}.",
+      "placeholders": [
+        "uri",
+        "user"
+      ],
+      "recovery": "Roll back, or reload and reapply"
+    },
+    {
+      "code": "EDOC-702",
+      "constant": "MERGE_NEEDED",
+      "name": "Merge needed",
+      "category": "Conflicts and locks",
+      "severity": "warning",
+      "engines": [
+        "vellum",
+        "emfstore"
+      ],
+      "message": "Update found {count} conflicts in {uri}.",
+      "placeholders": [
+        "count",
+        "uri"
+      ],
+      "recovery": "Resolve the conflicts, then commit"
+    },
+    {
+      "code": "EDOC-703",
+      "constant": "OUT_OF_DATE",
+      "name": "Out of date",
+      "category": "Conflicts and locks",
+      "severity": "error",
+      "engines": [
+        "vellum",
+        "emfstore"
+      ],
+      "message": "{uri} is behind the server.",
+      "placeholders": [
+        "uri"
+      ],
+      "recovery": "Update, then commit"
+    },
+    {
+      "code": "EDOC-704",
+      "constant": "LOCKED",
+      "name": "Locked",
+      "category": "Conflicts and locks",
+      "severity": "error",
+      "engines": [
+        "cdo"
+      ],
+      "message": "{element} in {uri} is locked by {user}.",
+      "placeholders": [
+        "element",
+        "uri",
+        "user"
+      ],
+      "recovery": "Wait, or ask {user} to release it"
+    },
+    {
+      "code": "EDOC-801",
+      "constant": "FEATURE_NOT_CARRIED",
+      "name": "Feature not carried",
+      "category": "Moving between engines",
+      "severity": "warning",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{target} can't keep the {feature} of {uri}.",
+      "placeholders": [
+        "feature",
+        "target",
+        "uri"
+      ],
+      "recovery": "Continue without it, or cancel"
+    },
+    {
+      "code": "EDOC-802",
+      "constant": "MOVE_FAILED",
+      "name": "Move failed",
+      "category": "Moving between engines",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} could not be moved to {target}: {detail}.",
+      "placeholders": [
+        "detail",
+        "target",
+        "uri"
+      ],
+      "recovery": "Retry; the original is unchanged"
+    },
+    {
+      "code": "EDOC-803",
+      "constant": "TARGET_NEEDS_A_NEWER_VERSION",
+      "name": "Target needs a newer version",
+      "category": "Moving between engines",
+      "severity": "error",
+      "engines": [
+        "xmi",
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{target} requires metamodel version {version} for {uri}.",
+      "placeholders": [
+        "target",
+        "uri",
+        "version"
+      ],
+      "recovery": "Upgrade the document first"
+    }
+  ]
+}

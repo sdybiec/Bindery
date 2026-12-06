@@ -1,0 +1,45 @@
+import json, re, sys
+
+src, out = sys.argv[1], sys.argv[2]
+ENGINES = {
+    "All": ["xmi", "vellum", "emfstore", "cdo"],
+    "Shared": ["vellum", "emfstore", "cdo"],
+    "Offline": ["vellum", "emfstore"],
+    "FS": ["xmi"],
+    "CDO": ["cdo"],
+}
+entries, category = [], None
+for line in open(src, encoding="utf-8"):
+    h = re.match(r"^## (.+) \((\d)xx\)\s*$", line)
+    if h:
+        category = h.group(1)
+        continue
+    m = re.match(r"^\| (EDOC-\d{3}) \| (.+?) \| (Error|Warning|Info) \| (\w+) \| (.+?) \| (.+?) \|\s*$", line)
+    if not m:
+        continue
+    code, name, sev, eng, msg, rec = m.groups()
+    const = re.sub(r"[^A-Za-z0-9]+", "_", name).strip("_").upper()
+    entries.append({
+        "code": code,
+        "constant": const,
+        "name": name,
+        "category": category,
+        "severity": sev.lower(),
+        "engines": ENGINES[eng],
+        "message": msg,
+        "placeholders": sorted(set(re.findall(r"\{(\w+)\}", msg))),
+        "recovery": rec,
+    })
+
+doc = {
+    "$comment": "Generated from docs/spec/03-errors.md. Keep both in step; 03-errors.md is the reviewed text.",
+    "version": "0.1",
+    "errors": entries,
+}
+codes = [e["code"] for e in entries]
+consts = [e["constant"] for e in entries]
+assert len(codes) == len(set(codes)) == len(set(consts)), "duplicate code or constant"
+with open(out, "w", encoding="utf-8") as fh:
+    json.dump(doc, fh, indent=2, ensure_ascii=False)
+    fh.write("\n")
+print(len(entries), "errors")

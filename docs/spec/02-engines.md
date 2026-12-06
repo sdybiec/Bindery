@@ -1,0 +1,104 @@
+# Engines
+
+## Filesystem engine (XML/XMI)
+
+The filesystem engine stores each document as XMI files on disk. It is the default engine and the only one every installation must provide.
+
+| ID | Requirement |
+| --- | --- |
+| FS-01 | Uses EMF's native XML/XMI serialization. |
+| FS-02 | Is the default engine and is always available. |
+| FS-03 | Supports partitioning with Tessera, so large models can be split across files for better scalability. |
+| FS-04 | Lets users attach unstructured data, such as blobs and images, to documents. |
+
+The namespace (SPI-01) is the file system's own directory tree, and document URIs use the `file:` or `platform:/resource` schemes.
+
+## Shared engine features
+
+All sharable engines (Vellum, EMFStore, and CDO) meet the requirements below in addition to the base SPI.
+
+| ID | Requirement |
+| --- | --- |
+| SH-01 | Lets several users share and synchronize documents. |
+| SH-02 | Detects and handles conflicting changes. |
+| SH-03 | Provides a client library for reaching its shared document services. |
+| SH-04 | Extends the SPI-01 namespace to hold blobs and document metadata alongside model instances. |
+| SH-05 | Lets users attach unstructured data, such as blobs and images, to documents. |
+| SH-06 | Supports near real-time collaboration while connected. |
+
+Offline and online engines differ mainly in how they meet SH-02 and SH-06. Vellum and EMFStore merge conflicts after the fact and collaborate in near real time only while online. CDO prevents conflicts at commit time and pushes changes to every connected user.
+
+## Offline sharable engines (Vellum, EMFStore)
+
+An offline sharable engine lets users keep working while disconnected and reconcile their changes later. There are two: Vellum and EMFStore. Each extends the base SPI and the shared features with the requirements below.
+
+| ID | Requirement |
+| --- | --- |
+| OFF-01 | Adds actions beyond NOSSC: Checkout, Share, Commit, Update, and Sync. |
+| OFF-02 | Detects conflicts, helps users resolve them, and merges changes. |
+| OFF-03 | Organizes documents into workspaces and projects. |
+| OFF-04 | Authenticates users and controls their access to documents. |
+| OFF-05 | Keeps every document's version history. |
+| OFF-06 | Provides a client library for building offline-first rich clients and thin clients. |
+| OFF-07 | Handles large models with its own mechanism rather than Tessera. Vellum's is defined in [EMFStore-NG](https://github.com/sdybiec/EMFStore-NG); EMFStore's is to be decided. |
+
+### Extended actions
+
+| Action | What it does |
+| --- | --- |
+| Checkout | Copies a shared document into the local workspace |
+| Share | Publishes a local document to the server for the first time |
+| Commit | Sends local changes to the server as a new version |
+| Update | Brings the server's newer changes into the local copy |
+| Sync | Runs Update, then Commit |
+
+The action descriptions above are a first pass and should be checked against Vellum's actual behavior.
+
+## Online sharable engine (CDO)
+
+An online sharable engine assumes a reliable connection to its server and gives ACID-like transactions. It extends the base SPI and the shared features with the requirements below.
+
+| ID | Requirement |
+| --- | --- |
+| ON-01 | Groups each user's edits into a transaction that commits or rolls back as one unit. |
+| ON-02 | Locks objects, optimistically or pessimistically, and refuses conflicting commits. |
+| ON-03 | Pushes each committed change to every connected client in near real time. |
+| ON-04 | Loads objects from the server only when they are needed, so large models need no partitioning. |
+| ON-05 | Runs queries on the server, so clients can find elements without loading the whole model. |
+| ON-06 | Lets users read a document as it stood at any past commit, and work on branches. |
+| ON-07 | Implements Open and Close by opening and closing server sessions and views. |
+| ON-08 | Authenticates users and controls their access to documents. |
+| ON-09 | Adds Commit and Rollback beyond NOSSC. Save also commits the current transaction. |
+
+ON-01 through ON-07 reflect what CDO typically provides. Requirements the framework does not plan to expose should be removed.
+
+## Closing with unsaved changes
+
+Close never discards changes silently. When a document has unsaved changes, Close asks the user to Save, Discard, or Cancel, and each engine carries out the choice as below. These behaviors are proposed and need confirmation.
+
+| Engine | Unsaved means | Save, then close | Discard, then close | Locks | If saving fails |
+| --- | --- | --- | --- | --- | --- |
+| Filesystem (XMI) | Edits not yet written to disk, in any Tessera partition or attachment | Writes every changed partition and attachment, then unloads | Unloads; files on disk are unchanged | None held | Close is cancelled; the document stays open with its changes |
+| Offline (Vellum, EMFStore) | Edits not yet saved to the local workspace | Saves to the local workspace; does not commit to the server | Reverts to the last local save | None held; conflicts are merged later | Close is cancelled; the document stays open with its changes |
+| Online (CDO) | Edits in the open transaction | Commits the transaction, releases its locks, and closes the view | Rolls back the transaction, releases its locks, and closes the view | Released by the commit or rollback | Close is cancelled; the user can retry, resolve the conflict, or use Save On... to keep the edits in a local file |
+
+- **Offline local saves.** Changes saved locally but not yet committed stay in the workspace after Close and show as pending the next time the document opens. Close never commits to the server.
+- **CDO without a connection.** If the connection drops, the open transaction cannot commit. Save On... (SPI-09) to a local XMI file keeps the edits.
+- **Application shutdown.** Shutting down runs Close on every open document, with one prompt that lists each document with unsaved changes.
+
+## Capability matrix
+
+| Capability | Filesystem (XMI) | Offline (Vellum) | Offline (EMFStore) | Online (CDO) |
+| --- | --- | --- | --- | --- |
+| Base SPI (SPI-01 to SPI-10) | Yes | Yes | Yes | Yes |
+| Moving documents between engines (Save On..., Open From...) | Yes | Yes | Yes | Yes |
+| Generated NOSSC menus and toolbars | Yes | Yes | Yes | Yes |
+| Large-model strategy | Tessera partitioning | Its own mechanism (EMFStore-NG) | To be decided | On-demand loading |
+| Multi-user sharing | No | Yes | Yes | Yes |
+| Works disconnected | Yes | Yes | Yes | No |
+| Conflict handling | None | Merge after the fact | Merge after the fact | Refused at commit |
+| Blobs and images | Yes | Yes | Yes | Yes |
+| Version history | No | Yes | Yes | Yes, through audit views |
+| Authentication and access control | File permissions only | Yes | Yes | Yes |
+| Change notification | No | While connected | To be decided | Yes |
+| Actions beyond NOSSC | No | Checkout, Share, Commit, Update, Sync | Checkout, Share, Commit, Update, Sync | Commit, Rollback |

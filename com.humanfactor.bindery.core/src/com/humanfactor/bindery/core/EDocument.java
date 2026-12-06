@@ -30,6 +30,14 @@ public interface EDocument {
 	 */
 	String OPTION_WARNING_HANDLER = "com.humanfactor.bindery.core.warningHandler";
 
+	/**
+	 * Option key for Open: {@link Boolean#TRUE} opens the document read-only (SPI-03). Save fails with
+	 * EDOC-402, and Save As... writes a new document that is not read-only. A document that needs a Cambium
+	 * upgrade opens upgraded in memory without asking (SPI-05): this is the read-only recovery of EDOC-202,
+	 * which the caller takes after Cancel.
+	 */
+	String OPTION_READ_ONLY = "com.humanfactor.bindery.core.readOnly";
+
 	/** @return the document's URI (SPI-02); its scheme names the owning engine */
 	URI getURI();
 
@@ -64,6 +72,12 @@ public interface EDocument {
 
 	/** @return whether the document has changes not yet saved */
 	boolean isSaveNeeded();
+
+	/**
+	 * @return whether the document was opened read-only ({@link #OPTION_READ_ONLY}): Save fails with
+	 *         EDOC-402 until Save As... gives it a new URI
+	 */
+	boolean isReadOnly();
 
 	/** Save (SPI-03): stores the document's changes where it already lives. */
 	void save(Map<String, ?> options, Monitor monitor) throws EDocumentException;

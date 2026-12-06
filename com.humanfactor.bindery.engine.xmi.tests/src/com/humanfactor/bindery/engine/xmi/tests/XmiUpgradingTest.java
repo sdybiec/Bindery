@@ -13,10 +13,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.eclipse.emf.common.util.BasicDiagnostic;
 import org.eclipse.emf.common.util.BasicMonitor;
+import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAttribute;
@@ -28,6 +31,7 @@ import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.edit.command.SetCommand;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,7 +49,9 @@ import com.humanfactor.bindery.engine.xmi.XmiDocumentEngine;
 import com.humanfactor.bindery.engine.xmi.XmiPartitioning;
 import com.humanfactor.bindery.engine.xmi.XmiUpgrading;
 import com.humanfactor.emf.upgrade.IModelUpgrader;
+import com.humanfactor.emf.upgrade.MigrationCancelledException;
 import com.humanfactor.emf.upgrade.ModelEvolutionException;
+import com.humanfactor.emf.upgrade.ModelValidationException;
 
 /**
  * Cambium upgrades on Open in the XMI engine (SPI-05, EDOC-202, EDOC-203), as 02-engines.md, Upgrading,
@@ -65,34 +71,97 @@ class XmiUpgradingTest {
 	EDocumentEngines engines;
 	XmiDocumentEngine engine;
 	FakeUpgrader upgrader;
+	FakeUpgrader bookUpgrader;
+
+	static final String BOOK_OLD = "http://bindery.test/book/1.0.0";
+	static final String BOOK_NEW = "http://bindery.test/book/2.0.0";
+	static BookModel oldBook;
+	static BookModel newBook;
+
+	/**
+	 * A partitionable model, in two versions that are both installed so the old one can be written: a Book
+	 * whose pages are partition boundaries, and a Page with {@code body} (1.0.0) or {@code text} (2.0.0).
+	 */
+	record BookModel(EClass book, EClass page, EReference pages, EAttribute pageText) {
+
+		static BookModel register(String nsUri, String textName) {
+			EcoreFactory f = EcoreFactory.eINSTANCE;
+			EPackage pkg = f.createEPackage();
+			pkg.setName("book");
+			pkg.setNsPrefix("book");
+			pkg.setNsURI(nsUri);
+			EClass book = f.createEClass();
+			book.setName("Book");
+			EClass page = f.createEClass();
+			page.setName("Page");
+			EAttribute pageText = f.createEAttribute();
+			pageText.setName(textName);
+			pageText.setEType(EcorePackage.Literals.ESTRING);
+			page.getEStructuralFeatures().add(pageText);
+			EReference pages = f.createEReference();
+			pages.setName("pages");
+			pages.setEType(page);
+			pages.setContainment(true);
+			pages.setResolveProxies(true);
+			pages.setUpperBound(-1);
+			book.getEStructuralFeatures().add(pages);
+			pkg.getEClassifiers().add(book);
+			pkg.getEClassifiers().add(page);
+			EPackage.Registry.INSTANCE.put(nsUri, pkg);
+			return new BookModel(book, page, pages, pageText);
+		}
+
+		@SuppressWarnings("unchecked")
+		List<EObject> pagesOf(EObject book) {
+			return (List<EObject>) book.eGet(pages);
+		}
+
+		EObject newBook(String... texts) {
+			EObject root = EcoreUtil.create(book);
+			for (String text : texts) {
+				EObject p = EcoreUtil.create(page);
+				p.eSet(pageText, text);
+				pagesOf(root).add(p);
+			}
+			return root;
+		}
+	}
 
 	/** Upgrades 1.0.0 notes to 2.0.0 by rewriting the XMI text, as Cambium would for a rename. */
 	static final class FakeUpgrader implements IModelUpgrader {
+		final String oldNs;
+		final String newNs;
 		int upgrades;
-		boolean fail;
+		/** Thrown by the next upgrade instead of upgrading, if set. */
+		ModelEvolutionException failure;
 		Monitor monitor;
+
+		FakeUpgrader(String oldNs, String newNs) {
+			this.oldNs = oldNs;
+			this.newNs = newNs;
+		}
 
 		@Override
 		public InputStream upgradeModel(InputStream in, String source, String target, Monitor monitor)
 				throws IOException, ModelEvolutionException {
 			upgrades++;
 			this.monitor = monitor;
-			assertEquals(OLD, source);
-			assertEquals(NEW, target);
-			if (fail) {
-				throw new ModelEvolutionException("renaming body to text failed");
+			assertEquals(oldNs, source);
+			assertEquals(newNs, target);
+			if (failure != null) {
+				throw failure;
 			}
 			String xmi = new String(in.readAllBytes(), StandardCharsets.UTF_8);
 			return new ByteArrayInputStream(
-					xmi.replace(OLD, NEW).replace(" body=", " text=").getBytes(StandardCharsets.UTF_8));
+					xmi.replace(oldNs, newNs).replace(" body=", " text=").getBytes(StandardCharsets.UTF_8));
 		}
 
 		@Override
 		public boolean needsUpgrade(String contentType) throws ModelEvolutionException {
-			if (OLD.equals(contentType)) {
+			if (oldNs.equals(contentType)) {
 				return true;
 			}
-			if (NEW.equals(contentType)) {
+			if (newNs.equals(contentType)) {
 				return false;
 			}
 			throw new ModelEvolutionException(contentType + " is not in this evolution");
@@ -110,7 +179,7 @@ class XmiUpgradingTest {
 
 		@Override
 		public String getMostRecentContentType() {
-			return NEW;
+			return newNs;
 		}
 
 		@Override
@@ -137,16 +206,22 @@ class XmiUpgradingTest {
 		note.getEStructuralFeatures().add(see);
 		pkg.getEClassifiers().add(note);
 		EPackage.Registry.INSTANCE.put(NEW, pkg);
+		oldBook = BookModel.register(BOOK_OLD, "body");
+		newBook = BookModel.register(BOOK_NEW, "text");
 	}
 
 	@BeforeEach
 	void setUp() {
 		engines = new EDocumentEngines();
-		upgrader = new FakeUpgrader();
+		upgrader = new FakeUpgrader(OLD, NEW);
+		bookUpgrader = new FakeUpgrader(BOOK_OLD, BOOK_NEW);
 		XmiUpgrading upgrading = new XmiUpgrading();
 		upgrading.register(upgrader);
-		XmiPartitioning none = new XmiPartitioning();
-		engine = new XmiDocumentEngine(() -> engines, () -> none, () -> upgrading);
+		upgrading.register(bookUpgrader);
+		XmiPartitioning partitioning = new XmiPartitioning();
+		partitioning.register(BOOK_OLD, oldBook.pages);
+		partitioning.register(BOOK_NEW, newBook.pages);
+		engine = new XmiDocumentEngine(() -> engines, () -> partitioning, () -> upgrading);
 		engines.register(engine, "file", "platform");
 	}
 
@@ -269,7 +344,7 @@ class XmiUpgradingTest {
 	@Test
 	void edoc203_failedUpgradeFailsOpen() throws Exception {
 		URI uri = writeNote("Old.xmi", OLD, "body", "Hello", null);
-		upgrader.fail = true;
+		upgrader.failure = new ModelEvolutionException("renaming body to text failed");
 
 		EDocumentException e = assertThrows(EDocumentException.class,
 				() -> engine.open(uri, answering(Decision.CONTINUE, new ArrayList<>()), null));
@@ -277,23 +352,190 @@ class XmiUpgradingTest {
 		assertEquals(EDocumentError.UPGRADE_FAILED, e.getError());
 		assertEquals("1.0.0", e.getDiagnostic().getValues().get("from"));
 		assertEquals("2.0.0", e.getDiagnostic().getValues().get("to"));
-		assertTrue(String.valueOf(e.getDiagnostic().getValues().get("step")).contains("renaming body"));
+		assertTrue(String.valueOf(e.getDiagnostic().getValues().get("detail")).contains("renaming body"));
+		assertTrue(e.getDiagnostic().getMessage().contains("renaming body to text failed"), e.getDiagnostic().getMessage());
 	}
 
 	@Test
-	void edoc202_partitionedDocumentThatNeedsAnUpgradeDoesNotOpen() throws Exception {
-		Files.writeString(dir.resolve("Old.notes"), """
-				<?xml version="1.0" encoding="UTF-8"?>
-				<partitioned:PartitionedDocument xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI"
-				    xmlns:partitioned="http://www.humanfactor.com/bindery/partitioned/1.0.0"
-				    contentType="http://bindery.test/note/1.0.0" partitions="Old.notes.partitions" rootPartition="p0"/>
-				""");
+	void edoc203_aFailedValidationCountsTheProblems() throws Exception {
+		URI uri = writeNote("Old.xmi", OLD, "body", "Hello", null);
+		BasicDiagnostic problems = new BasicDiagnostic();
+		problems.add(new BasicDiagnostic(Diagnostic.ERROR, "test", 0, "one", null));
+		problems.add(new BasicDiagnostic(Diagnostic.ERROR, "test", 0, "two", null));
+		upgrader.failure = new ModelValidationException("invalid", problems);
+
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> engine.open(uri, answering(Decision.CONTINUE, new ArrayList<>()), null));
+
+		assertEquals(EDocumentError.UPGRADE_FAILED, e.getError());
+		assertEquals("the upgraded model has 2 validation problems", e.getDiagnostic().getValues().get("detail"));
+	}
+
+	@Test
+	void edoc202_cancellingTheUpgradesProgressDeclinesIt() throws Exception {
+		URI uri = writeNote("Old.xmi", OLD, "body", "Hello", null);
+		upgrader.failure = new MigrationCancelledException("cancelled");
+
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> engine.open(uri, answering(Decision.CONTINUE, new ArrayList<>()), null));
+
+		assertEquals(EDocumentError.UPGRADE_NEEDED, e.getError());
+	}
+
+	@Test
+	void edoc204_aNewerVersionThanCambiumKnows() throws Exception {
+		URI uri = writeNote("Newer.xmi", "http://bindery.test/note/3.0.0", "text", "Hello", null);
 		List<EDocumentDiagnostic> asked = new ArrayList<>();
 
 		EDocumentException e = assertThrows(EDocumentException.class,
-				() -> engine.open(uri("Old.notes"), answering(Decision.CONTINUE, asked), null));
+				() -> engine.open(uri, answering(Decision.CONTINUE, asked), null));
+
+		assertEquals(EDocumentError.NEWER_VERSION, e.getError());
+		assertEquals("3.0.0", e.getDiagnostic().getValues().get("version"));
+		assertTrue(asked.isEmpty());
+	}
+
+	@Test
+	void edoc202_openReadOnlyAfterCancelUpgradesWithoutAskingAndNeverWrites() throws Exception {
+		URI uri = writeNote("Old.xmi", OLD, "body", "Hello", null);
+		String before = read("Old.xmi");
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+		Map<String, Object> readOnly = new HashMap<>(answering(Decision.CANCEL, asked));
+		readOnly.put(EDocument.OPTION_READ_ONLY, Boolean.TRUE);
+
+		EDocument doc = engine.open(uri, readOnly, null);
+
+		assertTrue(asked.isEmpty(), "read-only is the answer to EDOC-202, so it is not asked again");
+		assertTrue(doc.isReadOnly());
+		assertEquals(NEW, doc.getContentType());
+		assertEquals("Hello", doc.getRoot().eGet(text));
+		assertFalse(doc.isSaveNeeded());
+		assertTrue(doc.getEditingDomain().isReadOnly(doc.getRootResource()));
+		assertFalse(SetCommand.create(doc.getEditingDomain(), doc.getRoot(), text, "Changed").canExecute());
+		EDocumentException e = assertThrows(EDocumentException.class, () -> doc.save(null, null));
+		assertEquals(EDocumentError.READ_ONLY, e.getError());
+		doc.close(EDocument.UnsavedChanges.SAVE, null, null);
+		assertEquals(before, read("Old.xmi"));
+	}
+
+	@Test
+	void spi03_saveAsFromReadOnlyWritesAWritableNewDocument() throws Exception {
+		URI uri = writeNote("Old.xmi", OLD, "body", "Hello", null);
+		String before = read("Old.xmi");
+		EDocument doc = engine.open(uri, Map.of(EDocument.OPTION_READ_ONLY, Boolean.TRUE), null);
+
+		doc.saveAs(uri("Copy.xmi"), null, null);
+
+		assertFalse(doc.isReadOnly());
+		assertEquals(uri("Copy.xmi"), doc.getURI());
+		assertTrue(read("Copy.xmi").contains(NEW), read("Copy.xmi"));
+		assertEquals(before, read("Old.xmi"));
+		doc.getEditingDomain().getCommandStack()
+				.execute(SetCommand.create(doc.getEditingDomain(), doc.getRoot(), text, "Changed"));
+		doc.save(null, null);
+		assertTrue(read("Copy.xmi").contains("Changed"));
+	}
+
+	/** Writes a partitioned book at 1.0.0 and closes it. */
+	URI writeOldBook(String file, String... texts) throws Exception {
+		URI uri = uri(file);
+		engine.create(uri, oldBook.newBook(texts), null, null).close(EDocument.UnsavedChanges.DISCARD, null, null);
+		assertTrue(Files.isDirectory(dir.resolve(file + ".partitions")));
+		return uri;
+	}
+
+	/** @return the text of every file under {@code folder} */
+	String contentsOf(String folder) throws IOException {
+		StringBuilder all = new StringBuilder();
+		try (var files = Files.walk(dir.resolve(folder))) {
+			for (Path file : files.filter(Files::isRegularFile).toList()) {
+				all.append(Files.readString(file));
+			}
+		}
+		return all.toString();
+	}
+
+	@Test
+	void spi05_aPartitionedDocumentIsUpgradedWholeAndPartitionedAgainOnSave() throws Exception {
+		URI uri = writeOldBook("Old.book", "One", "Two", "Three");
+		String oldPartitions = contentsOf("Old.book.partitions");
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+
+		EDocument doc = engine.open(uri, answering(Decision.CONTINUE, asked), null);
+
+		assertEquals(1, asked.size());
+		assertEquals(EDocumentError.UPGRADE_NEEDED, asked.get(0).getError());
+		assertEquals(1, bookUpgrader.upgrades);
+		assertEquals(BOOK_NEW, doc.getContentType());
+		assertEquals(List.of("One", "Two", "Three"),
+				newBook.pagesOf(doc.getRoot()).stream().map(p -> p.eGet(newBook.pageText())).toList());
+		assertTrue(doc.isSaveNeeded());
+		assertTrue(read("Old.book").contains(BOOK_OLD), "Open writes nothing");
+		assertEquals(oldPartitions, contentsOf("Old.book.partitions"));
+		assertFalse(Files.exists(dir.resolve("Old.book.partitions.upgrading")));
+
+		doc.save(null, null);
+
+		assertFalse(doc.isSaveNeeded());
+		assertTrue(read("Old.book").contains(BOOK_NEW), read("Old.book"));
+		assertTrue(read("Old.book").contains("partitions=\"Old.book.partitions\""), read("Old.book"));
+		assertTrue(contentsOf("Old.book.partitions").contains(BOOK_NEW));
+		assertFalse(contentsOf("Old.book.partitions").contains(BOOK_OLD));
+		assertEquals(oldPartitions, contentsOf("Old.book.partitions.1.0.0"), "the old version is kept as a backup");
+		assertFalse(Files.exists(dir.resolve("Old.book.partitions.upgrading")));
+		assertEquals(List.of(uri), engine.getNamespace().getChildren(URI.createFileURI(dir.toString())),
+				"the namespace hides partition folders and backups");
+
+		doc.close(EDocument.UnsavedChanges.DISCARD, null, null);
+		List<EDocumentDiagnostic> again = new ArrayList<>();
+		EDocument reopened = engine.open(uri, answering(Decision.CANCEL, again), null);
+		assertTrue(again.isEmpty());
+		assertFalse(reopened.isSaveNeeded());
+		assertEquals(List.of("One", "Two", "Three"),
+				newBook.pagesOf(reopened.getRoot()).stream().map(p -> p.eGet(newBook.pageText())).toList());
+	}
+
+	@Test
+	void spi05_closingAnUpgradedPartitionedDocumentWithoutSavingLeavesItAsItWas() throws Exception {
+		URI uri = writeOldBook("Old.book", "One", "Two");
+		String descriptor = read("Old.book");
+		String oldPartitions = contentsOf("Old.book.partitions");
+
+		engine.open(uri, answering(Decision.CONTINUE, new ArrayList<>()), null)
+				.close(EDocument.UnsavedChanges.DISCARD, null, null);
+
+		assertEquals(descriptor, read("Old.book"));
+		assertEquals(oldPartitions, contentsOf("Old.book.partitions"));
+		assertFalse(Files.exists(dir.resolve("Old.book.partitions.upgrading")));
+		assertFalse(Files.exists(dir.resolve("Old.book.partitions.1.0.0")));
+	}
+
+	@Test
+	void spi05_saveAsOfAnUpgradedPartitionedDocumentLeavesTheOriginal() throws Exception {
+		URI uri = writeOldBook("Old.book", "One", "Two");
+		String descriptor = read("Old.book");
+		String oldPartitions = contentsOf("Old.book.partitions");
+		EDocument doc = engine.open(uri, answering(Decision.CONTINUE, new ArrayList<>()), null);
+
+		doc.saveAs(uri("New.book"), null, null);
+
+		assertEquals(descriptor, read("Old.book"));
+		assertEquals(oldPartitions, contentsOf("Old.book.partitions"));
+		assertTrue(read("New.book").contains(BOOK_NEW));
+		assertTrue(contentsOf("New.book.partitions").contains(BOOK_NEW));
+		assertFalse(doc.isSaveNeeded());
+	}
+
+	@Test
+	void edoc202_aPartitionedDocumentCancelledLeavesItAsItWas() throws Exception {
+		URI uri = writeOldBook("Old.book", "One");
+		String descriptor = read("Old.book");
+
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> engine.open(uri, answering(Decision.CANCEL, new ArrayList<>()), null));
 
 		assertEquals(EDocumentError.UPGRADE_NEEDED, e.getError());
-		assertEquals(0, upgrader.upgrades);
+		assertEquals(0, bookUpgrader.upgrades);
+		assertEquals(descriptor, read("Old.book"));
 	}
 }

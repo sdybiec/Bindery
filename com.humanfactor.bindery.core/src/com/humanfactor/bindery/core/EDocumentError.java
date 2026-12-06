@@ -27,7 +27,7 @@ public enum EDocumentError {
 	UNKNOWN_CONTENT_TYPE(201, Severity.ERROR, "Unknown content type", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-202 Upgrade needed (Content type and migration): {uri} uses version {from} of its metamodel. The current version is {to}. */
 	UPGRADE_NEEDED(202, Severity.WARNING, "Upgrade needed", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
-	/** EDOC-203 Upgrade failed (Content type and migration): Upgrading {uri} from {from} to {to} failed at step {step}. */
+	/** EDOC-203 Upgrade failed (Content type and migration): Upgrading {uri} from {from} to {to} failed: {detail}. */
 	UPGRADE_FAILED(203, Severity.ERROR, "Upgrade failed", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-204 Newer version (Content type and migration): {uri} uses version {version}, newer than this application supports. */
 	NEWER_VERSION(204, Severity.ERROR, "Newer version", new String[] { "xmi", "vellum", "emfstore", "cdo" }),

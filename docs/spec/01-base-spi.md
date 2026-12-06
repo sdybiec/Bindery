@@ -19,6 +19,8 @@ Every persistence engine meets the ten requirements below. Code that depends onl
 
 - **SPI-02:** The URI scheme tells clients which engine owns a document. Moving a document to another engine with Save On... (SPI-09) therefore changes its URI.
 - **SPI-04:** The root resource is the document's entry point. Engines that split a document into several resources still present exactly one root.
+- **SPI-03:** Open takes the option `EDocument.OPTION_READ_ONLY`. A document opened read-only reports `isReadOnly()`, its editing domain treats its resources as read-only, `isSaveNeeded()` is false, and Save fails with EDOC-402. Save As... writes a new document that is not read-only; Close never saves it.
+- **SPI-05:** Open asks before upgrading (EDOC-202). Cancel fails Open, and the caller may then open the document read-only, which upgrades it in memory without asking again and never writes it over the original. A document newer than every version Cambium knows fails with EDOC-204. Upgrade failures are EDOC-203, and cancelling the upgrade's progress monitor is declining it (EDOC-202).
 - **SPI-08:** For documents that mix metamodels, the content type is the nsURI of the root element's EPackage.
 
 ## Edit and editor code generation

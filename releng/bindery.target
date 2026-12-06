@@ -21,6 +21,9 @@
       <unit id="junit-platform-suite-engine" version="0.0.0"/>
       <unit id="junit-platform-suite-commons" version="0.0.0"/>
     </location>
+    <!-- Tessera 2.0.0 is not released, so a build of it is vendored (FS-03, releng/vendor/tessera.properties,
+         tools/vendor_tessera.py). Replace with a Maven location once it is on Maven Central. -->
+    <location path="${system_property:maven.multiModuleProjectDirectory}/releng/vendor" type="Directory"/>
   </locations>
   <targetJRE path="org.eclipse.jdt.launching.JRE_CONTAINER/org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-21"/>
 </target>

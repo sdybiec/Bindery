@@ -41,7 +41,7 @@ The filesystem engine extends the base SPI directly. Vellum, EMFStore, and CDO e
 
 ## Platform
 
-Bindery targets Eclipse 2025-09 and Java 17 or 21. [open-questions.md](open-questions.md) tracks which Java version the bundles require.
+Bindery targets Eclipse 2025-09 and Java 21. Every bundle declares `Bundle-RequiredExecutionEnvironment: JavaSE-21`.
 
 ## Prior work
 

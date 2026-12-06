@@ -13,7 +13,6 @@ Resolve each in a pull request that updates the affected spec file and removes t
 
 ## Platform and dependencies
 
-- [ ] **Java version.** Decide whether bundles require JavaSE-17 or JavaSE-21 (`Bundle-RequiredExecutionEnvironment`). The README badge says 21.
 - [ ] **Cambium integration.** Decide how Bindery consumes Cambium (p2 repository or Maven artifact) and which Cambium API the engines call for SPI-05.
 - [ ] **EMF Transaction.** EDocument builds its editing domains on EMF Transaction (`TransactionalEditingDomain`). SPI-06 names only `AdapterFactoryEditingDomain`. Decide whether Bindery requires, allows, or drops EMF Transaction.
 - [ ] **MonitorableCommandStack.** SPI-06 names `MonitorableCommandStack`, which neither EMF nor EDocument defines; EDocument has `MonitoredCommandStack`. Decide whether Bindery defines this type in `com.humanfactor.bindery.core`, and what it adds to `BasicCommandStack`.

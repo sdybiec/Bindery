@@ -37,7 +37,7 @@ public enum EDocumentError {
 	UNREADABLE(301, Severity.ERROR, "Unreadable", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-302 Missing root (Loading): {uri} has no root element. */
 	MISSING_ROOT(302, Severity.ERROR, "Missing root", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
-	/** EDOC-303 Unresolved references (Loading): {count} references in {uri} could not be resolved. */
+	/** EDOC-303 Unresolved references (Loading): {count} {count:reference/references} in {uri} could not be resolved. */
 	UNRESOLVED_REFERENCES(303, Severity.WARNING, "Unresolved references", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-304 Missing partition (Loading): Partition {partition} of {uri} is missing. */
 	MISSING_PARTITION(304, Severity.ERROR, "Missing partition", new String[] { "xmi" }),
@@ -51,7 +51,7 @@ public enum EDocumentError {
 	CHANGED_ELSEWHERE(403, Severity.WARNING, "Changed elsewhere", new String[] { "xmi" }),
 	/** EDOC-404 Attachment not saved (Saving): Attachment {name} could not be stored with {uri}. */
 	ATTACHMENT_NOT_SAVED(404, Severity.ERROR, "Attachment not saved", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
-	/** EDOC-405 Invalid model (Saving): {uri} has {count} validation errors and was not saved. */
+	/** EDOC-405 Invalid model (Saving): {uri} has {count} validation {count:error/errors} and was not saved. */
 	INVALID_MODEL(405, Severity.ERROR, "Invalid model", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-501 Sign-in needed (Access): Sign in to {server} to open {uri}. */
 	SIGN_IN_NEEDED(501, Severity.ERROR, "Sign-in needed", new String[] { "vellum", "emfstore", "cdo" }),
@@ -67,7 +67,7 @@ public enum EDocumentError {
 	TIMED_OUT(603, Severity.ERROR, "Timed out", new String[] { "vellum", "emfstore", "cdo" }),
 	/** EDOC-701 Commit refused (Conflicts and locks): Your changes to {uri} conflict with changes committed by {user}. */
 	COMMIT_REFUSED(701, Severity.ERROR, "Commit refused", new String[] { "cdo" }),
-	/** EDOC-702 Merge needed (Conflicts and locks): Update found {count} conflicts in {uri}. */
+	/** EDOC-702 Merge needed (Conflicts and locks): Update found {count} {count:conflict/conflicts} in {uri}. */
 	MERGE_NEEDED(702, Severity.WARNING, "Merge needed", new String[] { "vellum", "emfstore" }),
 	/** EDOC-703 Out of date (Conflicts and locks): {uri} is behind the server. */
 	OUT_OF_DATE(703, Severity.ERROR, "Out of date", new String[] { "vellum", "emfstore" }),

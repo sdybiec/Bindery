@@ -7,7 +7,7 @@ Every engine reports persistence failures with the 33 codes below, so applicatio
 - **Stable codes.** Each error has a code of the form `EDOC-nnn`. Codes never change meaning, and retired codes are never reused.
 - **Same situation, same code.** Engines translate their own exceptions into catalog codes. The original exception travels as the cause, never as the message.
 - **Structured detail.** Each error carries its code, severity, document URI, engine, message, cause, and the recovery actions on offer, wrapped in an EMF `Diagnostic`.
-- **Localizable messages.** Message templates are externalized, and values fill the `{placeholders}`.
+- **Localizable messages.** Message templates are externalized, and values fill the `{placeholders}`. A word that depends on a number names both forms after the number's placeholder, singular first: `{count:reference/references}` reads "reference" when `count` is 1 and "references" otherwise.
 - **Severity.** Error stops the action. Warning lets the action continue after the user agrees. Info only reports.
 - **Answering warnings.** The caller passes a warning handler with the action. When an engine meets a warning, it calls the handler with the warning's diagnostic before changing anything, and the handler answers Continue or Cancel. Continue carries on with the action; Cancel stops it, changes nothing, and the action fails with the warning's code. Without a handler, every warning cancels. Other recoveries, such as Reload, Save As..., or choosing another name, are separate actions the caller takes after Cancel. Errors and info never reach the handler.
 
@@ -39,7 +39,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | --- | --- | --- | --- | --- | --- |
 | EDOC-301 | Unreadable | Error | All | {uri} could not be read: {detail}. | Restore an earlier copy or version |
 | EDOC-302 | Missing root | Error | All | {uri} has no root element. | Restore an earlier copy or version |
-| EDOC-303 | Unresolved references | Warning | All | {count} references in {uri} could not be resolved. | Open anyway, or cancel |
+| EDOC-303 | Unresolved references | Warning | All | {count} {count:reference/references} in {uri} could not be resolved. | Open anyway, or cancel |
 | EDOC-304 | Missing partition | Error | FS | Partition {partition} of {uri} is missing. | Restore the partition file |
 | EDOC-305 | Missing attachment | Warning | All | Attachment {name} of {uri} is missing. | Open without it |
 
@@ -51,7 +51,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-402 | Read-only | Error | All | {uri} is read-only. | Save As... a new document |
 | EDOC-403 | Changed elsewhere | Warning | FS | {uri} changed on disk after it was opened. | Overwrite, reload, or Save As... |
 | EDOC-404 | Attachment not saved | Error | All | Attachment {name} could not be stored with {uri}. | Retry, or remove the attachment |
-| EDOC-405 | Invalid model | Error | All | {uri} has {count} validation errors and was not saved. | Fix the errors, then save |
+| EDOC-405 | Invalid model | Error | All | {uri} has {count} validation {count:error/errors} and was not saved. | Fix the errors, then save |
 
 ## Access (5xx)
 
@@ -74,7 +74,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | Code | Name | Severity | Engines | Message | Recovery |
 | --- | --- | --- | --- | --- | --- |
 | EDOC-701 | Commit refused | Error | CDO | Your changes to {uri} conflict with changes committed by {user}. | Roll back, or reload and reapply |
-| EDOC-702 | Merge needed | Warning | Offline | Update found {count} conflicts in {uri}. | Resolve the conflicts, then commit |
+| EDOC-702 | Merge needed | Warning | Offline | Update found {count} {count:conflict/conflicts} in {uri}. | Resolve the conflicts, then commit |
 | EDOC-703 | Out of date | Error | Offline | {uri} is behind the server. | Update, then commit |
 | EDOC-704 | Locked | Error | CDO | {element} in {uri} is locked by {user}. | Wait, or ask {user} to release it |
 

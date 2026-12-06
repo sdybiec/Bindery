@@ -16,7 +16,8 @@ public final class EDocumentMessages {
 
 	private static final String BUNDLE = "com.humanfactor.bindery.core.messages";
 
-	private static final Pattern PLACEHOLDER = Pattern.compile("\\{(\\w+)\\}");
+	/** {@code {name}}, or {@code {name:singular/plural}} for a word that depends on the number {@code name}. */
+	private static final Pattern PLACEHOLDER = Pattern.compile("\\{(\\w+)(?::([^/}]*)/([^}]*))?\\}");
 
 	private EDocumentMessages() {
 	}
@@ -42,19 +43,35 @@ public final class EDocumentMessages {
 	}
 
 	/**
-	 * Replaces each {@code {name}} in {@code template} with the matching value. A placeholder without
-	 * a value is left as written, so a missing value shows up in testing rather than as a blank.
+	 * Replaces each {@code {name}} in {@code template} with the matching value, and each
+	 * {@code {name:singular/plural}} with the singular form when the value is the number 1 and the plural
+	 * form otherwise (03-errors.md, Localizable messages). A placeholder without a value is left as
+	 * written, so a missing value shows up in testing rather than as a blank.
 	 */
 	public static String fill(String template, Map<String, ?> values) {
 		Matcher matcher = PLACEHOLDER.matcher(template);
 		StringBuilder result = new StringBuilder();
 		while (matcher.find()) {
 			Object value = values.get(matcher.group(1));
-			String replacement = value == null ? matcher.group() : String.valueOf(value);
+			String replacement;
+			if (value == null) {
+				replacement = matcher.group();
+			} else if (matcher.group(2) != null) {
+				replacement = isOne(value) ? matcher.group(2) : matcher.group(3);
+			} else {
+				replacement = String.valueOf(value);
+			}
 			matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
 		}
 		matcher.appendTail(result);
 		return result.toString();
+	}
+
+	private static boolean isOne(Object value) {
+		if (value instanceof Number number) {
+			return number.doubleValue() == 1;
+		}
+		return "1".equals(String.valueOf(value).trim());
 	}
 
 	private static String template(EDocumentError error, String part) {

@@ -1,0 +1,115 @@
+# Error catalog (SPI-07)
+
+Every engine reports persistence failures with the 33 codes below, so applications handle the same situation the same way on any engine. This catalog is a first draft. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
+
+## Rules for every error
+
+- **Stable codes.** Each error has a code of the form `EDOC-nnn`. Codes never change meaning, and retired codes are never reused.
+- **Same situation, same code.** Engines translate their own exceptions into catalog codes. The original exception travels as the cause, never as the message.
+- **Structured detail.** Each error carries its code, severity, document URI, engine, message, cause, and the recovery actions on offer, wrapped in an EMF `Diagnostic`.
+- **Localizable messages.** Message templates are externalized, and values fill the `{placeholders}`.
+- **Severity.** Error stops the action. Warning lets the action continue after the user agrees. Info only reports.
+
+In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, and CDO, **Offline** means Vellum and EMFStore, and **FS** means the filesystem engine.
+
+## Location and identity (1xx)
+
+| Code | Name | Severity | Engines | Message | Recovery |
+| --- | --- | --- | --- | --- | --- |
+| EDOC-101 | Not found | Error | All | {uri} was not found. | Choose another document |
+| EDOC-102 | Invalid URI | Error | All | {uri} is not a valid {engine} document address. | Correct the address |
+| EDOC-103 | Already exists | Warning | All | A document already exists at {uri}. | Replace it, or choose another name |
+| EDOC-104 | No engine for scheme | Error | All | No persistence engine is configured for {scheme} addresses. | Install or configure the engine |
+| EDOC-105 | Already open | Info | All | {uri} is already open. | Switch to the open editor |
+
+## Content type and migration (2xx)
+
+| Code | Name | Severity | Engines | Message | Recovery |
+| --- | --- | --- | --- | --- | --- |
+| EDOC-201 | Unknown content type | Error | All | {uri} uses metamodel {nsUri}, which is not installed. | Install the metamodel |
+| EDOC-202 | Upgrade needed | Warning | All | {uri} uses version {from} of its metamodel. The current version is {to}. | Upgrade with Cambium, or open read-only |
+| EDOC-203 | Upgrade failed | Error | All | Upgrading {uri} from {from} to {to} failed at step {step}. | Open the original version read-only |
+| EDOC-204 | Newer version | Error | All | {uri} uses version {version}, newer than this application supports. | Update the application |
+| EDOC-205 | Wrong content type | Error | All | {uri} is a {actual} document, but {expected} was expected. | Open it with a matching editor |
+
+## Loading (3xx)
+
+| Code | Name | Severity | Engines | Message | Recovery |
+| --- | --- | --- | --- | --- | --- |
+| EDOC-301 | Unreadable | Error | All | {uri} could not be read: {detail}. | Restore an earlier copy or version |
+| EDOC-302 | Missing root | Error | All | {uri} has no root element. | Restore an earlier copy or version |
+| EDOC-303 | Unresolved references | Warning | All | {count} references in {uri} could not be resolved. | Open anyway, or cancel |
+| EDOC-304 | Missing partition | Error | FS | Partition {partition} of {uri} is missing. | Restore the partition file |
+| EDOC-305 | Missing attachment | Warning | All | Attachment {name} of {uri} is missing. | Open without it |
+
+## Saving (4xx)
+
+| Code | Name | Severity | Engines | Message | Recovery |
+| --- | --- | --- | --- | --- | --- |
+| EDOC-401 | Save failed | Error | All | {uri} could not be saved: {detail}. | Retry, or Save On... another location |
+| EDOC-402 | Read-only | Error | All | {uri} is read-only. | Save As... a new document |
+| EDOC-403 | Changed elsewhere | Warning | FS | {uri} changed on disk after it was opened. | Overwrite, reload, or Save As... |
+| EDOC-404 | Attachment not saved | Error | All | Attachment {name} could not be stored with {uri}. | Retry, or remove the attachment |
+| EDOC-405 | Invalid model | Error | All | {uri} has {count} validation errors and was not saved. | Fix the errors, then save |
+
+## Access (5xx)
+
+| Code | Name | Severity | Engines | Message | Recovery |
+| --- | --- | --- | --- | --- | --- |
+| EDOC-501 | Sign-in needed | Error | Shared | Sign in to {server} to open {uri}. | Sign in |
+| EDOC-502 | Access denied | Error | All | You don't have {permission} access to {uri}. | Request access |
+| EDOC-503 | Session expired | Error | Shared | Your session on {server} has expired. | Sign in again |
+
+## Connection (6xx)
+
+| Code | Name | Severity | Engines | Message | Recovery |
+| --- | --- | --- | --- | --- | --- |
+| EDOC-601 | Server unreachable | Error | Shared | {server} can't be reached. | Retry; on offline engines, keep working locally |
+| EDOC-602 | Connection lost | Error | CDO | The connection to {server} was lost. Your uncommitted changes are still open. | Reconnect, or Save On... a local file |
+| EDOC-603 | Timed out | Error | Shared | {server} did not respond in {seconds} seconds. | Retry |
+
+## Conflicts and locks (7xx)
+
+| Code | Name | Severity | Engines | Message | Recovery |
+| --- | --- | --- | --- | --- | --- |
+| EDOC-701 | Commit refused | Error | CDO | Your changes to {uri} conflict with changes committed by {user}. | Roll back, or reload and reapply |
+| EDOC-702 | Merge needed | Warning | Offline | Update found {count} conflicts in {uri}. | Resolve the conflicts, then commit |
+| EDOC-703 | Out of date | Error | Offline | {uri} is behind the server. | Update, then commit |
+| EDOC-704 | Locked | Error | CDO | {element} in {uri} is locked by {user}. | Wait, or ask {user} to release it |
+
+## Moving between engines (8xx)
+
+| Code | Name | Severity | Engines | Message | Recovery |
+| --- | --- | --- | --- | --- | --- |
+| EDOC-801 | Feature not carried | Warning | All | {target} can't keep the {feature} of {uri}. | Continue without it, or cancel |
+| EDOC-802 | Move failed | Error | All | {uri} could not be moved to {target}: {detail}. | Retry; the original is unchanged |
+| EDOC-803 | Target needs a newer version | Error | All | {target} requires metamodel version {version} for {uri}. | Upgrade the document first |
+
+EDOC-801 covers cases such as moving a Vellum document to XMI, where its version history stays behind.
+
+# Message voice
+
+Bindery messages say what happened, to which document, in plain words, and leave the fix to the buttons. Every engine follows these rules, so the four engines sound like one product.
+
+## Rules
+
+1. **Lead with what happened.** "Orders could not be saved: the disk is full." Not "An error occurred while saving."
+2. **Name the document by its display name.** A `{uri}` placeholder shows the document's name, such as Orders. The full URI goes in Details.
+3. **Say "document" in the UI.** Not resource, file, or object. Developer documentation may say model.
+4. **Keep internals out of the message.** Exception names, stack traces, object IDs, and class names go in Details only.
+5. **Put the fix in the buttons.** Buttons are verbs that match the action: Save, Discard, Retry, Upgrade, Sign In. Never OK, Yes, or No when a choice is being made.
+6. **Keep it short.** At most two sentences and 25 words.
+7. **Ask only when the user must choose.** Warnings may end with a question; errors and info never do.
+8. **Stay neutral.** No blame, no apologies, no "Oops," no exclamation marks.
+9. **Don't interrupt for info.** Info messages go to the status line, not a dialog.
+
+## Examples
+
+| Instead of | Write | Buttons |
+| --- | --- | --- |
+| IOException: Permission denied | Orders is read-only. | Save As..., Cancel |
+| Resource contains 12 unresolved proxies | 12 references in Orders could not be resolved. | Open Anyway, Cancel |
+| CommitException: conflict on object OID 4417 | Your changes to Orders conflict with changes committed by Dana. | Roll Back, Reload |
+| Are you sure you want to close? | Save changes to Orders before closing? | Save, Discard, Cancel |
+| Oops! Something went wrong. | Orders could not be saved: the disk is full. | Retry, Save On... |
+| Model version mismatch | Orders uses version 2 of its metamodel. The current version is 3. | Upgrade, Open Read-Only |

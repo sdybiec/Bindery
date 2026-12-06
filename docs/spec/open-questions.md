@@ -13,7 +13,11 @@ Resolve each in a pull request that updates the affected spec file and removes t
 
 ## Platform and dependencies
 
-- [ ] **Cambium integration.** Decide how Bindery consumes Cambium (p2 repository or Maven artifact) and which Cambium API the engines call for SPI-05.
+- [ ] **Cambium dependency.** Cambium 1.0.0 is on Maven Central as OSGi bundles (`com.humanfactor.emf:emodel`, `com.humanfactor.emf.emodel.evolutionbuilder`, `com.humanfactor.emf.util.projectmap`), so a Tycho target platform can take them from a Maven location. Cambium also builds a p2 site, which is not hosted yet. Decide which Bindery uses, and pin 1.0.0: Cambium's private 4.2.x releases sort higher.
+- [ ] **Asking before an upgrade (SPI-05, EDOC-202).** Cambium upgrades silently on load through `UpgradingURIConverter`. EDOC-202 asks the user first and offers to open read-only. Proposal: the engine calls `IModelUpgrader.needsUpgrade(contentType)` before loading and installs the converter only after the user agrees.
+- [ ] **Upgrade errors (EDOC-203, EDOC-204).** Cambium's exceptions (`ModelEvolutionException`, `ModelValidationException`, `MigrationCancelledException`) carry a message but not the failing step that EDOC-203's `{step}` needs, and Cambium doesn't report a document newer than the newest known version (EDOC-204). Decide whether Cambium adds both, or Bindery works them out itself.
+- [ ] **Upgrading on engines that don't load from files.** `UpgradingURIConverter` upgrades an XMI stream as it loads. CDO stores objects on the server under the package version they were committed with, so the converter doesn't apply. Decide how SPI-05 works for CDO, and for Vellum and EMFStore depending on how they store documents.
+- [ ] **Upgrading partitioned documents (FS-03).** Cambium migrates a whole document in memory. Upgrading a Tessera document one partition at a time is in Cambium's out-of-core design, but isn't built. Decide what Bindery does with a partitioned document that needs an upgrade until it is.
 - [ ] **EMF Transaction.** EDocument builds its editing domains on EMF Transaction (`TransactionalEditingDomain`). SPI-06 names only `AdapterFactoryEditingDomain`. Decide whether Bindery requires, allows, or drops EMF Transaction.
 - [ ] **MonitorableCommandStack.** SPI-06 names `MonitorableCommandStack`, which neither EMF nor EDocument defines; EDocument has `MonitoredCommandStack`. Decide whether Bindery defines this type in `com.humanfactor.bindery.core`, and what it adds to `BasicCommandStack`.
 

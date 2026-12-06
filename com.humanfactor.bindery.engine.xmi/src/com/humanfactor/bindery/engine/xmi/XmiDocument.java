@@ -13,6 +13,8 @@ import java.util.Set;
 
 import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
+import org.eclipse.emf.common.notify.Notification;
+import org.eclipse.emf.common.notify.impl.AdapterImpl;
 import org.eclipse.emf.common.util.BasicMonitor;
 import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
@@ -25,6 +27,7 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.PackageNotFoundException;
 import org.eclipse.emf.ecore.xmi.XMIException;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.edit.provider.IDisposable;
@@ -34,10 +37,17 @@ import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
+import com.humanfactor.emf.partitioning.concurrency.ConflictException;
+import com.humanfactor.emf.partitioning.core.PartitionReadException;
 
 /**
  * A document stored by the {@link XmiDocumentEngine}: a root XMI resource (SPI-04) and any resources
  * it references, loaded into one editing domain (SPI-06).
+ * <p>
+ * A document whose content type has partition boundaries (FS-03) lives in a {@link TesseraModel}: its
+ * editing domain uses the Tessera manager's resource set and runs commands in Tessera operations. It is
+ * partitioned when New or Save As... wrote it, or Open read a descriptor; one opened from a plain XMI
+ * file stays one file until Save As....
  */
 final class XmiDocument implements EDocument {
 
@@ -46,6 +56,8 @@ final class XmiDocument implements EDocument {
 			Resource.OPTION_LINE_DELIMITER, Resource.OPTION_LINE_DELIMITER_UNSPECIFIED);
 
 	private final XmiDocumentEngine engine;
+	/** The document's Tessera model if its content type has partition boundaries (FS-03), else {@code null}. */
+	private final TesseraModel model;
 	/** The options New or Open was given; Open asks their warning handler about EDOC-303. */
 	private final Map<String, ?> options;
 	private final AdapterFactory adapterFactory;
@@ -57,8 +69,9 @@ final class XmiDocument implements EDocument {
 	private Resource rootResource;
 	private boolean open;
 
-	XmiDocument(XmiDocumentEngine engine, URI uri, Map<String, ?> options) {
+	XmiDocument(XmiDocumentEngine engine, URI uri, Map<String, ?> options, TesseraModel model) {
 		this.engine = engine;
+		this.model = model;
 		this.uri = uri;
 		this.options = options == null ? Map.of() : options;
 		Object provider = options == null ? null : options.get(OPTION_ADAPTER_FACTORY_PROVIDER);
@@ -69,12 +82,23 @@ final class XmiDocument implements EDocument {
 			this.adapterFactory = new ComposedAdapterFactory(ComposedAdapterFactory.Descriptor.Registry.INSTANCE);
 			this.ownsAdapterFactory = true;
 		}
-		this.editingDomain = new AdapterFactoryEditingDomain(adapterFactory, new BasicCommandStack());
+		if (model == null) {
+			this.editingDomain = new AdapterFactoryEditingDomain(adapterFactory, new BasicCommandStack());
+		} else {
+			this.editingDomain = new AdapterFactoryEditingDomain(adapterFactory,
+					new PartitionedCommandStack(model.manager()), model.resourceSet());
+			// Partitions load as they are navigated to: note when each was read, for EDOC-403.
+			model.resourceSet().eAdapters().add(new LoadRecorder());
+		}
 	}
 
 	// --- New and Open (called by the engine) ---
 
 	void create(EObject root, Monitor monitor) throws EDocumentException {
+		if (model != null) {
+			createPartitioned(root, monitor);
+			return;
+		}
 		rootResource = newResource(uri);
 		rootResource.getContents().add(root);
 		open = true;
@@ -84,6 +108,28 @@ final class XmiDocument implements EDocument {
 			unload();
 			throw e;
 		}
+	}
+
+	/** New, partitioned (FS-03): fragments the model into the partition folder, then writes the descriptor. */
+	private void createPartitioned(EObject root, Monitor monitor) throws EDocumentException {
+		monitor.beginTask("Saving " + getDisplayName(), 1);
+		try {
+			engine.deleteFolder(model.folder());
+			Resource monolith = new XMIResourceImpl(model.folder().appendSegment("new.xmi"));
+			model.resourceSet().getResources().add(monolith);
+			monolith.getContents().add(root);
+			model.partition(monolith);
+			rootResource = model.root().resource();
+			writeDescriptor(uri, model.folder());
+		} catch (IOException | RuntimeException e) {
+			EDocumentException failure = saveFailure(e);
+			unload();
+			throw failure;
+		} finally {
+			monitor.done();
+		}
+		recordLoadedTimeStamps();
+		open = true;
 	}
 
 	void load(Monitor monitor) throws EDocumentException {
@@ -105,6 +151,7 @@ final class XmiDocument implements EDocument {
 			unload();
 			throw engine.diagnostic(EDocumentError.MISSING_ROOT, uri).toException();
 		}
+		// A model that may be partitioned later is still one file: resolving everything loads nothing more.
 		int unresolved = resolveReferences();
 		if (unresolved > 0) {
 			try {
@@ -115,11 +162,39 @@ final class XmiDocument implements EDocument {
 				throw cancelled;
 			}
 		}
-		for (Resource resource : editingDomain.getResourceSet().getResources()) {
-			if (resource.getErrors().isEmpty()) {
-				recordTimeStamp(resource);
-			}
+		recordLoadedTimeStamps();
+		open = true;
+	}
+
+	/**
+	 * Open, partitioned (FS-03): attaches the model whose root partition the descriptor names. The other
+	 * partitions load as they are navigated to, so their references are not resolved here.
+	 *
+	 * @throws EDocumentException EDOC-304 if the root partition's file is missing; EDOC-201, EDOC-301 or
+	 *                            EDOC-302 if it cannot be read
+	 */
+	void loadPartitioned(String rootPartition, Monitor monitor) throws EDocumentException {
+		monitor.beginTask("Opening " + getDisplayName(), 1);
+		try {
+			model.attach(rootPartition);
+		} catch (RuntimeException e) {
+			EDocumentException failure = find(e, FileNotFoundException.class) != null
+					|| find(e, NoSuchFileException.class) != null
+							? engine.diagnostic(EDocumentError.MISSING_PARTITION, uri).value("partition", rootPartition)
+									.cause(e).toException()
+							: loadFailure(e);
+			unload();
+			throw failure;
+		} finally {
+			monitor.done();
 		}
+		if (model.root() == null || model.root().root() == null) {
+			unload();
+			throw engine.diagnostic(EDocumentError.MISSING_ROOT, uri).toException();
+		}
+		rootResource = model.root().resource();
+		recordTimeStamp(uri);
+		recordLoadedTimeStamps();
 		open = true;
 	}
 
@@ -199,6 +274,11 @@ final class XmiDocument implements EDocument {
 		saveResources(monitor);
 	}
 
+	/** @return whether the document is stored partitioned (FS-03) */
+	boolean isPartitioned() {
+		return model != null && model.isPartitioned();
+	}
+
 	/**
 	 * Save As... (SPI-03): writes the document to {@code newUri} on this engine and takes that URI. The
 	 * file at the old URI is left as it was. If a document already exists at {@code newUri}, the warning
@@ -211,8 +291,12 @@ final class XmiDocument implements EDocument {
 	public void saveAs(URI newUri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkOpen();
 		engine.checkAddress(newUri);
-		if (engine.exists(newUri)) {
+		if (engine.exists(newUri) || model != null && engine.exists(PartitionDescriptor.folderFor(newUri))) {
 			EDocumentWarningHandler.confirm(options, engine.diagnostic(EDocumentError.ALREADY_EXISTS, newUri).build());
+		}
+		if (model != null) {
+			saveAsPartitioned(newUri, monitor);
+			return;
 		}
 		URI oldUri = uri;
 		Long oldTimeStamp = timeStamps.remove(oldUri);
@@ -229,6 +313,55 @@ final class XmiDocument implements EDocument {
 			throw e;
 		}
 		engine.moved(oldUri, newUri, this);
+	}
+
+	/**
+	 * Save As... for a content type with partition boundaries (FS-03). A partitioned document's folder, as
+	 * last saved, is copied to the new document's folder, and the unsaved changes are written there; a
+	 * document that is still one file is fragmented into the new folder. Then the new descriptor is
+	 * written. The original descriptor and folder are left as they were.
+	 */
+	private void saveAsPartitioned(URI newUri, Monitor progress) throws EDocumentException {
+		URI oldUri = uri;
+		URI oldFolder = model.folder();
+		URI newFolder = PartitionDescriptor.folderFor(newUri);
+		boolean wasPartitioned = model.isPartitioned();
+		Monitor monitor = progress != null ? progress : new BasicMonitor();
+		monitor.beginTask("Saving " + getDisplayName(), 1);
+		try {
+			engine.deleteFolder(newFolder);
+			if (wasPartitioned) {
+				engine.copyFolder(oldFolder, newFolder);
+				model.moveTo(newFolder);
+				model.manager().save();
+			} else {
+				model.moveTo(newFolder);
+				// Tessera takes the objects out of this resource and drops it; the file is left as it was.
+				model.partition(rootResource);
+				rootResource = model.root().resource();
+			}
+			writeDescriptor(newUri, newFolder);
+		} catch (IOException | RuntimeException e) {
+			if (wasPartitioned) {
+				model.moveTo(oldFolder);
+			}
+			engine.deleteFolderQuietly(newFolder);
+			throw saveFailure(e);
+		} finally {
+			monitor.done();
+		}
+		uri = newUri;
+		timeStamps.clear();
+		recordTimeStamp(uri);
+		recordLoadedTimeStamps();
+		((BasicCommandStack) editingDomain.getCommandStack()).saveIsDone();
+		engine.moved(oldUri, newUri, this);
+	}
+
+	private void writeDescriptor(URI descriptor, URI folder) throws IOException {
+		String contentType = model.root().root().eClass().getEPackage().getNsURI();
+		PartitionDescriptor.write(descriptor, new PartitionDescriptor.Contents(contentType,
+				URI.decode(folder.lastSegment()), model.root().id()));
 	}
 
 	/** Save On... (SPI-09): see {@link com.humanfactor.bindery.core.EDocumentEngines#saveOn}. */
@@ -260,13 +393,27 @@ final class XmiDocument implements EDocument {
 
 	private Resource newResource(URI resourceUri) {
 		ResourceSet resourceSet = editingDomain.getResourceSet();
-		Resource resource = resourceSet.createResource(resourceUri);
+		// Tessera's resource set makes every resource a partition: a plain file uses the global registry.
+		Resource resource;
+		if (model == null) {
+			resource = resourceSet.createResource(resourceUri);
+		} else {
+			resource = createFromGlobalRegistry(resourceUri);
+			if (resource != null) {
+				resourceSet.getResources().add(resource);
+			}
+		}
 		if (resource == null) {
 			// No factory registered for the extension or content type: FS-01, plain XMI.
 			resource = new XMIResourceFactoryImpl().createResource(resourceUri);
 			resourceSet.getResources().add(resource);
 		}
 		return resource;
+	}
+
+	private static Resource createFromGlobalRegistry(URI resourceUri) {
+		Resource.Factory factory = Resource.Factory.Registry.INSTANCE.getFactory(resourceUri);
+		return factory == null ? null : factory.createResource(resourceUri);
 	}
 
 	private List<Resource> savableResources() {
@@ -284,6 +431,10 @@ final class XmiDocument implements EDocument {
 
 	private void saveResources(Monitor progress) throws EDocumentException {
 		Monitor monitor = progress != null ? progress : new BasicMonitor();
+		if (isPartitioned()) {
+			savePartitions(monitor);
+			return;
+		}
 		List<Resource> resources = savableResources();
 		for (Resource resource : resources) {
 			if (isReadOnlyOnDisk(resource.getURI())) {
@@ -307,6 +458,31 @@ final class XmiDocument implements EDocument {
 		((BasicCommandStack) editingDomain.getCommandStack()).saveIsDone();
 	}
 
+	/**
+	 * Save, partitioned (FS-03): Tessera writes the changed partitions and its index files.
+	 *
+	 * @throws EDocumentException EDOC-403 if Tessera found a partition changed on disk, in which case it
+	 *                            wrote nothing; EDOC-304 if a partition it needed could not be read;
+	 *                            EDOC-402 or EDOC-401 if writing failed
+	 */
+	private void savePartitions(Monitor monitor) throws EDocumentException {
+		monitor.beginTask("Saving " + getDisplayName(), 1);
+		try {
+			model.manager().save();
+		} catch (ConflictException e) {
+			throw engine.diagnostic(EDocumentError.CHANGED_ELSEWHERE, uri).cause(e).toException();
+		} catch (PartitionReadException e) {
+			throw engine.diagnostic(EDocumentError.MISSING_PARTITION, uri)
+					.value("partition", model.partitionId(e.partitionUri())).cause(e).toException();
+		} catch (RuntimeException e) {
+			throw saveFailure(e);
+		} finally {
+			monitor.done();
+		}
+		recordLoadedTimeStamps();
+		((BasicCommandStack) editingDomain.getCommandStack()).saveIsDone();
+	}
+
 	private boolean changedOnDisk() {
 		for (Map.Entry<URI, Long> entry : timeStamps.entrySet()) {
 			Long now = timeStamp(entry.getKey());
@@ -318,9 +494,50 @@ final class XmiDocument implements EDocument {
 	}
 
 	private void recordTimeStamp(Resource resource) {
-		Long timeStamp = timeStamp(resource.getURI());
+		recordTimeStamp(resource.getURI());
+	}
+
+	private void recordTimeStamp(URI resourceUri) {
+		Long timeStamp = timeStamp(resourceUri);
 		if (timeStamp != null) {
-			timeStamps.put(resource.getURI(), timeStamp);
+			timeStamps.put(resourceUri, timeStamp);
+		}
+	}
+
+	/** Records when every loaded resource that read without errors was last written. */
+	private void recordLoadedTimeStamps() {
+		for (Resource resource : List.copyOf(editingDomain.getResourceSet().getResources())) {
+			if (resource.isLoaded() && resource.getErrors().isEmpty()) {
+				recordTimeStamp(resource);
+			}
+		}
+	}
+
+	/**
+	 * Records the time stamp of each partition as Tessera loads it while the model is navigated, so Save
+	 * can tell whether it changed on disk since (EDOC-403).
+	 */
+	private final class LoadRecorder extends AdapterImpl {
+
+		@Override
+		public void notifyChanged(Notification notification) {
+			Object notifier = notification.getNotifier();
+			if (notifier instanceof ResourceSet
+					&& notification.getFeatureID(ResourceSet.class) == ResourceSet.RESOURCE_SET__RESOURCES) {
+				if (notification.getNewValue() instanceof Resource resource) {
+					resource.eAdapters().add(this);
+				} else if (notification.getNewValue() instanceof Collection<?> added) {
+					for (Object resource : added) {
+						if (resource instanceof Resource r) {
+							r.eAdapters().add(this);
+						}
+					}
+				}
+			} else if (notifier instanceof Resource resource
+					&& notification.getFeatureID(Resource.class) == Resource.RESOURCE__IS_LOADED
+					&& notification.getNewBooleanValue() && open) {
+				recordTimeStamp(resource);
+			}
 		}
 	}
 
@@ -343,6 +560,13 @@ final class XmiDocument implements EDocument {
 	}
 
 	private void unload() {
+		if (model != null) {
+			try {
+				model.release();
+			} catch (RuntimeException e) {
+				// Releasing drops the model from memory; the resources below are unloaded either way.
+			}
+		}
 		for (Resource resource : List.copyOf(editingDomain.getResourceSet().getResources())) {
 			resource.unload();
 		}
@@ -365,7 +589,7 @@ final class XmiDocument implements EDocument {
 
 	private EDocumentException loadFailure(Exception e) {
 		PackageNotFoundException unknownPackage = find(e, PackageNotFoundException.class);
-		if (unknownPackage == null) {
+		if (unknownPackage == null && rootResource != null) {
 			for (Resource.Diagnostic error : rootResource.getErrors()) {
 				if (error instanceof PackageNotFoundException p) {
 					unknownPackage = p;

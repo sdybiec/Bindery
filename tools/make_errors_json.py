@@ -27,7 +27,7 @@ for line in open(src, encoding="utf-8"):
         "severity": sev.lower(),
         "engines": ENGINES[eng],
         "message": msg,
-        "placeholders": sorted(set(re.findall(r"\{(\w+)\}", msg))),
+        "placeholders": sorted(set(re.findall(r"\{(\w+)(?::[^}]*)?\}", msg))),
         "recovery": rec,
     })
 

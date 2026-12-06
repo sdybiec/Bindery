@@ -37,7 +37,7 @@ public enum EDocumentError {
 	UNREADABLE(301, Severity.ERROR, "Unreadable", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-302 Missing root (Loading): {uri} has no root element. */
 	MISSING_ROOT(302, Severity.ERROR, "Missing root", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
-	/** EDOC-303 Unresolved references (Loading): {count} references in {uri} could not be resolved. */
+	/** EDOC-303 Unresolved references (Loading): {count} {count:reference/references} in {uri} could not be resolved. */
 	UNRESOLVED_REFERENCES(303, Severity.WARNING, "Unresolved references", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-304 Missing partition (Loading): Partition {partition} of {uri} is missing. */
 	MISSING_PARTITION(304, Severity.ERROR, "Missing partition", new String[] { "xmi" }),

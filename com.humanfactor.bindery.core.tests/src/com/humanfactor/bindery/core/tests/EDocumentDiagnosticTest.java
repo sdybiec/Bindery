@@ -83,4 +83,28 @@ class EDocumentDiagnosticTest {
 	void fill_leavesMissingPlaceholdersVisible() {
 		assertEquals("{uri} was not found.", EDocumentMessages.fill("{uri} was not found.", Map.of()));
 	}
+
+	@Test
+	void edoc303_oneReferenceIsSingular() {
+		assertEquals("1 reference in Orders could not be resolved.",
+				EDocumentDiagnostic.of(EDocumentError.UNRESOLVED_REFERENCES).document(ORDERS).value("count", 1).build()
+						.getMessage());
+	}
+
+	@Test
+	void edoc303_manyReferencesArePlural() {
+		assertEquals("12 references in Orders could not be resolved.",
+				EDocumentDiagnostic.of(EDocumentError.UNRESOLVED_REFERENCES).document(ORDERS).value("count", 12)
+						.build().getMessage());
+	}
+
+	@Test
+	void fill_choosesTheFormByNumber() {
+		String template = "{n} {n:file/files}";
+		assertEquals("0 files", EDocumentMessages.fill(template, Map.of("n", 0)));
+		assertEquals("1 file", EDocumentMessages.fill(template, Map.of("n", 1)));
+		assertEquals("1 file", EDocumentMessages.fill(template, Map.of("n", "1")));
+		assertEquals("2 files", EDocumentMessages.fill(template, Map.of("n", 2L)));
+		assertEquals("{n} {n:file/files}", EDocumentMessages.fill(template, Map.of()));
+	}
 }

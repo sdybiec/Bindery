@@ -13,7 +13,6 @@ Resolve each in a pull request that updates the affected spec file and removes t
 
 ## EDocument API
 
-- [ ] **Answering warnings.** Warnings such as EDOC-103, EDOC-202 and EDOC-801 let an action continue after the user agrees. Decide how the caller gives that answer partway through an action: a callback the caller passes in, an option set before retrying, or the interaction providers below. Until then, an engine that meets a warning stops the action, changes nothing, and throws an `EDocumentException` with the warning's code. The XMI engine does this for EDOC-103 and EDOC-403, and does not yet report EDOC-303.
 - [ ] **Save On... and the original.** Decide whether the original document stays open after Save On... (SPI-09), and whether its editor switches to the new document. `EDocument.saveOn` returns the new document and leaves this undecided.
 
 ## Platform and dependencies
@@ -30,7 +29,7 @@ Resolve each in a pull request that updates the affected spec file and removes t
 
 The EDocument framework has these features. Add each to the spec or decide to drop it before porting the code behind it.
 
-- [ ] **Interaction providers.** EDocument keeps user prompts (choose a URI, confirm close, show an error) behind provider interfaces, with dialog, command-line, and fixed-URI versions. This lets the core run headless and in tests.
+- [ ] **Interaction providers.** EDocument keeps user prompts (choose a URI, confirm close, show an error) behind provider interfaces, with dialog, command-line, and fixed-URI versions. This lets the core run headless and in tests. Warnings are now answered by a warning handler ([03-errors.md](03-errors.md#rules-for-every-error)); decide whether the other prompts need providers.
 - [ ] **Document events.** Listeners for created, opened, saved, about to close, closed, storage type changed, updated, and committed.
 - [ ] **Object state.** `getObjectState` reports each element as new, clean, dirty, in conflict, or a proxy, for decorations on shared engines. Compare with the overlays in [04-icons.md](04-icons.md).
 - [ ] **Autosave.** A state machine saves documents automatically.

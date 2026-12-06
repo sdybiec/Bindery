@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -35,7 +36,10 @@ import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocument.UnsavedChanges;
 import com.humanfactor.bindery.core.EDocumentEngines;
 import com.humanfactor.bindery.core.EDocumentError;
+import com.humanfactor.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.core.EDocumentWarningHandler;
+import com.humanfactor.bindery.core.EDocumentWarningHandler.Decision;
 import com.humanfactor.bindery.engine.xmi.XmiDocumentEngine;
 
 /** The XMI engine against the base SPI (SPI-01 to SPI-04, SPI-06 to SPI-09) and FS-01, FS-02. */
@@ -71,6 +75,10 @@ class XmiDocumentEngineTest {
 		books.setContainment(true);
 		books.setUpperBound(-1);
 		library.getEStructuralFeatures().add(books);
+		EReference favorite = f.createEReference();
+		favorite.setName("favorite");
+		favorite.setEType(book);
+		library.getEStructuralFeatures().add(favorite);
 		pkg.getEClassifiers().add(library);
 		pkg.getEClassifiers().add(book);
 		EPackage.Registry.INSTANCE.put(NS_URI, pkg);
@@ -81,6 +89,14 @@ class XmiDocumentEngineTest {
 		engines = new EDocumentEngines();
 		engine = new XmiDocumentEngine(() -> engines);
 		engines.register(engine, "file", "platform");
+	}
+
+	/** Options with a warning handler that records each warning and gives {@code decision}. */
+	Map<String, Object> answering(Decision decision, List<EDocumentDiagnostic> asked) {
+		return Map.of(EDocument.OPTION_WARNING_HANDLER, (EDocumentWarningHandler) warning -> {
+			asked.add(warning);
+			return decision;
+		});
 	}
 
 	EObject newLibrary(String value) {
@@ -118,7 +134,7 @@ class XmiDocumentEngineTest {
 		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
 		assertTrue(Files.readString(dir.resolve("Orders.xmi")).contains("library:Library"));
 		assertFalse(doc.isSaveNeeded());
-		doc.close(UnsavedChanges.DISCARD, null);
+		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
 
 		EDocument reopened = engine.open(uri("Orders.xmi"), Map.of(), null);
 		assertEquals("Main", reopened.getRoot().eGet(name));
@@ -170,7 +186,7 @@ class XmiDocumentEngineTest {
 
 	@Test
 	void edoc105_openTwiceGivesTheOpenDocument() throws Exception {
-		engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null).close(UnsavedChanges.DISCARD, null);
+		engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null).close(UnsavedChanges.DISCARD, Map.of(), null);
 		EDocument first = engine.open(uri("Orders.xmi"), Map.of(), null);
 		assertSame(first, engine.open(uri("Orders.xmi"), Map.of(), null));
 	}
@@ -290,7 +306,7 @@ class XmiDocumentEngineTest {
 	void close_discardLeavesTheFile() throws Exception {
 		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
 		rename(doc, "Discarded");
-		doc.close(UnsavedChanges.DISCARD, null);
+		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
 		assertFalse(doc.isOpen());
 		assertTrue(Files.readString(dir.resolve("Orders.xmi")).contains("Main"));
 		assertThrows(IllegalStateException.class, doc::getRoot);
@@ -300,7 +316,7 @@ class XmiDocumentEngineTest {
 	void close_saveWritesThenCloses() throws Exception {
 		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
 		rename(doc, "Saved");
-		doc.close(UnsavedChanges.SAVE, null);
+		doc.close(UnsavedChanges.SAVE, Map.of(), null);
 		assertFalse(doc.isOpen());
 		assertTrue(Files.readString(dir.resolve("Orders.xmi")).contains("Saved"));
 	}
@@ -310,7 +326,7 @@ class XmiDocumentEngineTest {
 		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
 		rename(doc, "Ours");
 		touch(uri("Orders.xmi"));
-		assertThrows(EDocumentException.class, () -> doc.close(UnsavedChanges.SAVE, null));
+		assertThrows(EDocumentException.class, () -> doc.close(UnsavedChanges.SAVE, Map.of(), null));
 		assertTrue(doc.isOpen());
 		assertTrue(doc.isSaveNeeded());
 	}
@@ -325,5 +341,107 @@ class XmiDocumentEngineTest {
 		assertEquals(List.of(uri("models/Orders.xmi")), engine.getNamespace().getChildren(folder));
 		assertTrue(engine.getNamespace().exists(uri("models/Orders.xmi")));
 		assertFalse(engine.getNamespace().getRoots().isEmpty());
+	}
+
+	// --- Answering warnings (03-errors.md) ---
+
+	@Test
+	void edoc103_newReplacesWhenTheHandlerContinues() throws Exception {
+		Files.writeString(dir.resolve("Orders.xmi"), "old");
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("New"), answering(Decision.CONTINUE, asked), null);
+		assertEquals(1, asked.size());
+		assertSame(EDocumentError.ALREADY_EXISTS, asked.get(0).getError());
+		assertEquals("Replace it, or choose another name", asked.get(0).getRecovery());
+		assertTrue(Files.readString(dir.resolve("Orders.xmi")).contains("New"));
+		assertTrue(doc.isOpen());
+	}
+
+	@Test
+	void edoc103_newCancelledByTheHandlerLeavesTheFile() throws Exception {
+		Files.writeString(dir.resolve("Orders.xmi"), "keep me");
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> engine.create(uri("Orders.xmi"), newLibrary("New"), answering(Decision.CANCEL, asked), null));
+		assertSame(EDocumentError.ALREADY_EXISTS, e.getError());
+		assertSame(asked.get(0), e.getDiagnostic());
+		assertEquals("keep me", Files.readString(dir.resolve("Orders.xmi")));
+	}
+
+	@Test
+	void edoc103_saveAsReplacesWhenTheHandlerContinues() throws Exception {
+		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
+		Files.writeString(dir.resolve("Taken.xmi"), "old");
+		doc.saveAs(uri("Taken.xmi"), answering(Decision.CONTINUE, new ArrayList<>()), null);
+		assertEquals(uri("Taken.xmi"), doc.getURI());
+		assertTrue(Files.readString(dir.resolve("Taken.xmi")).contains("Main"));
+	}
+
+	@Test
+	void edoc403_saveOverwritesWhenTheHandlerContinues() throws Exception {
+		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
+		rename(doc, "Ours");
+		touch(uri("Orders.xmi"));
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+		doc.save(answering(Decision.CONTINUE, asked), null);
+		assertSame(EDocumentError.CHANGED_ELSEWHERE, asked.get(0).getError());
+		assertTrue(Files.readString(dir.resolve("Orders.xmi")).contains("Ours"));
+		assertFalse(doc.isSaveNeeded());
+
+		// The new time stamp is recorded, so the next save does not ask again.
+		rename(doc, "Again");
+		doc.save(Map.of(), null);
+	}
+
+	@Test
+	void edoc403_closeAsksTheHandlerToo() throws Exception {
+		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
+		rename(doc, "Ours");
+		touch(uri("Orders.xmi"));
+		doc.close(UnsavedChanges.SAVE, answering(Decision.CONTINUE, new ArrayList<>()), null);
+		assertFalse(doc.isOpen());
+		assertTrue(Files.readString(dir.resolve("Orders.xmi")).contains("Ours"));
+	}
+
+	void writeWithBrokenReference(String file) throws IOException {
+		Files.writeString(dir.resolve(file), """
+				<?xml version="1.0" encoding="UTF-8"?>
+				<library:Library xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:library="%s" name="Main">
+				  <favorite href="Gone.xmi#//@books.0"/>
+				</library:Library>
+				""".formatted(NS_URI), StandardCharsets.UTF_8);
+	}
+
+	@Test
+	void edoc303_openCancelsUnresolvedReferencesWithoutAHandler() throws Exception {
+		writeWithBrokenReference("Orders.xmi");
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> engine.open(uri("Orders.xmi"), Map.of(), null));
+		assertSame(EDocumentError.UNRESOLVED_REFERENCES, e.getError());
+		assertEquals(1, e.getDiagnostic().getValues().get("count"));
+		assertEquals("Open anyway, or cancel", e.getDiagnostic().getRecovery());
+	}
+
+	@Test
+	void edoc303_openAnywayWhenTheHandlerContinues() throws Exception {
+		writeWithBrokenReference("Orders.xmi");
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+		EDocument doc = engine.open(uri("Orders.xmi"), answering(Decision.CONTINUE, asked), null);
+		assertSame(EDocumentError.UNRESOLVED_REFERENCES, asked.get(0).getError());
+		assertEquals("Main", doc.getRoot().eGet(name));
+
+		// The missing file is never written, even on Save.
+		rename(doc, "Edited");
+		doc.save(Map.of(), null);
+		assertFalse(Files.exists(dir.resolve("Gone.xmi")));
+	}
+
+	@Test
+	void closingAReplacedDocumentKeepsTheNewOneOpen() throws Exception {
+		EDocument first = engine.create(uri("Orders.xmi"), newLibrary("First"), Map.of(), null);
+		EDocument second = engine.create(uri("Orders.xmi"), newLibrary("Second"),
+				answering(Decision.CONTINUE, new ArrayList<>()), null);
+		first.close(UnsavedChanges.DISCARD, Map.of(), null);
+		assertSame(second, engine.open(uri("Orders.xmi"), Map.of(), null));
 	}
 }

@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.NoSuchFileException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,9 +17,11 @@ import org.eclipse.emf.common.util.BasicMonitor;
 import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.URIConverter;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.PackageNotFoundException;
 import org.eclipse.emf.ecore.xmi.XMIException;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
@@ -30,6 +33,7 @@ import com.humanfactor.bindery.core.AdapterFactoryProvider;
 import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.core.EDocumentWarningHandler;
 
 /**
  * A document stored by the {@link XmiDocumentEngine}: a root XMI resource (SPI-04) and any resources
@@ -42,6 +46,8 @@ final class XmiDocument implements EDocument {
 			Resource.OPTION_LINE_DELIMITER, Resource.OPTION_LINE_DELIMITER_UNSPECIFIED);
 
 	private final XmiDocumentEngine engine;
+	/** The options New or Open was given; Open asks their warning handler about EDOC-303. */
+	private final Map<String, ?> options;
 	private final AdapterFactory adapterFactory;
 	private final boolean ownsAdapterFactory;
 	private final AdapterFactoryEditingDomain editingDomain;
@@ -54,6 +60,7 @@ final class XmiDocument implements EDocument {
 	XmiDocument(XmiDocumentEngine engine, URI uri, Map<String, ?> options) {
 		this.engine = engine;
 		this.uri = uri;
+		this.options = options == null ? Map.of() : options;
 		Object provider = options == null ? null : options.get(OPTION_ADAPTER_FACTORY_PROVIDER);
 		if (provider instanceof AdapterFactoryProvider p) {
 			this.adapterFactory = p.getAdapterFactory();
@@ -98,8 +105,37 @@ final class XmiDocument implements EDocument {
 			unload();
 			throw engine.diagnostic(EDocumentError.MISSING_ROOT, uri).toException();
 		}
-		recordTimeStamp(rootResource);
+		int unresolved = resolveReferences();
+		if (unresolved > 0) {
+			try {
+				EDocumentWarningHandler.confirm(options, engine.diagnostic(EDocumentError.UNRESOLVED_REFERENCES, uri)
+						.value("count", unresolved).build());
+			} catch (EDocumentException cancelled) {
+				unload();
+				throw cancelled;
+			}
+		}
+		for (Resource resource : editingDomain.getResourceSet().getResources()) {
+			if (resource.getErrors().isEmpty()) {
+				recordTimeStamp(resource);
+			}
+		}
 		open = true;
+	}
+
+	/**
+	 * Loads every resource the document references and counts the references that still point nowhere
+	 * (EDOC-303), such as those into a file that was moved or deleted.
+	 */
+	private int resolveReferences() {
+		ResourceSet resourceSet = editingDomain.getResourceSet();
+		EcoreUtil.resolveAll(resourceSet);
+		int count = 0;
+		for (Collection<EStructuralFeature.Setting> settings : EcoreUtil.UnresolvedProxyCrossReferencer
+				.find(resourceSet).values()) {
+			count += settings.size();
+		}
+		return count;
 	}
 
 	// --- EDocument ---
@@ -148,31 +184,35 @@ final class XmiDocument implements EDocument {
 	}
 
 	/**
-	 * Save (SPI-03): writes every changed resource of the document.
+	 * Save (SPI-03): writes every changed resource of the document. If a file changed on disk after it
+	 * was read, the warning handler is asked whether to overwrite it (EDOC-403).
 	 *
-	 * @throws EDocumentException EDOC-403 if a file changed on disk after it was read, in which case
-	 *                            nothing is written; EDOC-402 if a file is read-only; EDOC-401 otherwise
+	 * @throws EDocumentException EDOC-403 if overwriting was cancelled, in which case nothing is written;
+	 *                            EDOC-402 if a file is read-only; EDOC-401 otherwise
 	 */
 	@Override
 	public void save(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkOpen();
-		checkNotChangedOnDisk();
+		if (changedOnDisk()) {
+			EDocumentWarningHandler.confirm(options, engine.diagnostic(EDocumentError.CHANGED_ELSEWHERE, uri).build());
+		}
 		saveResources(monitor);
 	}
 
 	/**
 	 * Save As... (SPI-03): writes the document to {@code newUri} on this engine and takes that URI. The
-	 * file at the old URI is left as it was.
+	 * file at the old URI is left as it was. If a document already exists at {@code newUri}, the warning
+	 * handler is asked whether to replace it (EDOC-103).
 	 *
 	 * @throws EDocumentException EDOC-102 if {@code newUri} is not an XMI address (use Save On... for
-	 *                            another engine); EDOC-103 if a document already exists there
+	 *                            another engine); EDOC-103 if replacing was cancelled
 	 */
 	@Override
 	public void saveAs(URI newUri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkOpen();
 		engine.checkAddress(newUri);
 		if (engine.exists(newUri)) {
-			throw engine.diagnostic(EDocumentError.ALREADY_EXISTS, newUri).toException();
+			EDocumentWarningHandler.confirm(options, engine.diagnostic(EDocumentError.ALREADY_EXISTS, newUri).build());
 		}
 		URI oldUri = uri;
 		Long oldTimeStamp = timeStamps.remove(oldUri);
@@ -201,18 +241,19 @@ final class XmiDocument implements EDocument {
 	/**
 	 * Close (SPI-03), as 02-engines.md, Closing with unsaved changes, proposes for the filesystem
 	 * engine: SAVE writes every changed resource, then unloads; DISCARD unloads and leaves the files as
-	 * they are. If saving fails, the document stays open with its changes.
+	 * they are. If saving fails or a warning is cancelled, the document stays open with its changes.
 	 */
 	@Override
-	public void close(UnsavedChanges unsavedChanges, Monitor monitor) throws EDocumentException {
+	public void close(UnsavedChanges unsavedChanges, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
 		if (!open) {
 			return;
 		}
 		if (unsavedChanges == UnsavedChanges.SAVE && isSaveNeeded()) {
-			save(Map.of(), monitor);
+			save(options, monitor);
 		}
 		unload();
-		engine.closed(uri);
+		engine.closed(uri, this);
 	}
 
 	// --- Resources ---
@@ -231,7 +272,10 @@ final class XmiDocument implements EDocument {
 	private List<Resource> savableResources() {
 		List<Resource> resources = new ArrayList<>();
 		for (Resource resource : editingDomain.getResourceSet().getResources()) {
-			if (resource.isLoaded() && !editingDomain.isReadOnly(resource) && engine.canHandle(resource.getURI())) {
+			// A resource that failed to load, such as the target of an unresolved reference, is never
+			// written: saving it would replace the file with an empty one.
+			if (resource.isLoaded() && resource.getErrors().isEmpty() && !editingDomain.isReadOnly(resource)
+					&& engine.canHandle(resource.getURI())) {
 				resources.add(resource);
 			}
 		}
@@ -263,13 +307,14 @@ final class XmiDocument implements EDocument {
 		((BasicCommandStack) editingDomain.getCommandStack()).saveIsDone();
 	}
 
-	private void checkNotChangedOnDisk() throws EDocumentException {
+	private boolean changedOnDisk() {
 		for (Map.Entry<URI, Long> entry : timeStamps.entrySet()) {
 			Long now = timeStamp(entry.getKey());
 			if (now != null && !now.equals(entry.getValue())) {
-				throw engine.diagnostic(EDocumentError.CHANGED_ELSEWHERE, uri).toException();
+				return true;
 			}
 		}
+		return false;
 	}
 
 	private void recordTimeStamp(Resource resource) {

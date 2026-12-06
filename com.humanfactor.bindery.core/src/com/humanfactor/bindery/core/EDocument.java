@@ -24,6 +24,12 @@ public interface EDocument {
 	 */
 	String OPTION_ADAPTER_FACTORY_PROVIDER = "com.humanfactor.bindery.core.adapterFactoryProvider";
 
+	/**
+	 * Option key for every action: the {@link EDocumentWarningHandler} that answers warnings partway
+	 * through it (03-errors.md, Answering warnings). Without it, every warning cancels the action.
+	 */
+	String OPTION_WARNING_HANDLER = "com.humanfactor.bindery.core.warningHandler";
+
 	/** @return the document's URI (SPI-02); its scheme names the owning engine */
 	URI getURI();
 
@@ -77,10 +83,10 @@ public interface EDocument {
 
 	/**
 	 * Close (SPI-03). If the document has unsaved changes, {@code unsavedChanges} says what to do with
-	 * them, as 02-engines.md, Closing with unsaved changes, describes for each engine. If saving fails,
-	 * the document stays open with its changes and this throws.
+	 * them, as 02-engines.md, Closing with unsaved changes, describes for each engine. If saving fails or
+	 * a warning is cancelled, the document stays open with its changes and this throws.
 	 */
-	void close(UnsavedChanges unsavedChanges, Monitor monitor) throws EDocumentException;
+	void close(UnsavedChanges unsavedChanges, Map<String, ?> options, Monitor monitor) throws EDocumentException;
 
 	/** The user's choice for unsaved changes on Close; Cancel means Close is never called. */
 	enum UnsavedChanges {

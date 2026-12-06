@@ -48,7 +48,7 @@ doc.save(Map.of(), monitor);
 
 // Move the document to a shared CDO repository
 EDocument shared = doc.saveOn(URI.createURI("cdo://models.example.com/repo/orders"), Map.of(), monitor);
-shared.close(EDocument.UnsavedChanges.SAVE, monitor);
+shared.close(EDocument.UnsavedChanges.SAVE, Map.of(), monitor);
 ```
 
 ## Project family

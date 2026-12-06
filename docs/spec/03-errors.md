@@ -9,6 +9,7 @@ Every engine reports persistence failures with the 33 codes below, so applicatio
 - **Structured detail.** Each error carries its code, severity, document URI, engine, message, cause, and the recovery actions on offer, wrapped in an EMF `Diagnostic`.
 - **Localizable messages.** Message templates are externalized, and values fill the `{placeholders}`.
 - **Severity.** Error stops the action. Warning lets the action continue after the user agrees. Info only reports.
+- **Answering warnings.** The caller passes a warning handler with the action. When an engine meets a warning, it calls the handler with the warning's diagnostic before changing anything, and the handler answers Continue or Cancel. Continue carries on with the action; Cancel stops it, changes nothing, and the action fails with the warning's code. Without a handler, every warning cancels. Other recoveries, such as Reload, Save As..., or choosing another name, are separate actions the caller takes after Cancel. Errors and info never reach the handler.
 
 In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, and CDO, **Offline** means Vellum and EMFStore, and **FS** means the filesystem engine.
 

@@ -17,6 +17,7 @@ import com.humanfactor.bindery.core.EDocumentEngines;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentNamespace;
+import com.humanfactor.bindery.core.EDocumentWarningHandler;
 
 /**
  * The Bindery XMI engine: stores each document as XMI files on disk with EMF's own serialization
@@ -67,9 +68,10 @@ public class XmiDocumentEngine implements EDocumentEngine {
 	}
 
 	/**
-	 * New (SPI-03): writes a new XMI document holding {@code root} and opens it.
+	 * New (SPI-03): writes a new XMI document holding {@code root} and opens it. If a document already
+	 * exists at {@code uri}, the warning handler is asked whether to replace it (EDOC-103).
 	 *
-	 * @throws EDocumentException EDOC-103 if a document already exists at {@code uri}, which is left
+	 * @throws EDocumentException EDOC-103 if replacing was cancelled, which leaves the existing document
 	 *                            as it was; EDOC-102 if this engine does not take {@code uri}
 	 */
 	@Override
@@ -80,7 +82,7 @@ public class XmiDocumentEngine implements EDocumentEngine {
 		}
 		checkAddress(uri);
 		if (exists(uri)) {
-			throw diagnostic(EDocumentError.ALREADY_EXISTS, uri).toException();
+			EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
 		}
 		XmiDocument document = new XmiDocument(this, uri, options);
 		document.create(root, monitor(monitor));
@@ -91,7 +93,8 @@ public class XmiDocumentEngine implements EDocumentEngine {
 	/**
 	 * Open (SPI-03). If the document is already open, returns the open document (EDOC-105).
 	 *
-	 * @throws EDocumentException EDOC-101, EDOC-201, EDOC-301, EDOC-302 or EDOC-502
+	 * @throws EDocumentException EDOC-101, EDOC-201, EDOC-301, EDOC-302 or EDOC-502; EDOC-303 if
+	 *                            references could not be resolved and the warning handler cancelled
 	 */
 	@Override
 	public synchronized EDocument open(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
@@ -112,12 +115,13 @@ public class XmiDocumentEngine implements EDocumentEngine {
 	}
 
 	synchronized void moved(URI from, URI to, XmiDocument document) {
-		openDocuments.remove(from);
+		openDocuments.remove(from, document);
 		openDocuments.put(to, document);
 	}
 
-	synchronized void closed(URI uri) {
-		openDocuments.remove(uri);
+	synchronized void closed(URI uri, XmiDocument document) {
+		// Only this document: New or Save As... may have replaced it at the same URI.
+		openDocuments.remove(uri, document);
 	}
 
 	boolean exists(URI uri) {

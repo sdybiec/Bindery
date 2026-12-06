@@ -20,7 +20,7 @@ A partitioned document is stored as a descriptor file and a folder of partitions
 - The descriptor file is the document. Its URI is the document URI, and it is what the namespace lists and what New, Open, Save As..., and Close act on. A document `Orders` keeps its partitions in the sibling folder `Orders.partitions/`, which Tessera lays out as it does any base folder (`partitions/{id}.xmi`, `xref-index.properties`, `partition-catalog.properties`).
 - Where a model splits is set per content type. A content type registers its partition boundaries, the containment references Tessera fragments on, through an extension point of `com.humanfactor.bindery.engine.xmi`. A content type without boundaries is never partitioned. Each boundary reference must be generated with `containmentProxies="true"`.
 - A missing partition file is EDOC-304.
-- Bindery uses Tessera 2.0.0 or later as the OSGi bundle `com.humanfactor.emf.partitioning`, from Maven Central.
+- Bindery uses Tessera 2.0 as the OSGi bundle `com.humanfactor.emf.partitioning`. Until 2.0.0 is released to Maven Central, a build from a pinned Tessera commit is vendored in `releng/vendor` and is part of the target platform.
 
 ## Shared engine features
 

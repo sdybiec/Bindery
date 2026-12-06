@@ -1,0 +1,153 @@
+package com.humanfactor.bindery.core;
+
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Supplier;
+
+import org.eclipse.emf.common.EMFPlugin;
+import org.eclipse.emf.common.util.Monitor;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
+
+import com.humanfactor.bindery.core.internal.EngineExtensionReader;
+
+/**
+ * Finds the engine that owns a URI by its scheme (SPI-02), and opens or creates documents on any
+ * configured engine (SPI-10, Open From...). In Eclipse, engines come from the
+ * {@code com.humanfactor.bindery.core.engines} extension point; standalone code registers them with
+ * {@link #register}.
+ */
+public final class EDocumentEngines {
+
+	private static EDocumentEngines defaultInstance;
+
+	private final Map<String, Supplier<EDocumentEngine>> suppliers = new LinkedHashMap<>();
+	private final Map<String, EDocumentEngine> engines = new LinkedHashMap<>();
+
+	/** Creates an empty registry; most code uses {@link #getDefault()}. */
+	public EDocumentEngines() {
+	}
+
+	/** @return the shared registry, filled from the extension registry when Eclipse is running */
+	public static synchronized EDocumentEngines getDefault() {
+		if (defaultInstance == null) {
+			defaultInstance = new EDocumentEngines();
+			if (EMFPlugin.IS_ECLIPSE_RUNNING) {
+				EngineExtensionReader.readInto(defaultInstance);
+			}
+		}
+		return defaultInstance;
+	}
+
+	/**
+	 * Registers {@code engine} for {@code schemes}, such as {@code "cdo"}.
+	 *
+	 * @throws IllegalStateException if another engine already owns one of the schemes
+	 */
+	public synchronized void register(EDocumentEngine engine, String... schemes) {
+		register(() -> engine, schemes);
+		for (String scheme : schemes) {
+			engines.put(normalize(scheme), engine);
+		}
+	}
+
+	/**
+	 * Registers an engine that is created the first time one of its schemes is used.
+	 *
+	 * @throws IllegalStateException if another engine already owns one of the schemes
+	 */
+	public synchronized void register(Supplier<EDocumentEngine> engine, String... schemes) {
+		if (schemes.length == 0) {
+			throw new IllegalArgumentException("An engine needs at least one URI scheme");
+		}
+		for (String scheme : schemes) {
+			if (suppliers.containsKey(normalize(scheme))) {
+				throw new IllegalStateException("The URI scheme '" + scheme + "' already has an engine");
+			}
+		}
+		Supplier<EDocumentEngine> once = memoize(engine);
+		for (String scheme : schemes) {
+			suppliers.put(normalize(scheme), once);
+		}
+	}
+
+	/** One engine instance however many schemes it owns, such as the XMI engine's file and platform. */
+	private static Supplier<EDocumentEngine> memoize(Supplier<EDocumentEngine> supplier) {
+		return new Supplier<>() {
+			private EDocumentEngine engine;
+
+			@Override
+			public synchronized EDocumentEngine get() {
+				if (engine == null) {
+					engine = supplier.get();
+				}
+				return engine;
+			}
+		};
+	}
+
+	/** Removes the engine for {@code scheme}, if any. */
+	public synchronized void unregister(String scheme) {
+		suppliers.remove(normalize(scheme));
+		engines.remove(normalize(scheme));
+	}
+
+	/** @return the schemes that have an engine, in registration order */
+	public synchronized Collection<String> getSchemes() {
+		return List.copyOf(suppliers.keySet());
+	}
+
+	/** @return the engine for {@code scheme}, if one is registered */
+	public synchronized Optional<EDocumentEngine> findEngine(String scheme) {
+		if (scheme == null) {
+			return Optional.empty();
+		}
+		String key = normalize(scheme);
+		EDocumentEngine engine = engines.get(key);
+		if (engine == null) {
+			Supplier<EDocumentEngine> supplier = suppliers.get(key);
+			if (supplier == null) {
+				return Optional.empty();
+			}
+			engine = supplier.get();
+			engines.put(key, engine);
+		}
+		return Optional.of(engine);
+	}
+
+	/**
+	 * @return the engine that owns {@code uri}
+	 * @throws EDocumentException EDOC-104 if no engine is configured for the URI's scheme, or EDOC-102
+	 *                            if the engine does not accept the URI
+	 */
+	public EDocumentEngine getEngine(URI uri) throws EDocumentException {
+		String scheme = uri.scheme();
+		EDocumentEngine engine = findEngine(scheme).orElseThrow(
+				() -> EDocumentDiagnostic.of(EDocumentError.NO_ENGINE_FOR_SCHEME).document(uri)
+						.value("scheme", scheme == null ? uri.toString() : scheme).toException());
+		if (!engine.canHandle(uri)) {
+			throw EDocumentDiagnostic.of(EDocumentError.INVALID_URI).document(uri, engine.getDisplayName(uri))
+					.engine(engine.getId()).value("engine", engine.getName()).toException();
+		}
+		return engine;
+	}
+
+	/** Open From... (SPI-10): opens the document at {@code uri} on whichever engine owns it. */
+	public EDocument open(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		return getEngine(uri).open(uri, options, monitor);
+	}
+
+	/** New (SPI-03) on whichever engine owns {@code uri}. */
+	public EDocument create(URI uri, EObject root, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
+		return getEngine(uri).create(uri, root, options, monitor);
+	}
+
+	private static String normalize(String scheme) {
+		return scheme.toLowerCase(Locale.ROOT);
+	}
+}

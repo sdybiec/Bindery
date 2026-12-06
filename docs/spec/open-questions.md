@@ -11,6 +11,11 @@ Resolve each in a pull request that updates the affected spec file and removes t
 - [ ] **EMFStore actions.** Check the Checkout, Share, Commit, Update, and Sync descriptions against EMFStore.
 - [ ] **License.** Choose a license for the repository; EPL-2.0 is the usual choice for Eclipse projects. Before porting any file from EDocument, check its license: some carry third-party headers (CDO, EMFStore, IBM, BestSolution, Nuxeo), and the Nuxeo files may not be under EPL.
 
+## EDocument API
+
+- [ ] **Answering warnings.** Warnings such as EDOC-103, EDOC-202 and EDOC-801 let an action continue after the user agrees. Decide how the caller gives that answer partway through an action: a callback the caller passes in, an option set before retrying, or the interaction providers below. Until then, `com.humanfactor.bindery.core` reports a warning only as an `EDocumentDiagnostic`.
+- [ ] **Save On... and the original.** Decide whether the original document stays open after Save On... (SPI-09), and whether its editor switches to the new document. `EDocument.saveOn` returns the new document and leaves this undecided.
+
 ## Platform and dependencies
 
 - [ ] **Cambium dependency.** Cambium 1.0.0 is on Maven Central as OSGi bundles (`com.humanfactor.emf:emodel`, `com.humanfactor.emf.emodel.evolutionbuilder`, `com.humanfactor.emf.util.projectmap`), so a Tycho target platform can take them from a Maven location. Cambium also builds a p2 site, which is not hosted yet. Decide which Bindery uses, and pin 1.0.0: Cambium's private 4.2.x releases sort higher.

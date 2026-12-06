@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <!-- Engines register here (SPI-02): the URI scheme picks the engine that owns a document. -->
+   <extension-point id="engines" name="%enginesName" schema="schema/engines.exsd"/>
+</plugin>

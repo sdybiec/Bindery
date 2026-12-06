@@ -1,0 +1,15 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: %pluginName
+Bundle-Vendor: %providerName
+Bundle-SymbolicName: com.humanfactor.bindery.core;singleton:=true
+Bundle-Version: 0.1.0.qualifier
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-Localization: plugin
+Require-Bundle: org.eclipse.emf.common;visibility:=reexport,
+ org.eclipse.emf.ecore;visibility:=reexport,
+ org.eclipse.emf.edit;visibility:=reexport,
+ org.eclipse.core.runtime;resolution:=optional
+Export-Package: com.humanfactor.bindery.core,
+ com.humanfactor.bindery.core.internal;x-friends:="com.humanfactor.bindery.core.tests"
+Automatic-Module-Name: com.humanfactor.bindery.core

@@ -54,7 +54,10 @@ class EDocumentDialogsTest {
 	DialogDriver driver;
 
 	@BeforeEach
-	void setUp() {
+	void setUp() throws java.io.IOException {
+		// The tree lists folders by their long names; on Windows the temp folder can be given by its
+		// 8.3 short name (C:\Users\RUNNER~1\...), which the tree would never find.
+		dir = dir.toRealPath();
 		EDocumentActionsTest.registerTestModel();
 		display = Display.getDefault();
 		parent = new Shell(display);

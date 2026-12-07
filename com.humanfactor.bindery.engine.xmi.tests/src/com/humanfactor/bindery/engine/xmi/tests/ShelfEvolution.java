@@ -60,6 +60,8 @@ final class ShelfEvolution {
 	static final String SHELF_NEW = HOST + "Shelf/2.0.0";
 	static final String ALBUM_OLD = HOST + "Album/1.0.0";
 	static final String ALBUM_NEW = HOST + "Album/2.0.0";
+	/** The title of an item the migrators fail on. */
+	static final String UNREADABLE = "Unreadable";
 
 	private static ShelfEvolution shelf;
 	private static ShelfEvolution album;
@@ -282,6 +284,10 @@ final class ShelfEvolution {
 		}
 	}
 
+	/**
+	 * Renames an item's {@code title} to {@code name}. It fails on an item titled {@link #UNREADABLE}, so a test
+	 * can make an upgrade fail partway through.
+	 */
 	static final class RenamingCopier extends NameMatchingVersionCopier {
 
 		private static final long serialVersionUID = 1L;
@@ -295,6 +301,14 @@ final class ShelfEvolution {
 		protected MetadataExtractor getMetadataExtractor() {
 			// nsURI shape http://<host>/<packageId>/<version>.
 			return new URISegmentMetadataExtractor(0, 0, 1, "http");
+		}
+
+		@Override
+		protected void copyAttribute(EAttribute sourceEAttribute, EObject sourceEObject, EObject targetEObject) {
+			if (UNREADABLE.equals(sourceEObject.eGet(sourceEAttribute))) {
+				throw new IllegalStateException("cannot read " + UNREADABLE);
+			}
+			super.copyAttribute(sourceEAttribute, sourceEObject, targetEObject);
 		}
 
 		@Override

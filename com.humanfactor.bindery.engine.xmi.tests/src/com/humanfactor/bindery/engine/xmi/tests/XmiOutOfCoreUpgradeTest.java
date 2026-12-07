@@ -2,6 +2,7 @@ package com.humanfactor.bindery.engine.xmi.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,7 +13,19 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.EcoreFactory;
+import org.eclipse.emf.ecore.EcorePackage;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.xmi.XMLResource;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
 import org.eclipse.emf.edit.command.SetCommand;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +36,7 @@ import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.bindery.core.EDocumentEngines;
 import com.humanfactor.bindery.core.EDocumentError;
+import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentWarningHandler.Decision;
 import com.humanfactor.bindery.engine.xmi.XmiDocumentEngine;
 import com.humanfactor.bindery.engine.xmi.XmiPartitioning;
@@ -43,6 +57,11 @@ class XmiOutOfCoreUpgradeTest {
 	static ShelfEvolution.Version oldAlbum;
 	static ShelfEvolution.Version newAlbum;
 
+	/** A document that refers to one object in another document: a pointer, of a metamodel nobody upgrades. */
+	static final String POINTER = "http://bindery.test/pointer";
+	static EClass pointer;
+	static EReference target;
+
 	@TempDir
 	Path dir;
 	EDocumentEngines engines;
@@ -57,6 +76,19 @@ class XmiOutOfCoreUpgradeTest {
 		newShelf = shelf.version(ShelfEvolution.SHELF_NEW);
 		oldAlbum = album.version(ShelfEvolution.ALBUM_OLD);
 		newAlbum = album.version(ShelfEvolution.ALBUM_NEW);
+		EcoreFactory f = EcoreFactory.eINSTANCE;
+		EPackage pkg = f.createEPackage();
+		pkg.setName("pointer");
+		pkg.setNsPrefix("pointer");
+		pkg.setNsURI(POINTER);
+		pointer = f.createEClass();
+		pointer.setName("Pointer");
+		target = f.createEReference();
+		target.setName("target");
+		target.setEType(EcorePackage.Literals.EOBJECT);
+		pointer.getEStructuralFeatures().add(target);
+		pkg.getEClassifiers().add(pointer);
+		EPackage.Registry.INSTANCE.put(POINTER, pkg);
 	}
 
 	@BeforeEach
@@ -98,6 +130,46 @@ class XmiOutOfCoreUpgradeTest {
 			}
 		}
 		return all.toString();
+	}
+
+	/**
+	 * Writes {@code file}, a pointer to the item titled {@code title} in the partitions of {@code document}, as
+	 * EMF writes a reference into another document: the partition's file, relative, and the item's ID.
+	 */
+	URI writePointer(String file, String document, String title) throws IOException {
+		ResourceSet resourceSet = new ResourceSetImpl();
+		resourceSet.getResourceFactoryRegistry().getExtensionToFactoryMap().put(Resource.Factory.Registry.DEFAULT_EXTENSION,
+				new XMIResourceFactoryImpl());
+		EObject item = null;
+		try (var files = Files.walk(dir.resolve(document + ".partitions"))) {
+			for (Path partition : files.filter(path -> path.toString().endsWith(".xmi")).sorted().toList()) {
+				Resource resource = resourceSet.getResource(URI.createFileURI(partition.toString()), true);
+				for (var objects = resource.getAllContents(); item == null && objects.hasNext();) {
+					EObject object = objects.next();
+					EStructuralFeature feature = object.eClass().getEStructuralFeature("title");
+					if (feature != null && title.equals(object.eGet(feature))) {
+						item = object;
+					}
+				}
+			}
+		}
+		assertNotNull(item, title);
+		assertNotNull(((XMLResource) item.eResource()).getID(item), "Tessera gives every object an ID");
+		Resource resource = resourceSet.createResource(uri(file));
+		EObject root = EcoreUtil.create(pointer);
+		root.eSet(target, item);
+		resource.getContents().add(root);
+		resource.save(null);
+		assertTrue(read(file).contains(document + ".partitions/"), read(file));
+		return uri(file);
+	}
+
+	/** @return the pointer's target, resolved, after Open of the pointer has asked nothing */
+	EObject openPointer(URI uri) throws Exception {
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+		EDocument doc = engine.open(uri, XmiUpgradingTest.answering(Decision.CANCEL, asked), null);
+		assertTrue(asked.isEmpty(), "unresolved references would ask (EDOC-303)");
+		return (EObject) doc.getRoot().eGet(target);
 	}
 
 	EDocument openContinuing(URI uri, List<EDocumentDiagnostic> asked) throws Exception {
@@ -212,6 +284,61 @@ class XmiOutOfCoreUpgradeTest {
 
 		assertTrue(contentsOf("Old.album.partitions").contains(ShelfEvolution.ALBUM_NEW));
 		assertFalse(Files.exists(dir.resolve("Old.album.partitions.upgrading")));
+	}
+
+	@Test
+	void edoc203_aStepFailingPartwayThroughLeavesTheDocumentAsItWas() throws Exception {
+		URI uri = writeOld("Old.shelf", oldShelf, "One", ShelfEvolution.UNREADABLE, "Three");
+		String descriptor = read("Old.shelf");
+		String oldPartitions = contentsOf("Old.shelf.partitions");
+
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> openContinuing(uri, new ArrayList<>()));
+
+		assertEquals(EDocumentError.UPGRADE_FAILED, e.getError());
+		String detail = String.valueOf(e.getDiagnostic().getValues().get("detail"));
+		assertTrue(detail.contains("cannot read " + ShelfEvolution.UNREADABLE), detail);
+		assertEquals(descriptor, read("Old.shelf"));
+		assertEquals(oldPartitions, contentsOf("Old.shelf.partitions"));
+		assertFalse(Files.exists(dir.resolve("Old.shelf.partitions.upgrading")), "the copy is deleted");
+		assertFalse(Files.exists(dir.resolve("Old.shelf.partitions.upgrading.work")), "the driver's work too");
+		assertEquals(List.of(uri), engine.getNamespace().getChildren(URI.createFileURI(dir.toString())));
+		// Not open: a later Open asks again.
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+		assertThrows(EDocumentException.class,
+				() -> engine.open(uri, XmiUpgradingTest.answering(Decision.CANCEL, asked), null));
+		assertEquals(EDocumentError.UPGRADE_NEEDED, asked.get(0).getError());
+	}
+
+	@Test
+	void spi05_referencesFromOtherDocumentsResolveAfterAnOutOfCoreUpgrade() throws Exception {
+		URI uri = writeOld("Old.shelf", oldShelf, "One", "Two", "Three");
+		URI notes = writePointer("Notes.xmi", "Old.shelf", "Two");
+		EDocument doc = openContinuing(uri, new ArrayList<>());
+		doc.save(null, null);
+		doc.close(EDocument.UnsavedChanges.DISCARD, null, null);
+
+		EObject book = openPointer(notes);
+
+		assertFalse(book.eIsProxy(), String.valueOf(EcoreUtil.getURI(book)));
+		assertEquals(newShelf.item(), book.eClass(), "the book is the upgraded one");
+		assertEquals("Two", book.eGet(newShelf.title()));
+	}
+
+	@Test
+	void edoc303_referencesFromOtherDocumentsDoNotResolveAfterAWholeUpgrade() throws Exception {
+		URI uri = writeOld("Old.album", oldAlbum, "One", "Two", "Three");
+		URI notes = writePointer("Notes.xmi", "Old.album", "Two");
+		EDocument doc = openContinuing(uri, new ArrayList<>());
+		doc.save(null, null);
+		doc.close(EDocument.UnsavedChanges.DISCARD, null, null);
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> engine.open(notes, XmiUpgradingTest.answering(Decision.CANCEL, asked), null));
+
+		assertEquals(EDocumentError.UNRESOLVED_REFERENCES, e.getError(),
+				"partitioning the model again gave its objects new IDs");
 	}
 
 	@Test

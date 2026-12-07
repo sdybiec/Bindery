@@ -178,6 +178,18 @@ class XmiPartitioningTest {
 	}
 
 	@Test
+	void spi06_fs03_thePartitionedCommandStackTellsListenersToo() throws Exception {
+		EDocument doc = engine.create(uri("Orders.shelf"), newShelf("Main", 3), Map.of(), null);
+		List<Boolean> heard = new ArrayList<>();
+		doc.getCommandStack().addSaveNeededListener((stack, saveNeeded) -> heard.add(saveNeeded));
+
+		doc.getCommandStack().execute(
+				SetCommand.create(doc.getEditingDomain(), sections(doc.getRoot()).get(1), sectionName, "Renamed"));
+		doc.save(Map.of(), null);
+		assertEquals(List.of(true, false), heard);
+	}
+
+	@Test
 	void fs03_openReadsTheDescriptorAndNavigatesAcrossPartitions() throws Exception {
 		engine.create(uri("Orders.shelf"), newShelf("Main", 3), Map.of(), null)
 				.close(UnsavedChanges.DISCARD, Map.of(), null);

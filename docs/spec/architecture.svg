@@ -33,7 +33,7 @@
     <text x="40" y="216">SPI-03 New, Open, Save, Save As..., Close</text>
     <text x="40" y="232">SPI-04 Formal root resource and root element</text>
     <text x="40" y="248">SPI-05 Cambium model migration</text>
-    <text x="388" y="184">SPI-06 Editing domain with MonitorableCommandStack</text>
+    <text x="388" y="184">SPI-06 Editing domain with EDocumentCommandStack</text>
     <text x="388" y="200">SPI-07 Standard persistence error messages</text>
     <text x="388" y="216">SPI-08 Versioned nsURI as content type</text>
     <text x="388" y="232">SPI-09 Save On... another engine</text>

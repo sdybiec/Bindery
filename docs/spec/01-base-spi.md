@@ -9,7 +9,7 @@ Every persistence engine meets the ten requirements below. Code that depends onl
 | SPI-03 | **NOSSC actions.** Implements New, Open, Save, Save As..., and Close. |
 | SPI-04 | **Root resource.** Defines one root resource per document and gives access to the document's root element through it. |
 | SPI-05 | **Migration.** Upgrades model instances to the current metamodel version with Cambium. |
-| SPI-06 | **Editing domain.** Creates an EMF editing domain that extends `AdapterFactoryEditingDomain`, uses a command stack that implements `MonitorableCommandStack`, and uses the `AdapterFactory` returned by the `AdapterFactoryProvider`. |
+| SPI-06 | **Editing domain.** Creates an EMF editing domain that extends `AdapterFactoryEditingDomain`, uses a command stack that implements `EDocumentCommandStack`, and uses the `AdapterFactory` returned by the `AdapterFactoryProvider`. |
 | SPI-07 | **Errors.** Reports persistence failures through a standard set of error messages ([03-errors.md](03-errors.md)). |
 | SPI-08 | **Content type.** Uses the metamodel's nsURI, including its version, as the document's content type. A Cambium upgrade therefore changes the content type. |
 | SPI-09 | **Save On...** Saves the document to another engine, such as from XMI to CDO, under that engine's URI. |
@@ -21,6 +21,7 @@ Every persistence engine meets the ten requirements below. Code that depends onl
 - **SPI-04:** The root resource is the document's entry point. Engines that split a document into several resources still present exactly one root.
 - **SPI-03:** Open takes the option `EDocument.OPTION_READ_ONLY`. A document opened read-only reports `isReadOnly()`, its editing domain treats its resources as read-only, `isSaveNeeded()` is false, and Save fails with EDOC-402. Save As... writes a new document that is not read-only; Close never saves it.
 - **SPI-05:** Open asks before upgrading (EDOC-202). Cancel fails Open, and the caller may then open the document read-only, which upgrades it in memory without asking again and never writes it over the original. A document newer than every version Cambium knows fails with EDOC-204. Upgrade failures are EDOC-203, and cancelling the upgrade's progress monitor is declining it (EDOC-202).
+- **SPI-06:** `EDocumentCommandStack`, in `com.humanfactor.bindery.core`, is a `CommandStack` that reports `isSaveNeeded()` and tells listeners when it changes, such as for an editor's dirty marker. Engines extend `BasicEDocumentCommandStack`, EMF's `BasicCommandStack` with those listeners; a partitioned document's stack also runs each command, Undo and Redo in a Tessera operation (FS-03). Changes no command made, such as an upgrade on Open (SPI-05), make a save needed through `markSaveNeeded()`. `EDocument.getCommandStack()` returns the stack. Editing domains are `AdapterFactoryEditingDomain`s; Bindery does not use EMF Transaction.
 - **SPI-08:** For documents that mix metamodels, the content type is the nsURI of the root element's EPackage.
 - **SPI-09:** Save On... carries the document's attachments (FS-04, SH-05) to the target engine as well as its model.
 

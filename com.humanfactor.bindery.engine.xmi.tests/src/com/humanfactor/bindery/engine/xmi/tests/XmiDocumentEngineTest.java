@@ -150,6 +150,20 @@ class XmiDocumentEngineTest {
 	}
 
 	@Test
+	void spi06_theCommandStackTellsListenersAboutUnsavedChanges() throws Exception {
+		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
+		assertSame(doc.getEditingDomain().getCommandStack(), doc.getCommandStack());
+		List<Boolean> heard = new ArrayList<>();
+		doc.getCommandStack().addSaveNeededListener((stack, saveNeeded) -> heard.add(saveNeeded));
+
+		rename(doc, "Renamed");
+		assertTrue(doc.isSaveNeeded());
+		doc.save(Map.of(), null);
+		assertFalse(doc.isSaveNeeded());
+		assertEquals(List.of(true, false), heard);
+	}
+
+	@Test
 	void spi06_usesTheAdapterFactoryProvider() throws Exception {
 		var factory = new org.eclipse.emf.edit.provider.ComposedAdapterFactory();
 		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"),

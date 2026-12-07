@@ -37,6 +37,8 @@ final class PartitionDescriptor {
 
 	/** The suffix of a partition folder's name, after the descriptor's file name. */
 	static final String FOLDER_SUFFIX = ".partitions";
+	/** Ends the name of the folder an upgrade partitions a document into (SPI-05). */
+	static final String UPGRADING_SUFFIX = ".upgrading";
 
 	private static final EPackage PACKAGE;
 	private static final EClass DOCUMENT;
@@ -88,6 +90,41 @@ final class PartitionDescriptor {
 	/** @return the partition folder a new descriptor at {@code document} uses, as a URI without a trailing slash */
 	static URI folderFor(URI document) {
 		return document.trimSegments(1).appendSegment(folderName(document));
+	}
+
+	/**
+	 * @return the folder an upgrade (SPI-05) partitions a document into before it takes the usual name:
+	 *         {@code Orders.library.partitions.upgrading}
+	 */
+	static URI upgradingFolderFor(URI document) {
+		return document.trimSegments(1).appendSegment(folderName(document) + UPGRADING_SUFFIX);
+	}
+
+	/**
+	 * @return the first free name for the backup of an upgraded document's old partitions:
+	 *         {@code Orders.library.partitions.1.0.0}, or {@code Orders.library.partitions.1.0.0-2} and so
+	 *         on if that is taken
+	 */
+	static URI backupFolderFor(URI document, String version, java.util.function.Predicate<URI> exists) {
+		String name = folderName(document) + "." + (version.matches("[0-9A-Za-z._-]+") ? version : "old");
+		URI folder = document.trimSegments(1).appendSegment(name);
+		for (int i = 2; exists.test(folder); i++) {
+			folder = document.trimSegments(1).appendSegment(name + "-" + i);
+		}
+		return folder;
+	}
+
+	/**
+	 * @return whether a folder named {@code name} holds partitions: a document's partition folder, an
+	 *         upgrade's folder before it is renamed, or the backup of an upgraded document's old partitions
+	 */
+	static boolean isPartitionFolderName(String name) {
+		int at = name.lastIndexOf(FOLDER_SUFFIX);
+		if (at <= 0) {
+			return false;
+		}
+		String rest = name.substring(at + FOLDER_SUFFIX.length());
+		return rest.isEmpty() || rest.matches("\\.[0-9A-Za-z._-]+");
 	}
 
 	/** @return the folder {@code contents} names, resolved against the descriptor at {@code document} */

@@ -2,6 +2,7 @@ package com.humanfactor.bindery.engine.xmi;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.NoSuchFileException;
 import java.util.ArrayList;
@@ -42,6 +43,9 @@ import com.humanfactor.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.emf.partitioning.concurrency.ConflictException;
 import com.humanfactor.emf.partitioning.core.PartitionReadException;
 import com.humanfactor.emf.partitioning.eviction.DefaultEvictionManager;
+import com.humanfactor.emf.upgrade.MigrationCancelledException;
+import com.humanfactor.emf.upgrade.ModelEvolutionException;
+import com.humanfactor.emf.upgrade.ModelValidationException;
 
 /**
  * A document stored by the {@link XmiDocumentEngine}: a root XMI resource (SPI-04) and any resources
@@ -70,6 +74,16 @@ final class XmiDocument implements EDocument {
 	private final UpgradingURIHandler upgrader;
 	/** Whether Open upgraded the document's file, which stays unwritten until the next save (SPI-05). */
 	private boolean upgraded;
+	/**
+	 * A partitioned document Open upgraded (SPI-05): the folder its old partitions are in and the upgrade.
+	 * The first Save partitions it again; {@code null} otherwise.
+	 */
+	private PendingUpgrade pendingUpgrade;
+	/** Whether the document is read-only ({@link EDocument#OPTION_READ_ONLY}) until Save As.... */
+	private boolean readOnly;
+
+	private record PendingUpgrade(URI oldFolder, XmiUpgrading.Upgrade upgrade) {
+	}
 	/** When each file was last read or written by this document, to detect changes on disk (EDOC-403). */
 	private final Map<URI, Long> timeStamps = new HashMap<>();
 	private URI uri;
@@ -82,6 +96,7 @@ final class XmiDocument implements EDocument {
 		this.model = model;
 		this.uri = uri;
 		this.options = options == null ? Map.of() : options;
+		this.readOnly = XmiDocumentEngine.readOnlyOption(options);
 		Object provider = options == null ? null : options.get(OPTION_ADAPTER_FACTORY_PROVIDER);
 		if (provider instanceof AdapterFactoryProvider p) {
 			this.adapterFactory = p.getAdapterFactory();
@@ -108,6 +123,7 @@ final class XmiDocument implements EDocument {
 	// --- New and Open (called by the engine) ---
 
 	void create(EObject root, Monitor monitor) throws EDocumentException {
+		readOnly = false; // an Open option only
 		if (model != null) {
 			createPartitioned(root, monitor);
 			return;
@@ -225,6 +241,91 @@ final class XmiDocument implements EDocument {
 	}
 
 	/**
+	 * Open, partitioned, when the document needs a Cambium upgrade (SPI-05): loads every partition at the
+	 * old version with {@code old}, a Tessera model over the old folder, and has Cambium upgrade the whole
+	 * model in memory. The upgraded model is one resource in this document's model, whose folder is the
+	 * upgrade folder; nothing is written until the first Save partitions it there
+	 * ({@link #writeUpgrade}). Releasing {@code old} leaves the old folder as it was.
+	 *
+	 * @throws EDocumentException EDOC-304 if a partition is missing; EDOC-202 if the monitor cancelled the
+	 *                            upgrade; EDOC-203 if Cambium failed; EDOC-201, EDOC-301 or EDOC-302 if
+	 *                            the model cannot be read
+	 */
+	void loadPartitionedUpgrade(TesseraModel old, String rootPartition, XmiUpgrading.Upgrade upgrade,
+			Monitor monitor) throws EDocumentException {
+		monitor.beginTask("Opening " + getDisplayName(), 2);
+		URI oldFolder = old.folder();
+		// The whole model as one XMI stream, named as a sibling of the new folder so relative references to
+		// other documents still resolve after the upgrade.
+		URI wholeUri = oldFolder.appendSegment("upgrade.xmi");
+		byte[] whole;
+		try {
+			upgrade.registerSourcePackages(old.resourceSet().getPackageRegistry());
+			old.attach(rootPartition);
+			if (old.root() == null || old.root().root() == null) {
+				throw engine.diagnostic(EDocumentError.MISSING_ROOT, uri).toException();
+			}
+			EObject oldRoot = old.root().root();
+			try (DefaultEvictionManager.Operation operation = old.manager().operation()) {
+				EcoreUtil.resolveAll(oldRoot);
+			}
+			Resource copy = new XMIResourceImpl(wholeUri);
+			copy.getContents().add(EcoreUtil.copy(oldRoot));
+			java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+			copy.save(out, null);
+			whole = out.toByteArray();
+		} catch (EDocumentException e) {
+			old.release();
+			unload();
+			throw e;
+		} catch (PartitionReadException e) {
+			old.release();
+			unload();
+			throw engine.diagnostic(EDocumentError.MISSING_PARTITION, uri)
+					.value("partition", old.partitionId(e.partitionUri())).cause(e).toException();
+		} catch (ModelEvolutionException e) {
+			old.release();
+			unload();
+			throw loadFailure(new UpgradingURIHandler.UpgradeFailedException(upgrade, uri, e));
+		} catch (IOException | RuntimeException e) {
+			EDocumentException failure = find(e, FileNotFoundException.class) != null
+					|| find(e, NoSuchFileException.class) != null
+							? engine.diagnostic(EDocumentError.MISSING_PARTITION, uri).value("partition", rootPartition)
+									.cause(e).toException()
+							: loadFailure(e);
+			old.release();
+			unload();
+			throw failure;
+		}
+		old.release();
+		monitor.worked(1);
+		try {
+			InputStream upgraded = upgrade.upgrader().upgradeModel(new java.io.ByteArrayInputStream(whole),
+					upgrade.from(), upgrade.to(), monitor);
+			rootResource = newResource(model.folder().appendSegment(wholeUri.lastSegment()));
+			rootResource.load(upgraded, null);
+		} catch (IOException | RuntimeException e) {
+			EDocumentException failure = loadFailure(e);
+			unload();
+			throw failure;
+		} catch (Exception e) {
+			EDocumentException failure = loadFailure(new UpgradingURIHandler.UpgradeFailedException(upgrade, uri, e));
+			unload();
+			throw failure;
+		} finally {
+			monitor.done();
+		}
+		if (rootResource.getContents().isEmpty()) {
+			unload();
+			throw engine.diagnostic(EDocumentError.MISSING_ROOT, uri).toException();
+		}
+		pendingUpgrade = new PendingUpgrade(oldFolder, upgrade);
+		upgraded = true;
+		recordTimeStamp(uri);
+		open = true;
+	}
+
+	/**
 	 * Loads every resource the document references and counts the references that still point nowhere
 	 * (EDOC-303), such as those into a file that was moved or deleted.
 	 */
@@ -279,10 +380,19 @@ final class XmiDocument implements EDocument {
 		return open;
 	}
 
-	/** Also true after Open upgraded the document with Cambium, until it is saved (SPI-05). */
+	/**
+	 * Also true after Open upgraded the document with Cambium, until it is saved (SPI-05). Never true for a
+	 * read-only document, which Save cannot write.
+	 */
 	@Override
 	public boolean isSaveNeeded() {
-		return open && (upgraded || ((BasicCommandStack) editingDomain.getCommandStack()).isSaveNeeded());
+		return open && !readOnly
+				&& (upgraded || ((BasicCommandStack) editingDomain.getCommandStack()).isSaveNeeded());
+	}
+
+	@Override
+	public boolean isReadOnly() {
+		return readOnly;
 	}
 
 	/**
@@ -290,11 +400,15 @@ final class XmiDocument implements EDocument {
 	 * was read, the warning handler is asked whether to overwrite it (EDOC-403).
 	 *
 	 * @throws EDocumentException EDOC-403 if overwriting was cancelled, in which case nothing is written;
-	 *                            EDOC-402 if a file is read-only; EDOC-401 otherwise
+	 *                            EDOC-402 if the document was opened read-only or a file is read-only;
+	 *                            EDOC-401 otherwise
 	 */
 	@Override
 	public void save(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkOpen();
+		if (readOnly) {
+			throw engine.diagnostic(EDocumentError.READ_ONLY, uri).toException();
+		}
 		if (changedOnDisk()) {
 			EDocumentWarningHandler.confirm(options, engine.diagnostic(EDocumentError.CHANGED_ELSEWHERE, uri).build());
 		}
@@ -322,6 +436,22 @@ final class XmiDocument implements EDocument {
 		if (engine.exists(newUri) || partition && engine.exists(PartitionDescriptor.folderFor(newUri))) {
 			EDocumentWarningHandler.confirm(options, engine.diagnostic(EDocumentError.ALREADY_EXISTS, newUri).build());
 		}
+		// The new document is writable, and an upgraded partitioned document is written whole to it: its old
+		// folder, like the original document, is left as it was (SPI-05).
+		boolean wasReadOnly = readOnly;
+		PendingUpgrade wasPending = pendingUpgrade;
+		readOnly = false;
+		pendingUpgrade = null;
+		try {
+			saveAsWritable(newUri, partition, monitor);
+		} catch (EDocumentException | RuntimeException e) {
+			readOnly = wasReadOnly;
+			pendingUpgrade = wasPending;
+			throw e;
+		}
+	}
+
+	private void saveAsWritable(URI newUri, boolean partition, Monitor monitor) throws EDocumentException {
 		if (partition) {
 			saveAsPartitioned(newUri, monitor);
 			return;
@@ -528,6 +658,10 @@ final class XmiDocument implements EDocument {
 
 	private void saveResources(Monitor progress) throws EDocumentException {
 		Monitor monitor = progress != null ? progress : new BasicMonitor();
+		if (pendingUpgrade != null) {
+			writeUpgrade(monitor);
+			return;
+		}
 		if (isPartitioned()) {
 			savePartitions(monitor);
 			return;
@@ -552,6 +686,50 @@ final class XmiDocument implements EDocument {
 		} finally {
 			monitor.done();
 		}
+		saveIsDone();
+	}
+
+	/**
+	 * The first Save of a partitioned document Open upgraded (SPI-05). The upgraded model is partitioned
+	 * under the new version's boundaries into the upgrade folder, and the descriptor is rewritten with the
+	 * new content type and that folder: up to here, a failure leaves the original document as it was. Then
+	 * the old folder is renamed as a backup named after the old version, such as
+	 * {@code Orders.library.partitions.1.0.0}, the upgrade folder takes the usual name, and the descriptor
+	 * is rewritten again. If a rename fails, the document stays valid in the upgrade folder.
+	 */
+	private void writeUpgrade(Monitor monitor) throws EDocumentException {
+		URI upgradingFolder = model.folder();
+		URI usual = PartitionDescriptor.folderFor(uri);
+		monitor.beginTask("Saving " + getDisplayName(), 1);
+		try {
+			engine.deleteFolder(upgradingFolder);
+			model.partition(rootResource);
+			rootResource = model.root().resource();
+			writeDescriptor(uri, upgradingFolder);
+		} catch (IOException | RuntimeException e) {
+			engine.deleteFolderQuietly(upgradingFolder);
+			throw saveFailure(e);
+		} finally {
+			monitor.done();
+		}
+		URI oldFolder = pendingUpgrade.oldFolder();
+		String oldVersion = pendingUpgrade.upgrade().fromVersion();
+		pendingUpgrade = null;
+		try {
+			if (engine.exists(oldFolder) && !oldFolder.equals(upgradingFolder)) {
+				engine.moveFolder(oldFolder, PartitionDescriptor.backupFolderFor(uri, oldVersion, engine::exists));
+			}
+			if (!engine.exists(usual)) {
+				engine.moveFolder(upgradingFolder, usual);
+				model.moveTo(usual);
+				writeDescriptor(uri, usual);
+			}
+		} catch (IOException | RuntimeException e) {
+			// The descriptor names the folder the document is in, whichever it is.
+		}
+		timeStamps.clear();
+		recordTimeStamp(uri);
+		recordLoadedTimeStamps();
 		saveIsDone();
 	}
 
@@ -688,12 +866,15 @@ final class XmiDocument implements EDocument {
 		UpgradingURIHandler.UpgradeFailedException upgradeFailed = find(e,
 				UpgradingURIHandler.UpgradeFailedException.class);
 		if (upgradeFailed != null) {
-			// Cambium does not name the failing step yet (open-questions.md, Upgrade errors): its message does.
+			XmiUpgrading.Upgrade upgrade = upgradeFailed.upgrade;
 			Throwable cause = upgradeFailed.getCause();
-			String step = cause != null && cause.getMessage() != null ? cause.getMessage() : "unknown";
+			if (cause instanceof MigrationCancelledException) {
+				// Cancelling the upgrade's progress is declining it, as Cancel at the question is.
+				return engine.upgradeNeeded(upgradeFailed.uri, upgrade).cause(e).toException();
+			}
 			return engine.diagnostic(EDocumentError.UPGRADE_FAILED, upgradeFailed.uri)
-					.value("from", upgradeFailed.upgrade.fromVersion()).value("to", upgradeFailed.upgrade.toVersion())
-					.value("step", step).cause(e).toException();
+					.value("from", upgrade.fromVersion()).value("to", upgrade.toVersion())
+					.value("detail", upgradeDetail(cause)).cause(e).toException();
 		}
 		PackageNotFoundException unknownPackage = find(e, PackageNotFoundException.class);
 		if (unknownPackage == null && rootResource != null) {
@@ -719,6 +900,16 @@ final class XmiDocument implements EDocument {
 				? "the content at line " + parseError.getLine() + " is not valid XMI"
 				: "the file is not valid XMI";
 		return engine.diagnostic(EDocumentError.UNREADABLE, uri).value("detail", detail).cause(e).toException();
+	}
+
+	/** EDOC-203's {detail}: Cambium's reason, or how many problems validating the upgraded model found. */
+	private static String upgradeDetail(Throwable cause) {
+		if (cause instanceof ModelValidationException invalid && invalid.getDiagnostic() != null) {
+			int count = Math.max(1, invalid.getDiagnostic().getChildren().size());
+			return "the upgraded model has " + count + (count == 1 ? " validation problem" : " validation problems");
+		}
+		String message = cause == null ? null : cause.getMessage();
+		return message == null || message.isBlank() ? "Cambium gave no reason" : message;
 	}
 
 	private EDocumentException saveFailure(Exception e) {
@@ -754,7 +945,8 @@ final class XmiDocument implements EDocument {
 
 		@Override
 		public boolean isReadOnly(Resource resource) {
-			return upgrader != null && resource != null && upgrader.isUpgradedReference(resource.getURI())
+			return readOnly
+					|| upgrader != null && resource != null && upgrader.isUpgradedReference(resource.getURI())
 					|| super.isReadOnly(resource);
 		}
 	}

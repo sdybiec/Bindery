@@ -141,15 +141,17 @@ public class XmiDocumentEngine implements EDocumentEngine {
 	 * found by reading the first lines of the file. Any other file opens as one XMI file, and stays one
 	 * until Save As....
 	 * <p>
-	 * If the root element's namespace is an older version of a metamodel that a Cambium upgrader in
+	 * If the document's content type is an older version of a metamodel that a Cambium upgrader in
 	 * {@link XmiUpgrading} knows (SPI-05), the warning handler is asked first (EDOC-202). If it continues,
-	 * Cambium upgrades the file as it loads, and the document needs a save; the file is not written until
-	 * then. Referenced files of older versions are upgraded in memory without asking, and are read-only.
-	 * A partitioned document that needs an upgrade cannot be opened yet: 02-engines.md, Partitioning,
-	 * describes the upgrade, and where the old version goes is an open question.
+	 * Cambium upgrades the document in memory, and the document needs a save; nothing is written until
+	 * then. With {@link EDocument#OPTION_READ_ONLY}, the document is upgraded without asking and opens
+	 * read-only. A partitioned document is loaded whole at its old version and upgraded at once; the first
+	 * Save partitions it again (02-engines.md, Upgrading). Referenced files of older versions are upgraded
+	 * in memory without asking, and are read-only.
 	 *
-	 * @throws EDocumentException EDOC-202 if the document needs an upgrade and the warning handler
-	 *                            cancelled, or it is partitioned; EDOC-203 if Cambium failed;
+	 * @throws EDocumentException EDOC-202 if the document needs an upgrade and the warning handler or
+	 *                            the progress monitor cancelled; EDOC-203 if Cambium failed; EDOC-204 if
+	 *                            the document is newer than every version Cambium knows;
 	 *                            EDOC-101, EDOC-201, EDOC-301, EDOC-302 or EDOC-502; EDOC-303 if
 	 *                            references could not be resolved and the warning handler cancelled;
 	 *                            EDOC-304 if the root partition of a partitioned document is missing
@@ -173,19 +175,24 @@ public class XmiDocumentEngine implements EDocumentEngine {
 				throw diagnostic(EDocumentError.UNREADABLE, uri).value("detail", "its partition descriptor is not valid")
 						.cause(e).toException();
 			}
-			XmiUpgrading.Upgrade upgrade = upgrading.get().find(contents.contentType());
-			if (upgrade != null) {
-				throw upgradeNeeded(uri, upgrade).toException();
+			XmiUpgrading upgraders = upgrading.get();
+			XmiUpgrading.Upgrade upgrade = checkVersion(uri, contents.contentType(), upgraders, options);
+			URI folder = PartitionDescriptor.folderOf(uri, contents);
+			if (upgrade == null) {
+				document = new XmiDocument(this, uri, options, newModel(folder, contents.contentType()), upgraders);
+				document.loadPartitioned(contents.rootPartition(), monitor(monitor));
+			} else {
+				// Partitioned again under the new version's boundaries by the first Save, in a new folder.
+				TesseraModel model = newModel(PartitionDescriptor.upgradingFolderFor(uri), upgrade.to());
+				document = new XmiDocument(this, uri, options, model, upgraders);
+				document.loadPartitionedUpgrade(newModel(folder, upgrade.from()), contents.rootPartition(), upgrade,
+						monitor(monitor));
 			}
-			TesseraModel model = newModel(PartitionDescriptor.folderOf(uri, contents), contents.contentType());
-			document = new XmiDocument(this, uri, options, model, upgrading.get());
-			document.loadPartitioned(contents.rootPartition(), monitor(monitor));
 		} else {
 			XmiUpgrading upgraders = upgrading.get();
 			String contentType = RootNamespace.of(URIConverter.INSTANCE, uri);
-			XmiUpgrading.Upgrade upgrade = upgraders.isEmpty() ? null : upgraders.find(contentType);
+			XmiUpgrading.Upgrade upgrade = checkVersion(uri, contentType, upgraders, options);
 			if (upgrade != null) {
-				EDocumentWarningHandler.confirm(options, upgradeNeeded(uri, upgrade).build());
 				contentType = upgrade.to();
 			}
 			TesseraModel model = contentType != null && partitioning.get().isPartitioned(contentType)
@@ -203,13 +210,40 @@ public class XmiDocumentEngine implements EDocumentEngine {
 		return options == null || !Boolean.FALSE.equals(options.get(OPTION_PARTITIONED));
 	}
 
+	/**
+	 * Before loading (SPI-05): fails with EDOC-204 if {@code contentType} is newer than every version Cambium
+	 * knows, and asks about an upgrade (EDOC-202) if it is older, unless the document opens read-only.
+	 *
+	 * @return the upgrade to make, or {@code null}
+	 */
+	private XmiUpgrading.Upgrade checkVersion(URI uri, String contentType, XmiUpgrading upgraders,
+			Map<String, ?> options) throws EDocumentException {
+		if (upgraders.isEmpty()) {
+			return null;
+		}
+		String newer = upgraders.newerVersion(contentType);
+		if (newer != null) {
+			throw diagnostic(EDocumentError.NEWER_VERSION, uri).value("version", newer).toException();
+		}
+		XmiUpgrading.Upgrade upgrade = upgraders.find(contentType);
+		if (upgrade != null && !readOnlyOption(options)) {
+			EDocumentWarningHandler.confirm(options, upgradeNeeded(uri, upgrade).build());
+		}
+		return upgrade;
+	}
+
+	/** @return whether {@code options} open the document read-only */
+	static boolean readOnlyOption(Map<String, ?> options) {
+		return options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
+	}
+
 	/** EDOC-202: the document at {@code uri} uses an older version of its metamodel. */
-	private EDocumentDiagnostic.Builder upgradeNeeded(URI uri, XmiUpgrading.Upgrade upgrade) {
+	EDocumentDiagnostic.Builder upgradeNeeded(URI uri, XmiUpgrading.Upgrade upgrade) {
 		return diagnostic(EDocumentError.UPGRADE_NEEDED, uri).value("from", upgrade.fromVersion())
 				.value("to", upgrade.toVersion());
 	}
 
-	private TesseraModel newModel(URI folder, String contentType) {
+	TesseraModel newModel(URI folder, String contentType) {
 		return new TesseraModel(folder, partitioning.get().getBoundaries(contentType));
 	}
 
@@ -251,6 +285,16 @@ public class XmiDocumentEngine implements EDocumentEngine {
 		} catch (IOException e) {
 			// Best effort, after a failed Save As...: the error that caused it is what gets reported.
 		}
+	}
+
+	/** Renames a partition folder to {@code to}, which must not exist. */
+	void moveFolder(URI from, URI to) throws IOException {
+		Path source = path(from);
+		Path target = path(to);
+		if (source == null || target == null) {
+			throw new IOException("Partition folders must be files: " + from + ", " + to);
+		}
+		Files.move(source, target);
 	}
 
 	/** Copies a partition folder and everything in it to {@code to}, which must not exist. */

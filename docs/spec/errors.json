@@ -130,7 +130,7 @@
         "to",
         "uri"
       ],
-      "recovery": "Upgrade with Cambium, or open read-only"
+      "recovery": "Upgrade, or open the upgraded version read-only"
     },
     {
       "code": "EDOC-203",
@@ -144,14 +144,14 @@
         "emfstore",
         "cdo"
       ],
-      "message": "Upgrading {uri} from {from} to {to} failed at step {step}.",
+      "message": "Upgrading {uri} from {from} to {to} failed: {detail}.",
       "placeholders": [
+        "detail",
         "from",
-        "step",
         "to",
         "uri"
       ],
-      "recovery": "Open the original version read-only"
+      "recovery": "Report the failure; the document was not changed"
     },
     {
       "code": "EDOC-204",

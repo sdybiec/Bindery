@@ -35,7 +35,7 @@ final class UpgradingURIHandler extends URIHandlerImpl {
 		final transient XmiUpgrading.Upgrade upgrade;
 		final URI uri;
 
-		UpgradeFailedException(XmiUpgrading.Upgrade upgrade, URI uri, Exception cause) {
+		UpgradeFailedException(XmiUpgrading.Upgrade upgrade, URI uri, Throwable cause) {
 			super("Upgrading " + uri + " from " + upgrade.from() + " to " + upgrade.to() + " failed", cause);
 			this.upgrade = upgrade;
 			this.uri = uri;

@@ -49,8 +49,8 @@ final class XmiNamespace implements EDocumentNamespace {
 		try (Stream<Path> entries = Files.list(path)) {
 			URI base = container.hasTrailingPathSeparator() ? container.trimSegments(1) : container;
 			for (Path child : entries.sorted().toList()) {
-				if (Files.isDirectory(child) && child.getFileName().toString().endsWith(PartitionDescriptor.FOLDER_SUFFIX)) {
-					continue; // a partitioned document's folder: the namespace lists its descriptor (FS-03)
+				if (Files.isDirectory(child) && PartitionDescriptor.isPartitionFolderName(child.getFileName().toString())) {
+					continue; // partitions, or their backup: the namespace lists the descriptor (FS-03, SPI-05)
 				}
 				children.add(base.appendSegment(child.getFileName().toString()));
 			}

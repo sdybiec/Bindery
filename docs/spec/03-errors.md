@@ -28,8 +28,8 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | Code | Name | Severity | Engines | Message | Recovery |
 | --- | --- | --- | --- | --- | --- |
 | EDOC-201 | Unknown content type | Error | All | {uri} uses metamodel {nsUri}, which is not installed. | Install the metamodel |
-| EDOC-202 | Upgrade needed | Warning | All | {uri} uses version {from} of its metamodel. The current version is {to}. | Upgrade with Cambium, or open read-only |
-| EDOC-203 | Upgrade failed | Error | All | Upgrading {uri} from {from} to {to} failed at step {step}. | Open the original version read-only |
+| EDOC-202 | Upgrade needed | Warning | All | {uri} uses version {from} of its metamodel. The current version is {to}. | Upgrade, or open the upgraded version read-only |
+| EDOC-203 | Upgrade failed | Error | All | Upgrading {uri} from {from} to {to} failed: {detail}. | Report the failure; the document was not changed |
 | EDOC-204 | Newer version | Error | All | {uri} uses version {version}, newer than this application supports. | Update the application |
 | EDOC-205 | Wrong content type | Error | All | {uri} is a {actual} document, but {expected} was expected. | Open it with a matching editor |
 

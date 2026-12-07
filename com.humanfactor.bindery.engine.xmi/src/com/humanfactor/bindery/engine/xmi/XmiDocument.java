@@ -83,7 +83,11 @@ final class XmiDocument implements EDocument {
 	/** Whether the document is read-only ({@link EDocument#OPTION_READ_ONLY}) until Save As.... */
 	private boolean readOnly;
 
-	private record PendingUpgrade(URI oldFolder, XmiUpgrading.Upgrade upgrade) {
+	/**
+	 * @param outOfCore whether Cambium's out-of-core driver already upgraded the partitions in the upgrade
+	 *                  folder, which the first Save then only saves; otherwise it partitions the model there
+	 */
+	private record PendingUpgrade(URI oldFolder, XmiUpgrading.Upgrade upgrade, boolean outOfCore) {
 	}
 	/** When each file was last read or written by this document, to detect changes on disk (EDOC-403). */
 	private final Map<URI, Long> timeStamps = new HashMap<>();
@@ -320,10 +324,58 @@ final class XmiDocument implements EDocument {
 			unload();
 			throw engine.diagnostic(EDocumentError.MISSING_ROOT, uri).toException();
 		}
-		pendingUpgrade = new PendingUpgrade(oldFolder, upgrade);
+		pendingUpgrade = new PendingUpgrade(oldFolder, upgrade, false);
 		upgraded = true;
 		recordTimeStamp(uri);
 		open = true;
+	}
+
+	/**
+	 * Open, partitioned, when Cambium can upgrade the document one partition at a time (FS-03, SPI-05):
+	 * copies the old folder to the upgrade folder, has Cambium's out-of-core driver upgrade the copy there,
+	 * and attaches the upgraded root partition. The old folder and the descriptor are left as they are until
+	 * the first Save ({@link #writeUpgrade}); Close without saving deletes the upgrade folder.
+	 *
+	 * @throws EDocumentException EDOC-304 if a partition is missing; EDOC-202 if the monitor cancelled the
+	 *                            upgrade; EDOC-203 if Cambium failed; EDOC-201, EDOC-301 or EDOC-302 if
+	 *                            the model cannot be read or copied
+	 */
+	void loadPartitionedOutOfCore(URI oldFolder, String rootPartition, XmiUpgrading.Upgrade upgrade,
+			OutOfCoreUpgrade plan, Monitor monitor) throws EDocumentException {
+		URI scratch = model.folder();
+		URI work = workFolderFor(scratch);
+		monitor.beginTask("Opening " + getDisplayName(), 1);
+		try {
+			engine.deleteFolder(work);
+			engine.deleteFolder(scratch);
+			engine.copyFolder(oldFolder, scratch);
+			plan.run(XmiDocumentEngine.path(scratch), XmiDocumentEngine.path(work), monitor);
+			engine.deleteFolderQuietly(work);
+		} catch (IOException | ModelEvolutionException | RuntimeException e) {
+			engine.deleteFolderQuietly(work);
+			engine.deleteFolderQuietly(scratch);
+			unload();
+			if (find(e, FileNotFoundException.class) != null || find(e, NoSuchFileException.class) != null) {
+				throw engine.diagnostic(EDocumentError.MISSING_PARTITION, uri).value("partition", rootPartition)
+						.cause(e).toException();
+			}
+			throw e instanceof IOException ? loadFailure(e)
+					: loadFailure(new UpgradingURIHandler.UpgradeFailedException(upgrade, uri, e));
+		} finally {
+			monitor.done();
+		}
+		loadPartitioned(rootPartition, new BasicMonitor());
+		if (!open) {
+			engine.deleteFolderQuietly(scratch);
+			return;
+		}
+		pendingUpgrade = new PendingUpgrade(oldFolder, upgrade, true);
+		upgraded = true;
+	}
+
+	/** @return the folder Cambium's driver works in beside {@code scratch}, which the namespace hides */
+	private static URI workFolderFor(URI scratch) {
+		return scratch.trimSegments(1).appendSegment(scratch.lastSegment() + ".work");
 	}
 
 	/**
@@ -441,6 +493,7 @@ final class XmiDocument implements EDocument {
 		// folder, like the original document, is left as it was (SPI-05).
 		boolean wasReadOnly = readOnly;
 		PendingUpgrade wasPending = pendingUpgrade;
+		URI scratch = wasPending != null && wasPending.outOfCore() ? model.folder() : null;
 		readOnly = false;
 		pendingUpgrade = null;
 		try {
@@ -449,6 +502,10 @@ final class XmiDocument implements EDocument {
 			readOnly = wasReadOnly;
 			pendingUpgrade = wasPending;
 			throw e;
+		}
+		if (scratch != null) {
+			// The upgraded partitions are in the new document now: their upgrade folder is not needed.
+			engine.deleteFolderQuietly(scratch);
 		}
 	}
 
@@ -702,13 +759,21 @@ final class XmiDocument implements EDocument {
 		URI upgradingFolder = model.folder();
 		URI usual = PartitionDescriptor.folderFor(uri);
 		monitor.beginTask("Saving " + getDisplayName(), 1);
+		boolean outOfCore = pendingUpgrade.outOfCore();
 		try {
-			engine.deleteFolder(upgradingFolder);
-			model.partition(rootResource);
-			rootResource = model.root().resource();
+			if (outOfCore) {
+				// The partitions are upgraded already: only the ones edited since Open are written.
+				model.manager().save();
+			} else {
+				engine.deleteFolder(upgradingFolder);
+				model.partition(rootResource);
+				rootResource = model.root().resource();
+			}
 			writeDescriptor(uri, upgradingFolder);
 		} catch (IOException | RuntimeException e) {
-			engine.deleteFolderQuietly(upgradingFolder);
+			if (!outOfCore) {
+				engine.deleteFolderQuietly(upgradingFolder);
+			}
 			throw saveFailure(e);
 		} finally {
 			monitor.done();
@@ -841,6 +906,11 @@ final class XmiDocument implements EDocument {
 				model.release();
 			} catch (RuntimeException e) {
 				// Releasing drops the model from memory; the resources below are unloaded either way.
+			}
+			if (pendingUpgrade != null && pendingUpgrade.outOfCore()) {
+				// Closed without saving an out-of-core upgrade: the original document is as it was (SPI-05).
+				engine.deleteFolderQuietly(model.folder());
+				pendingUpgrade = null;
 			}
 		}
 		for (Resource resource : List.copyOf(editingDomain.getResourceSet().getResources())) {

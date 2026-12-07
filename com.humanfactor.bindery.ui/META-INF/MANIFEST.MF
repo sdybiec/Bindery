@@ -8,7 +8,10 @@ Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-Localization: plugin
 Require-Bundle: com.humanfactor.bindery.core;visibility:=reexport,
  org.eclipse.jface;visibility:=reexport,
- org.eclipse.equinox.common
+ org.eclipse.equinox.common,
+ org.eclipse.ui;visibility:=reexport,
+ org.eclipse.core.runtime
 Export-Package: com.humanfactor.bindery.ui,
- com.humanfactor.bindery.ui.dialogs
+ com.humanfactor.bindery.ui.dialogs,
+ com.humanfactor.bindery.ui.internal;x-friends:="com.humanfactor.bindery.ui.tests"
 Automatic-Module-Name: com.humanfactor.bindery.ui

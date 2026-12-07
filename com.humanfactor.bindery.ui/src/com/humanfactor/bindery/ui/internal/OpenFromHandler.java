@@ -1,0 +1,76 @@
+package com.humanfactor.bindery.ui.internal;
+
+import org.eclipse.core.commands.AbstractHandler;
+import org.eclipse.core.commands.ExecutionEvent;
+import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.swt.widgets.Shell;
+import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.IWorkbenchWindow;
+import org.eclipse.ui.PartInitException;
+import org.eclipse.ui.handlers.HandlerUtil;
+
+import com.humanfactor.bindery.core.EDocument;
+import com.humanfactor.bindery.core.EDocumentEngines;
+import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.ui.EDocumentActions;
+import com.humanfactor.bindery.ui.EDocumentEditorInput;
+import com.humanfactor.bindery.ui.EDocumentEditors;
+import com.humanfactor.bindery.ui.dialogs.EDocumentDialogs;
+
+/**
+ * Open From... (SPI-10): opens the document the user chooses on any configured engine, in the editor
+ * registered for its content type (01-base-spi.md, Editors).
+ */
+public class OpenFromHandler extends AbstractHandler {
+
+	/** Opens an editor on a document. */
+	@FunctionalInterface
+	public interface EditorOpener {
+		void open(EDocument document, String editorId) throws PartInitException;
+	}
+
+	@Override
+	public Object execute(ExecutionEvent event) {
+		Shell shell = HandlerUtil.getActiveShell(event);
+		IWorkbenchWindow window = HandlerUtil.getActiveWorkbenchWindow(event);
+		EDocumentActions actions = WorkbenchActions.create(EDocumentEngines.getDefault(), () -> shell);
+		if (actions == null || window == null) {
+			MessageDialog.openInformation(shell, "Open From", "No persistence engine is configured.");
+			return null;
+		}
+		IWorkbenchPage page = window.getActivePage();
+		try {
+			openFrom(actions, EDocumentEditors.getDefault(),
+					(document, editorId) -> page.openEditor(new EDocumentEditorInput(document), editorId),
+					document -> MessageDialog.openInformation(shell, "Open From",
+							"No editor is installed for " + document.getDisplayName() + "."));
+		} catch (EDocumentException e) {
+			EDocumentDialogs.showError(shell, e);
+		} catch (PartInitException e) {
+			MessageDialog.openError(shell, "Open From", e.getMessage());
+		}
+		return null;
+	}
+
+	/**
+	 * Opens the document the user chooses, then an editor on it. If no editor is registered for its content
+	 * type, the document closes again and {@code noEditor} is told.
+	 *
+	 * @return the open document, or {@code null} if the user cancelled or no editor could show it
+	 */
+	public static EDocument openFrom(EDocumentActions actions, EDocumentEditors editors, EditorOpener opener,
+			java.util.function.Consumer<EDocument> noEditor) throws EDocumentException, PartInitException {
+		EDocument document = actions.openFrom(null);
+		if (document == null) {
+			return null;
+		}
+		String editorId = editors.getEditorId(document.getContentType());
+		if (editorId == null) {
+			document.close(EDocument.UnsavedChanges.DISCARD, java.util.Map.of(), null);
+			noEditor.accept(document);
+			return null;
+		}
+		opener.open(document, editorId);
+		return document;
+	}
+}

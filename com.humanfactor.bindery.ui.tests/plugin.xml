@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <!-- Read by EDocumentEditorsTest: the extension point names the editor for a content type. -->
+   <extension point="com.humanfactor.bindery.ui.editors">
+      <editor id="com.humanfactor.bindery.ui.tests.notesEditor">
+         <contentType nsURI="http://bindery.test/notes/1.0.0"/>
+      </editor>
+   </extension>
+</plugin>

@@ -59,6 +59,9 @@ class EDocumentActionsTest {
 
 	@BeforeAll
 	static void registerTestModel() {
+		if (note != null) {
+			return;
+		}
 		EcoreFactory f = EcoreFactory.eINSTANCE;
 		EPackage pkg = f.createEPackage();
 		pkg.setName("notes");

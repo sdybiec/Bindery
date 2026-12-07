@@ -1,5 +1,6 @@
 package com.humanfactor.bindery.ui.dialogs;
 
+import java.util.Map;
 import java.util.function.Supplier;
 
 import org.eclipse.core.runtime.IStatus;
@@ -7,11 +8,15 @@ import org.eclipse.core.runtime.MultiStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.jface.dialogs.ErrorDialog;
 import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 
 import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocumentDiagnostic;
+import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.core.EDocumentWarningHandler;
+import com.humanfactor.bindery.core.EDocumentWarningHandler.Decision;
 import com.humanfactor.bindery.ui.EDocumentCloseConfirmer;
 import com.humanfactor.bindery.ui.EDocumentCloseConfirmer.Answer;
 import com.humanfactor.bindery.ui.EDocumentLocationChooser;
@@ -26,7 +31,44 @@ public final class EDocumentDialogs {
 	/** The Close question's buttons, in order: verbs, never Yes or No (Message voice, rule 5). */
 	static final String[] CLOSE_BUTTONS = { "Save", "Discard", "Cancel" };
 
+	/**
+	 * The verb of the button that continues past each warning (Message voice, rule 5), from the catalog's
+	 * recovery; other warnings continue with Continue.
+	 */
+	static final Map<EDocumentError, String> CONTINUE_VERBS = Map.of(
+			EDocumentError.ALREADY_EXISTS, "Replace",
+			EDocumentError.UPGRADE_NEEDED, "Upgrade",
+			EDocumentError.UNRESOLVED_REFERENCES, "Open Anyway",
+			EDocumentError.CHANGED_ELSEWHERE, "Overwrite",
+			EDocumentError.FEATURE_NOT_CARRIED, "Continue Without It");
+
 	private EDocumentDialogs() {
+	}
+
+	/**
+	 * @return a warning handler (03-errors.md, Answering warnings) that shows the warning's message with a
+	 *         button named for going on, such as Replace for EDOC-103, and Cancel. It may be called from any
+	 *         thread: it asks on the display's thread.
+	 */
+	public static EDocumentWarningHandler warningHandler(Supplier<Shell> shell) {
+		return warning -> {
+			Decision[] decision = { Decision.CANCEL };
+			Display display = Display.getDefault();
+			Runnable ask = () -> decision[0] = warningDialog(shell.get(), warning).open() == 0 ? Decision.CONTINUE
+					: Decision.CANCEL;
+			if (Display.getCurrent() == display) {
+				ask.run();
+			} else {
+				display.syncExec(ask);
+			}
+			return decision[0];
+		};
+	}
+
+	static MessageDialog warningDialog(Shell shell, EDocumentDiagnostic warning) {
+		String verb = CONTINUE_VERBS.getOrDefault(warning.getError(), "Continue");
+		return new MessageDialog(shell, warning.getError().getCatalogName(), null, warning.getMessage(),
+				MessageDialog.WARNING, 0, verb, "Cancel");
 	}
 
 	/** @return a chooser that asks in an {@link EDocumentLocationDialog} over the shell {@code shell} gives */

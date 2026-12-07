@@ -60,6 +60,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code != 'false') }}
     runs-on: ${{ matrix.os }}
+    # A clean build takes a few minutes; stop a hung one before it burns Actions minutes.
+    timeout-minutes: 25
     defaults:
       run:
         shell: bash

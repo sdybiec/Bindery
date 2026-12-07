@@ -51,12 +51,14 @@ class EDocumentDialogsTest {
 	Shell parent;
 	EDocumentEngines engines;
 	XmiDocumentEngine xmi;
+	DialogDriver driver;
 
 	@BeforeEach
 	void setUp() {
 		EDocumentActionsTest.registerTestModel();
 		display = Display.getDefault();
 		parent = new Shell(display);
+		driver = new DialogDriver(display, parent);
 		engines = new EDocumentEngines();
 		xmi = new XmiDocumentEngine(() -> engines);
 		engines.register(xmi, "file", "platform");
@@ -64,6 +66,7 @@ class EDocumentDialogsTest {
 
 	@AfterEach
 	void tearDown() {
+		driver.stop();
 		parent.dispose();
 	}
 
@@ -183,15 +186,14 @@ class EDocumentDialogsTest {
 		EDocument doc = newDocument("Note.xmi");
 		EDocumentCloseConfirmer confirmer = EDocumentDialogs.closeConfirmer(() -> parent);
 		String[] question = new String[1];
-		display.asyncExec(() -> {
-			Shell shell = newestShell();
+		driver.when("Close", shell -> {
 			question[0] = text(shell);
 			press(button(shell, "Discard"));
 		});
 		assertEquals(Answer.DISCARD, confirmer.confirm(doc));
 		assertTrue(question[0].contains("Save changes to Note before closing?"), question[0]);
 
-		display.asyncExec(() -> newestShell().close());
+		driver.when("Close", Shell::close);
 		assertEquals(Answer.CANCEL, confirmer.confirm(doc), "closing the dialog cancels");
 	}
 
@@ -214,11 +216,6 @@ class EDocumentDialogsTest {
 			return e;
 		}
 		throw new AssertionError("Save of a read-only document did not fail");
-	}
-
-	Shell newestShell() {
-		Shell[] shells = display.getShells();
-		return shells[shells.length - 1];
 	}
 
 	/** @return the text of every label in {@code root} */

@@ -52,6 +52,7 @@ class EDocumentEditorsTest {
 	URI answer;
 	EDocumentActions actions;
 	Shell parent;
+	DialogDriver driver;
 
 	/** An editor that only holds its document. */
 	static final class FakeEditor implements EDocumentEditor {
@@ -76,10 +77,12 @@ class EDocumentEditorsTest {
 		engines.register(xmi, "file", "platform");
 		actions = new EDocumentActions(engines, xmi, request -> answer, document -> Answer.CANCEL, Map.of());
 		parent = new Shell(Display.getDefault());
+		driver = new DialogDriver(Display.getDefault(), parent);
 	}
 
 	@AfterEach
 	void tearDown() {
+		driver.stop();
 		parent.dispose();
 	}
 
@@ -159,16 +162,19 @@ class EDocumentEditorsTest {
 	void edoc103_theWarningDialogReplacesOrCancels() throws Exception {
 		newDocument("Taken.xmi");
 		EDocumentWarningHandler handler = EDocumentDialogs.warningHandler(() -> parent);
-		Display display = Display.getDefault();
 		List<String> buttons = new ArrayList<>();
 
-		display.asyncExec(() -> pressNewest(display, "Cancel", buttons));
+		String title = EDocumentError.ALREADY_EXISTS.getCatalogName();
+		driver.when(title, shell -> {
+			collect(shell, buttons);
+			EDocumentDialogsTest.press(EDocumentDialogsTest.button(shell, "Cancel"));
+		});
 		EDocumentException e = assertThrows(EDocumentException.class, () -> xmi.create(uri("Taken.xmi"),
 				EDocumentActionsTest.newNote("New"), Map.of(EDocument.OPTION_WARNING_HANDLER, handler), null));
 		assertEquals(EDocumentError.ALREADY_EXISTS, e.getError());
 		assertTrue(buttons.contains("Replace"), "the button that goes on is named for the action: " + buttons);
 
-		display.asyncExec(() -> pressNewest(display, "Replace", buttons));
+		driver.press(title, "Replace");
 		EDocument replaced = xmi.create(uri("Taken.xmi"), EDocumentActionsTest.newNote("New"),
 				Map.of(EDocument.OPTION_WARNING_HANDLER, handler), null);
 		assertEquals("New", replaced.getRoot().eGet(EDocumentActionsTest.text));
@@ -179,9 +185,15 @@ class EDocumentEditorsTest {
 		EDocumentWarningHandler handler = EDocumentDialogs.warningHandler(() -> parent);
 		Display display = Display.getDefault();
 		Decision[] decision = new Decision[1];
-		Thread worker = new Thread(() -> decision[0] = handler.handle(com.humanfactor.bindery.core.EDocumentDiagnostic
-				.of(EDocumentError.ALREADY_EXISTS).document(uri("Note.xmi")).build()));
-		pressWhenShown(display, "Replace");
+		Thread worker = new Thread(() -> {
+			try {
+				decision[0] = handler.handle(com.humanfactor.bindery.core.EDocumentDiagnostic
+						.of(EDocumentError.ALREADY_EXISTS).document(uri("Note.xmi")).build());
+			} finally {
+				display.wake(); // the display thread may be asleep when the worker ends
+			}
+		});
+		driver.press(EDocumentError.ALREADY_EXISTS.getCatalogName(), "Replace");
 		worker.start();
 		while (worker.isAlive()) {
 			if (!display.readAndDispatch()) {
@@ -189,27 +201,6 @@ class EDocumentEditorsTest {
 			}
 		}
 		assertEquals(Decision.CONTINUE, decision[0]);
-	}
-
-	/** Presses the button labeled {@code label} as soon as a dialog shows it. */
-	static void pressWhenShown(Display display, String label) {
-		display.timerExec(50, () -> {
-			Shell[] shells = display.getShells();
-			org.eclipse.swt.widgets.Button button = EDocumentDialogsTest.button(shells[shells.length - 1], label);
-			if (button == null) {
-				pressWhenShown(display, label);
-			} else {
-				EDocumentDialogsTest.press(button);
-			}
-		});
-	}
-
-	/** Presses the button labeled {@code label} in the newest shell, noting every button's label. */
-	static void pressNewest(Display display, String label, List<String> buttons) {
-		Shell[] shells = display.getShells();
-		Shell shell = shells[shells.length - 1];
-		collect(shell, buttons);
-		EDocumentDialogsTest.press(EDocumentDialogsTest.button(shell, label));
 	}
 
 	static void collect(org.eclipse.swt.widgets.Composite root, List<String> buttons) {

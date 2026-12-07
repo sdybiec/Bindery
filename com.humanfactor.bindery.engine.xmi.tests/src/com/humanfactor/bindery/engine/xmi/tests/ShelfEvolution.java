@@ -179,22 +179,10 @@ final class ShelfEvolution {
 			this.migrator = migrator;
 		}
 
-		/**
-		 * Builds each package's versions from the ecore files under {@code model/}. Cambium's directory scan
-		 * reads only {@code platform:/plugin} folders inside OSGi, so the files are listed here instead.
-		 */
+		/** Builds the package's versions by scanning the ecore files under {@code model/}. */
 		private EPackageEvolutionBuilderFactory factory() {
-			return packageId -> List
-				.of(new DynamicEPackageEvolutionBuilder(modelDirectory, new String[] { id + ".ecore" },
-						new NsUriMetadataExtractor()) {
-					@Override
-					public List<URI> scanForEcoreFiles() {
-						return List.of("1.0.0", "2.0.0").stream()
-								.map(version -> modelDirectory.appendSegments(
-										new String[] { "bindery.test", id, version, id + ".ecore" }))
-								.toList();
-					}
-				});
+			return packageId -> List.of(new DynamicEPackageEvolutionBuilder(modelDirectory,
+					new String[] { id + ".ecore" }, new NsUriMetadataExtractor()));
 		}
 
 		@Override

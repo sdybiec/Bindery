@@ -182,11 +182,18 @@ public class XmiDocumentEngine implements EDocumentEngine {
 				document = new XmiDocument(this, uri, options, newModel(folder, contents.contentType()), upgraders);
 				document.loadPartitioned(contents.rootPartition(), monitor(monitor));
 			} else {
-				// Partitioned again under the new version's boundaries by the first Save, in a new folder.
+				// The upgrade folder: written by Open only if Cambium can upgrade one partition at a time; else
+				// the first Save partitions the whole upgraded model there under the new version's boundaries.
 				TesseraModel model = newModel(PartitionDescriptor.upgradingFolderFor(uri), upgrade.to());
 				document = new XmiDocument(this, uri, options, model, upgraders);
-				document.loadPartitionedUpgrade(newModel(folder, upgrade.from()), contents.rootPartition(), upgrade,
-						monitor(monitor));
+				OutOfCoreUpgrade outOfCore = OutOfCoreUpgrade.plan(upgrade, upgraders.undeclaredSteps(upgrade));
+				if (outOfCore != null) {
+					document.loadPartitionedOutOfCore(folder, contents.rootPartition(), upgrade, outOfCore,
+							monitor(monitor));
+				} else {
+					document.loadPartitionedUpgrade(newModel(folder, upgrade.from()), contents.rootPartition(),
+							upgrade, monitor(monitor));
+				}
 			}
 		} else {
 			XmiUpgrading upgraders = upgrading.get();

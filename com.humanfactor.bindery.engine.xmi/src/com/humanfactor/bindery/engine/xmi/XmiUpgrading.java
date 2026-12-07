@@ -2,6 +2,8 @@ package com.humanfactor.bindery.engine.xmi;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.eclipse.emf.common.EMFPlugin;
@@ -10,6 +12,7 @@ import org.eclipse.emf.ecore.EPackage;
 import com.humanfactor.emf.emodel.EModelEvolution;
 import com.humanfactor.emf.emodel.registry.EModelExtensionReader;
 import com.humanfactor.emf.emodel.upgrade.EModelEvolutionModelUpgrader;
+import com.humanfactor.emf.emodel.upgrade.copier.MigrationLocality.Locality;
 import com.humanfactor.emf.upgrade.ContentTypeStatus;
 import com.humanfactor.emf.upgrade.IModelUpgrader;
 import com.humanfactor.emf.upgrade.ModelEvolutionException;
@@ -29,6 +32,8 @@ public final class XmiUpgrading {
 
 	private final List<IModelUpgrader> upgraders = new CopyOnWriteArrayList<>();
 	private final boolean readsCambiumRegistry;
+	/** By an evolution's newest content type: the locality its undeclared steps run at out-of-core. */
+	private final Map<String, Locality> undeclaredSteps = new ConcurrentHashMap<>();
 	private boolean cambiumRegistryRead;
 
 	/** An empty set of upgraders, for standalone use and tests. */
@@ -46,6 +51,33 @@ public final class XmiUpgrading {
 			instance = new XmiUpgrading(true);
 		}
 		return instance;
+	}
+
+	/**
+	 * Lets a partitioned document of the evolution whose newest content type is {@code newestContentType} upgrade
+	 * one partition at a time (FS-03, SPI-05) even though some of its steps declare no
+	 * {@code @MigrationLocality}, by running those steps at {@code locality}. Cambium's checks still catch a step
+	 * that moves objects between partitions, but not one that reads or computes over the whole model, so opt in
+	 * only for steps known to read and write their own partition (L0), or to read others too (L1). Without this,
+	 * such an evolution upgrades a partitioned document whole, in memory.
+	 *
+	 * @param locality {@link Locality#L0}, {@link Locality#L1}, or {@code null} to refuse undeclared steps again
+	 * @throws IllegalArgumentException for L2 or L3, which Cambium never runs out-of-core
+	 */
+	public void setUndeclaredSteps(String newestContentType, Locality locality) {
+		if (locality == Locality.L2 || locality == Locality.L3) {
+			throw new IllegalArgumentException("Undeclared steps can run out-of-core as L0 or L1, not " + locality);
+		}
+		if (locality == null) {
+			undeclaredSteps.remove(newestContentType);
+		} else {
+			undeclaredSteps.put(newestContentType, locality);
+		}
+	}
+
+	/** @return the locality {@code upgrade}'s undeclared steps run at out-of-core, or {@code null} to refuse them */
+	Locality undeclaredSteps(Upgrade upgrade) {
+		return upgrade.to() == null ? null : undeclaredSteps.get(upgrade.to());
 	}
 
 	/** Adds an upgrader, asked after those already registered. */

@@ -26,6 +26,8 @@
     <module>com.humanfactor.bindery.core.tests</module>
     <module>com.humanfactor.bindery.engine.xmi</module>
     <module>com.humanfactor.bindery.engine.xmi.tests</module>
+    <module>com.humanfactor.bindery.ui</module>
+    <module>com.humanfactor.bindery.ui.tests</module>
   </modules>
 
   <build>

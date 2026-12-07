@@ -3,4 +3,9 @@
 <plugin>
    <!-- Engines register here (SPI-02): the URI scheme picks the engine that owns a document. -->
    <extension-point id="engines" name="%enginesName" schema="schema/engines.exsd"/>
+   <!-- The Bindery types package (FS-04): the Attachment data type. -->
+   <extension point="org.eclipse.emf.ecore.generated_package">
+      <package uri="http://www.humanfactor.com/bindery/types/1.0.0"
+            class="com.humanfactor.bindery.core.types.BinderyTypes"/>
+   </extension>
 </plugin>

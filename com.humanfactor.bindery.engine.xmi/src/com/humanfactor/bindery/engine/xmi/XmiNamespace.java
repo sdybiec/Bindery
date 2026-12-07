@@ -52,6 +52,9 @@ final class XmiNamespace implements EDocumentNamespace {
 				if (Files.isDirectory(child) && PartitionDescriptor.isPartitionFolderName(child.getFileName().toString())) {
 					continue; // partitions, or their backup: the namespace lists the descriptor (FS-03, SPI-05)
 				}
+				if (Files.isDirectory(child) && XmiAttachments.isFolderName(child.getFileName().toString())) {
+					continue; // a document's attachment content (FS-04)
+				}
 				children.add(base.appendSegment(child.getFileName().toString()));
 			}
 		} catch (IOException e) {

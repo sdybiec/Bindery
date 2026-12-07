@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
 import org.eclipse.emf.common.notify.Notification;
@@ -38,9 +37,11 @@ import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.edit.provider.IDisposable;
 
 import com.humanfactor.bindery.core.AdapterFactoryProvider;
+import com.humanfactor.bindery.core.BasicEDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocumentAttachment;
 import com.humanfactor.bindery.core.EDocumentAttachments;
+import com.humanfactor.bindery.core.EDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
@@ -78,8 +79,6 @@ final class XmiDocument implements EDocument {
 	private final AdapterFactoryEditingDomain editingDomain;
 	/** Upgrades files with Cambium as they load (SPI-05), or {@code null} if no upgrader is known. */
 	private final UpgradingURIHandler upgrader;
-	/** Whether Open upgraded the document's file, which stays unwritten until the next save (SPI-05). */
-	private boolean upgraded;
 	/**
 	 * A partitioned document Open upgraded (SPI-05): the folder its old partitions are in and the upgrade.
 	 * The first Save partitions it again; {@code null} otherwise.
@@ -128,7 +127,7 @@ final class XmiDocument implements EDocument {
 		this.upgrader = upgrading == null || upgrading.isEmpty() ? null
 				: new UpgradingURIHandler(upgrading, () -> this.uri);
 		if (model == null) {
-			this.editingDomain = new Domain(adapterFactory, new BasicCommandStack());
+			this.editingDomain = new Domain(adapterFactory, new BasicEDocumentCommandStack());
 		} else {
 			this.editingDomain = new Domain(adapterFactory, new PartitionedCommandStack(model.manager()),
 					model.resourceSet());
@@ -243,7 +242,9 @@ final class XmiDocument implements EDocument {
 			}
 		}
 		recordLoadedTimeStamps();
-		upgraded = upgrade != null;
+		if (upgrade != null) {
+			upgraded();
+		}
 		open = true;
 	}
 
@@ -359,7 +360,7 @@ final class XmiDocument implements EDocument {
 			throw engine.diagnostic(EDocumentError.MISSING_ROOT, uri).toException();
 		}
 		pendingUpgrade = new PendingUpgrade(oldFolder, upgrade, false);
-		upgraded = true;
+		upgraded();
 		recordTimeStamp(uri);
 		open = true;
 	}
@@ -404,7 +405,7 @@ final class XmiDocument implements EDocument {
 			return;
 		}
 		pendingUpgrade = new PendingUpgrade(oldFolder, upgrade, true);
-		upgraded = true;
+		upgraded();
 	}
 
 	/** @return the folder Cambium's driver works in beside {@code scratch}, which the namespace hides */
@@ -473,8 +474,7 @@ final class XmiDocument implements EDocument {
 	 */
 	@Override
 	public boolean isSaveNeeded() {
-		return open && !readOnly
-				&& (upgraded || ((BasicCommandStack) editingDomain.getCommandStack()).isSaveNeeded());
+		return open && !readOnly && stack().isSaveNeeded();
 	}
 
 	@Override
@@ -708,9 +708,23 @@ final class XmiDocument implements EDocument {
 		engine.moved(oldUri, newUri, this);
 	}
 
+	/**
+	 * Open upgraded the document with Cambium (SPI-05): its files stay unwritten until the next save, so the
+	 * document needs saving, unless it is read-only.
+	 */
+	private void upgraded() {
+		if (!readOnly) {
+			stack().markSaveNeeded();
+		}
+	}
+
+	/** The command stack (SPI-06), also while Open is still loading the document. */
+	private EDocumentCommandStack stack() {
+		return (EDocumentCommandStack) editingDomain.getCommandStack();
+	}
+
 	private void saveIsDone() {
-		((BasicCommandStack) editingDomain.getCommandStack()).saveIsDone();
-		upgraded = false;
+		stack().saveIsDone();
 		attachments.saved();
 		inlineResources.clear();
 	}

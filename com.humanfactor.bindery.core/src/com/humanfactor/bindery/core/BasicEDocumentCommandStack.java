@@ -1,0 +1,79 @@
+package com.humanfactor.bindery.core;
+
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import org.eclipse.emf.common.command.BasicCommandStack;
+
+/**
+ * The base {@link EDocumentCommandStack} (SPI-06): EMF's {@link BasicCommandStack}, which tells
+ * {@link SaveNeededListener}s when {@link #isSaveNeeded()} changes. Execute, Undo, Redo, {@link #saveIsDone()},
+ * {@link #markSaveNeeded()} and {@link #flush()} can each change it.
+ */
+public class BasicEDocumentCommandStack extends BasicCommandStack implements EDocumentCommandStack {
+
+	private final List<SaveNeededListener> saveNeededListeners = new CopyOnWriteArrayList<>();
+	/** Whether {@link #markSaveNeeded()} was called since the last save or flush. */
+	private boolean marked;
+	/** {@link #isSaveNeeded()} as listeners last heard it. */
+	private boolean lastSaveNeeded;
+
+	public BasicEDocumentCommandStack() {
+		// Execute, Undo, Redo and flush notify command stack listeners.
+		addCommandStackListener(event -> saveNeededMayHaveChanged());
+	}
+
+	@Override
+	public boolean isSaveNeeded() {
+		return marked || super.isSaveNeeded();
+	}
+
+	@Override
+	public void saveIsDone() {
+		super.saveIsDone();
+		marked = false;
+		saveNeededMayHaveChanged();
+	}
+
+	@Override
+	public void markSaveNeeded() {
+		marked = true;
+		saveNeededMayHaveChanged();
+	}
+
+	@Override
+	public void flush() {
+		marked = false;
+		super.flush();
+		saveNeededMayHaveChanged();
+	}
+
+	@Override
+	public void addSaveNeededListener(SaveNeededListener listener) {
+		if (!saveNeededListeners.contains(listener)) {
+			saveNeededListeners.add(listener);
+		}
+	}
+
+	@Override
+	public void removeSaveNeededListener(SaveNeededListener listener) {
+		saveNeededListeners.remove(listener);
+	}
+
+	/** Tells the listeners if {@link #isSaveNeeded()} differs from what they last heard. */
+	protected void saveNeededMayHaveChanged() {
+		boolean saveNeeded = isSaveNeeded();
+		if (saveNeeded == lastSaveNeeded) {
+			return;
+		}
+		lastSaveNeeded = saveNeeded;
+		for (SaveNeededListener listener : saveNeededListeners) {
+			try {
+				listener.saveNeededChanged(this, saveNeeded);
+			} catch (RuntimeException e) {
+				// A failing listener must not stop the edit or the others from hearing it.
+				handleError(e);
+			}
+		}
+	}
+}

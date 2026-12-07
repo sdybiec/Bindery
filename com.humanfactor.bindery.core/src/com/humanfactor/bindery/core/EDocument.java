@@ -62,10 +62,19 @@ public interface EDocument {
 	EObject getRoot();
 
 	/**
-	 * @return the editing domain (SPI-06), an {@link AdapterFactoryEditingDomain} using the adapter
-	 *         factory from the {@link #OPTION_ADAPTER_FACTORY_PROVIDER} option
+	 * @return the editing domain (SPI-06), an {@link AdapterFactoryEditingDomain} whose command stack is an
+	 *         {@link EDocumentCommandStack}, using the adapter factory from the
+	 *         {@link #OPTION_ADAPTER_FACTORY_PROVIDER} option
 	 */
 	AdapterFactoryEditingDomain getEditingDomain();
+
+	/**
+	 * @return the editing domain's command stack (SPI-06), which tells listeners when the document's
+	 *         changes are saved or made
+	 */
+	default EDocumentCommandStack getCommandStack() {
+		return (EDocumentCommandStack) getEditingDomain().getCommandStack();
+	}
 
 	/** @return whether the document is open; after {@link #close} it is not */
 	boolean isOpen();

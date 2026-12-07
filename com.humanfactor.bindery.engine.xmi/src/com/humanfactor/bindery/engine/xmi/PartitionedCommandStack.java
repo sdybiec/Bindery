@@ -1,8 +1,8 @@
 package com.humanfactor.bindery.engine.xmi;
 
-import org.eclipse.emf.common.command.BasicCommandStack;
 import org.eclipse.emf.common.command.Command;
 
+import com.humanfactor.bindery.core.BasicEDocumentCommandStack;
 import com.humanfactor.emf.partitioning.core.DefaultPartitionManager;
 import com.humanfactor.emf.partitioning.eviction.DefaultEvictionManager;
 
@@ -14,7 +14,7 @@ import com.humanfactor.emf.partitioning.eviction.DefaultEvictionManager;
  * as a {@code PartitionReadException} when the operation ends; it propagates from
  * {@link #execute}, {@link #undo} or {@link #redo}.
  */
-final class PartitionedCommandStack extends BasicCommandStack {
+final class PartitionedCommandStack extends BasicEDocumentCommandStack {
 
 	private final DefaultPartitionManager manager;
 

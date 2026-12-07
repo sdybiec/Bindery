@@ -321,9 +321,13 @@ class XmiUpgradingTest {
 		assertEquals(NEW, doc.getContentType());
 		assertEquals("Hello", doc.getRoot().eGet(text));
 		assertTrue(doc.isSaveNeeded(), "an upgraded document needs a save");
+		assertTrue(doc.getCommandStack().isSaveNeeded(), "the command stack says so too (SPI-06)");
 		assertEquals(before, read("Old.xmi"), "Open does not write the upgraded file");
+		List<Boolean> heard = new ArrayList<>();
+		doc.getCommandStack().addSaveNeededListener((stack, saveNeeded) -> heard.add(saveNeeded));
 
 		doc.save(null, null);
+		assertEquals(List.of(false), heard);
 
 		assertFalse(doc.isSaveNeeded());
 		assertTrue(read("Old.xmi").contains(NEW), read("Old.xmi"));

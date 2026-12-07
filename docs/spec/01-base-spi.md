@@ -27,6 +27,6 @@ Every persistence engine meets the ten requirements below. Code that depends onl
 
 ## Edit and editor code generation
 
-The framework extends EMF code generation for the edit and editor plug-ins. The generated components contribute New, Open, Save, Save As..., and Close actions to menus and toolbars, wired to the base SPI.
+The framework extends EMF code generation for the edit and editor plug-ins. The generated components contribute New, Open, Save, Save As..., Save On..., Open From..., and Close actions to menus and toolbars, wired to the base SPI (SPI-03, SPI-09, SPI-10).
 
 Because the generated actions call only the base SPI, the same generated editor works with any engine. Engine-specific actions, such as Vellum's Checkout or Commit, are contributed separately by that engine's client library.

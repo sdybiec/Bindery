@@ -47,6 +47,37 @@ A partitioned document is stored as a descriptor file and a folder of partitions
 - **Close** releases the model from Tessera, after saving if asked to.
 - **Tessera.** Bindery uses Tessera 2.0 as the OSGi bundle `com.humanfactor.emf.partitioning`, which the target platform takes from Maven Central (`com.humanfactor.emf:partitioning`, pinned to 2.0.0). Bundles require it with the range `[2.0.0,3.0.0)`.
 
+### Attachments (FS-04)
+
+An attachment is a named piece of unstructured data, such as an image, a PDF, or a binary blob, stored with a document and kept out of its model. The model refers to an attachment by its name, in an ordinary string attribute; Bindery neither reads nor rewrites those references.
+
+**API.** `EDocument.getAttachments()` returns the document's `EDocumentAttachments`. Shared engines offer the same API (SH-05), so code that uses attachments works with any engine.
+
+- `getNames()` lists the attachments, in name order, including changes not yet saved.
+- `contains(name)`, `getMediaType(name)` and `getSize(name)` describe one.
+- `read(name)` returns its content as an `InputStream`: the saved content, or the content written since the last Save.
+- `write(name, mediaType, content)` adds an attachment or replaces one, reading `content` to the end. With no media type, Bindery guesses one from the name's extension, or uses `application/octet-stream`.
+- `remove(name)` removes one.
+
+**Names.** A name is 1 to 255 characters and may not contain `/ \ : * ? " < > |` or control characters, start with a dot or a space, end with a dot or a space, or be `.` or `..`, so it is a valid file name on every platform. Names are unique ignoring case: `Logo.png` replaces `logo.png`. A name that breaks these rules is an `IllegalArgumentException`, a programming error rather than an EDOC code.
+
+**Unsaved changes.** `write` and `remove` are unsaved changes: they make `isSaveNeeded()` true, Save writes them, and Close with Discard drops them. They are not commands, so Undo doesn't reverse them. `write` copies the content to a scratch file at once, so the caller's stream can close and large attachments never sit in memory. On a read-only document (`OPTION_READ_ONLY`), attachments can be read, and `write` and `remove` fail with EDOC-402.
+
+**Storage.** A document `Orders.library` keeps its attachments in the sibling folder `Orders.library.attachments/`, one file per attachment under its name, beside a manifest `.manifest.xmi` that records each attachment's name and media type. The folder exists only while the document has attachments. The namespace does not list it. A partitioned document uses the same folder, beside its partition folder, so partitioning, unpartitioning and upgrades (SPI-05) leave attachments where they are.
+
+**Open.** Open reads the manifest. An attachment the manifest names whose file is gone asks the warning handler (EDOC-305), once for each missing attachment. Continue opens the document without it, and the next Save drops it from the manifest; Cancel fails Open. A file in the folder that the manifest doesn't name is not an attachment, and Bindery leaves it alone.
+
+**Save.**
+1. Each new or replaced attachment is written to a temporary file in the folder. If one fails, Save fails with EDOC-404 for that attachment, deletes the temporary files, and leaves everything on disk as it was.
+2. The model is saved as usual.
+3. Each temporary file is renamed over the attachment it replaces, removed attachments are deleted, and the manifest is rewritten. If a step fails, Save fails with EDOC-404 for that attachment, and the document still needs a save.
+
+Bindery writes the attachments it holds and does not detect an attachment changed on disk by another program.
+
+**Save As....** Copies the attachment folder as last saved to the new document's folder, then saves the unsaved changes there, as above. The original's attachments are left as they were.
+
+**Save On... (SPI-09).** The target engine stores each attachment through its own `EDocumentAttachments`. An attachment it cannot store fails Save On... with EDOC-404 on the target, and the original is unchanged.
+
 ## Shared engine features
 
 All sharable engines (Vellum, EMFStore, and CDO) meet the requirements below in addition to the base SPI.

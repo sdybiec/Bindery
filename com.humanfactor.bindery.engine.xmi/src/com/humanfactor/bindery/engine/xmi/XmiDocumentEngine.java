@@ -49,6 +49,14 @@ public class XmiDocumentEngine implements EDocumentEngine {
 	 */
 	public static final String OPTION_PARTITIONED = "com.humanfactor.bindery.engine.xmi.partitioned";
 
+	/**
+	 * Option for Save As... and Save On... to XMI (FS-04, Export): {@link Boolean#TRUE} writes every attachment
+	 * value in the {@code data:} form, with its content, instead of as a reference, for one self-contained
+	 * file to hand to another tool. It applies when the result is one XMI file; a partitioned result keeps
+	 * references. The content is written in memory, so it suits small attachments.
+	 */
+	public static final String OPTION_INLINE_ATTACHMENTS = "com.humanfactor.bindery.engine.xmi.inlineAttachments";
+
 	private final Supplier<EDocumentEngines> engines;
 	private final Supplier<XmiPartitioning> partitioning;
 	private final Supplier<XmiUpgrading> upgrading;
@@ -240,6 +248,10 @@ public class XmiDocumentEngine implements EDocumentEngine {
 	}
 
 	/** @return whether {@code options} open the document read-only */
+	static boolean inlineAttachmentsOption(Map<String, ?> options) {
+		return options != null && Boolean.TRUE.equals(options.get(OPTION_INLINE_ATTACHMENTS));
+	}
+
 	static boolean readOnlyOption(Map<String, ?> options) {
 		return options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
 	}

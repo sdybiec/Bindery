@@ -1,6 +1,7 @@
 package com.humanfactor.bindery.core;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -144,17 +145,22 @@ public final class EDocumentEngines {
 
 	/**
 	 * Save On... (SPI-09): copies {@code source}'s root element to a new document at {@code target} on
-	 * whichever engine owns that URI. The source document is left as it was.
+	 * whichever engine owns that URI, with the content of its attachments
+	 * ({@link EDocumentAttachments#OPTION_CONTENT_SOURCE}, FS-04). The source document is left as it was.
 	 *
 	 * @throws EDocumentException the target engine's own error, such as EDOC-103 if a document already
-	 *                            exists at {@code target}, or EDOC-802 if the move failed for another reason
+	 *                            exists at {@code target}, EDOC-404 if it cannot store an
+	 *                            attachment's content, or EDOC-802 if the move failed for another reason
 	 */
 	public EDocument saveOn(EDocument source, URI target, Map<String, ?> options, Monitor monitor)
 			throws EDocumentException {
 		EDocumentEngine engine = getEngine(target);
 		EObject copy = EcoreUtil.copy(source.getRoot());
+		// The target stores the content of every attachment value from the original's (FS-04).
+		Map<String, Object> createOptions = options == null ? new HashMap<>() : new HashMap<>(options);
+		createOptions.put(EDocumentAttachments.OPTION_CONTENT_SOURCE, source.getAttachments());
 		try {
-			return engine.create(target, copy, options, monitor);
+			return engine.create(target, copy, createOptions, monitor);
 		} catch (RuntimeException e) {
 			throw EDocumentDiagnostic.of(EDocumentError.MOVE_FAILED)
 					.document(source.getURI(), source.getDisplayName()).engine(engine.getId())

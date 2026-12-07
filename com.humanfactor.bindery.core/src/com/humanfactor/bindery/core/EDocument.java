@@ -88,6 +88,11 @@ public interface EDocument {
 	 */
 	boolean isReadOnly();
 
+	/**
+	 * @return the document's attachments (FS-04), which create attachment values and read their content
+	 */
+	EDocumentAttachments getAttachments();
+
 	/** Save (SPI-03): stores the document's changes where it already lives. */
 	void save(Map<String, ?> options, Monitor monitor) throws EDocumentException;
 

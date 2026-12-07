@@ -8,6 +8,8 @@ import java.nio.file.NoSuchFileException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,10 +39,13 @@ import org.eclipse.emf.edit.provider.IDisposable;
 import com.humanfactor.bindery.core.AdapterFactoryProvider;
 import com.humanfactor.bindery.core.BasicEDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocument;
+import com.humanfactor.bindery.core.EDocumentAttachment;
+import com.humanfactor.bindery.core.EDocumentAttachments;
 import com.humanfactor.bindery.core.EDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
+import com.humanfactor.bindery.core.types.BinderyTypes;
 import com.humanfactor.emf.partitioning.concurrency.ConflictException;
 import com.humanfactor.emf.partitioning.core.PartitionReadException;
 import com.humanfactor.emf.partitioning.eviction.DefaultEvictionManager;
@@ -81,6 +86,15 @@ final class XmiDocument implements EDocument {
 	private PendingUpgrade pendingUpgrade;
 	/** Whether the document is read-only ({@link EDocument#OPTION_READ_ONLY}) until Save As.... */
 	private boolean readOnly;
+	/** The document's attachment content (FS-04). */
+	private final XmiAttachments attachments;
+	/** Whether the save in progress writes attachment values in the {@code data:} form (FS-04, Export). */
+	private boolean inlineAttachments;
+	/**
+	 * Partitions that loaded with attachment values in the {@code data:} form: the next Save writes them, so
+	 * their values become references (FS-04, Text form).
+	 */
+	private final Set<Resource> inlineResources = new HashSet<>();
 
 	/**
 	 * @param outOfCore whether Cambium's out-of-core driver already upgraded the partitions in the upgrade
@@ -101,6 +115,7 @@ final class XmiDocument implements EDocument {
 		this.uri = uri;
 		this.options = options == null ? Map.of() : options;
 		this.readOnly = XmiDocumentEngine.readOnlyOption(options);
+		this.attachments = new XmiAttachments(this, engine);
 		Object provider = options == null ? null : options.get(OPTION_ADAPTER_FACTORY_PROVIDER);
 		if (provider instanceof AdapterFactoryProvider p) {
 			this.adapterFactory = p.getAdapterFactory();
@@ -128,6 +143,15 @@ final class XmiDocument implements EDocument {
 
 	void create(EObject root, Monitor monitor) throws EDocumentException {
 		readOnly = false; // an Open option only
+		if (options.get(EDocumentAttachments.OPTION_CONTENT_SOURCE) instanceof EDocumentAttachments source) {
+			// Save On... (SPI-09): the content of the model's attachments comes from the original (FS-04).
+			try {
+				attachments.hold(XmiAttachments.valuesIn(root), source, uri);
+			} catch (EDocumentException e) {
+				attachments.dispose();
+				throw e;
+			}
+		}
 		if (model != null) {
 			createPartitioned(root, monitor);
 			return;
@@ -135,16 +159,26 @@ final class XmiDocument implements EDocument {
 		rootResource = newResource(uri);
 		rootResource.getContents().add(root);
 		open = true;
+		inlineAttachments = XmiDocumentEngine.inlineAttachmentsOption(options);
 		try {
 			saveResources(monitor);
 		} catch (EDocumentException e) {
 			unload();
 			throw e;
+		} finally {
+			inlineAttachments = false;
 		}
 	}
 
 	/** New, partitioned (FS-03): fragments the model into the partition folder, then writes the descriptor. */
 	private void createPartitioned(EObject root, Monitor monitor) throws EDocumentException {
+		try {
+			attachments.beginStore();
+			attachments.store(XmiAttachments.valuesIn(root), uri);
+		} catch (EDocumentException e) {
+			unload();
+			throw e;
+		}
 		monitor.beginTask("Saving " + getDisplayName(), 1);
 		try {
 			engine.deleteFolder(model.folder());
@@ -448,6 +482,12 @@ final class XmiDocument implements EDocument {
 		return readOnly;
 	}
 
+	/** The document's attachments (FS-04, XMI storage). */
+	@Override
+	public EDocumentAttachments getAttachments() {
+		return attachments;
+	}
+
 	/**
 	 * Save (SPI-03): writes every changed resource of the document. If a file changed on disk after it
 	 * was read, the warning handler is asked whether to overwrite it (EDOC-403).
@@ -494,14 +534,37 @@ final class XmiDocument implements EDocument {
 		boolean wasReadOnly = readOnly;
 		PendingUpgrade wasPending = pendingUpgrade;
 		URI scratch = wasPending != null && wasPending.outOfCore() ? model.folder() : null;
+		// Attachments (FS-04): the folder as last saved goes with the document, unless the values are
+		// written in the data: form, whose content this document then holds apart.
+		boolean inline = !partition && XmiDocumentEngine.inlineAttachmentsOption(options);
+		boolean createdFolder = false;
+		if (inline) {
+			if (!isPartitioned()) {
+				attachments.hold(XmiAttachments.valuesIn(savableResources()), attachments, newUri);
+			}
+		} else {
+			try {
+				createdFolder = attachments.copyFolder(uri, newUri);
+			} catch (IOException e) {
+				engine.deleteFolderQuietly(XmiAttachments.folderFor(newUri));
+				throw engine.diagnostic(EDocumentError.SAVE_FAILED, newUri)
+						.value("detail", "its attachments could not be copied").cause(e).toException();
+			}
+		}
 		readOnly = false;
 		pendingUpgrade = null;
+		inlineAttachments = inline;
 		try {
 			saveAsWritable(newUri, partition, monitor);
 		} catch (EDocumentException | RuntimeException e) {
 			readOnly = wasReadOnly;
 			pendingUpgrade = wasPending;
+			if (createdFolder) {
+				engine.deleteFolderQuietly(XmiAttachments.folderFor(newUri));
+			}
 			throw e;
+		} finally {
+			inlineAttachments = false;
 		}
 		if (scratch != null) {
 			// The upgraded partitions are in the new document now: their upgrade folder is not needed.
@@ -546,6 +609,7 @@ final class XmiDocument implements EDocument {
 		URI oldFolder = model.folder();
 		URI newFolder = PartitionDescriptor.folderFor(newUri);
 		boolean wasPartitioned = model.isPartitioned();
+		storeAttachments(savableResources(), newUri);
 		Monitor monitor = progress != null ? progress : new BasicMonitor();
 		monitor.beginTask("Saving " + getDisplayName(), 1);
 		try {
@@ -599,13 +663,19 @@ final class XmiDocument implements EDocument {
 					.value("partition", model.partitionId(e.partitionUri())).cause(e).toException();
 		}
 		monitor.worked(1);
+		try {
+			storeAttachments(savableResources(), newUri);
+		} catch (EDocumentException e) {
+			monitor.done();
+			throw e;
+		}
 		Resource copy = createFromGlobalRegistry(newUri);
 		if (copy == null) {
 			copy = new XMIResourceImpl(newUri);
 		}
 		copy.getContents().add(EcoreUtil.copy(root));
 		try {
-			copy.save(SAVE_OPTIONS);
+			saveResource(copy);
 		} catch (IOException | RuntimeException e) {
 			throw saveFailure(e);
 		} finally {
@@ -655,6 +725,8 @@ final class XmiDocument implements EDocument {
 
 	private void saveIsDone() {
 		stack().saveIsDone();
+		attachments.saved();
+		inlineResources.clear();
 	}
 
 	private void writeDescriptor(URI descriptor, URI folder) throws IOException {
@@ -686,6 +758,59 @@ final class XmiDocument implements EDocument {
 		}
 		unload();
 		engine.closed(uri, this);
+	}
+
+	// --- Attachments (FS-04) ---
+
+	/**
+	 * Save, before the model is written: stores the content of the attachment values in {@code resources}
+	 * (FS-04, XMI storage), or with {@link XmiDocumentEngine#OPTION_INLINE_ATTACHMENTS}, makes sure this
+	 * document holds it for the {@code data:} form. In a plain document, a file it references keeps its
+	 * values' content in its own folder; a partitioned document keeps all of it in the document's.
+	 *
+	 * @param documentUri the document's URI after this save
+	 * @throws EDocumentException EDOC-404 if content is not at hand or cannot be written
+	 */
+	private void storeAttachments(Collection<Resource> resources, URI documentUri) throws EDocumentException {
+		if (inlineAttachments) {
+			attachments.hold(XmiAttachments.valuesIn(resources), attachments, documentUri);
+			return;
+		}
+		Map<URI, List<Resource>> byOwner = new LinkedHashMap<>();
+		for (Resource resource : resources) {
+			URI owner = isPartitioned() || resource == rootResource ? documentUri : resource.getURI();
+			byOwner.computeIfAbsent(owner, key -> new ArrayList<>()).add(resource);
+		}
+		attachments.beginStore();
+		for (Map.Entry<URI, List<Resource>> entry : byOwner.entrySet()) {
+			attachments.store(XmiAttachments.valuesIn(entry.getValue()), entry.getKey());
+		}
+	}
+
+	/**
+	 * @return the documents whose attachment folders hold this document's content: this document, and in a
+	 *         plain document, the other files it has loaded
+	 */
+	List<URI> attachmentOwners() {
+		List<URI> owners = new ArrayList<>();
+		owners.add(uri);
+		if (!isPartitioned()) {
+			for (Resource resource : editingDomain.getResourceSet().getResources()) {
+				if (resource != rootResource && resource.isLoaded() && engine.canHandle(resource.getURI())) {
+					owners.add(resource.getURI());
+				}
+			}
+		}
+		return owners;
+	}
+
+	/** Writes {@code resource}, with attachment values in the {@code data:} form if this save inlines them. */
+	private void saveResource(Resource resource) throws IOException {
+		if (inlineAttachments) {
+			BinderyTypes.writeInline(attachments::contentForExport, () -> resource.save(SAVE_OPTIONS));
+		} else {
+			resource.save(SAVE_OPTIONS);
+		}
 	}
 
 	// --- Resources ---
@@ -744,11 +869,12 @@ final class XmiDocument implements EDocument {
 				throw engine.diagnostic(EDocumentError.READ_ONLY, uri).toException();
 			}
 		}
+		storeAttachments(resources, uri);
 		monitor.beginTask("Saving " + getDisplayName(), resources.size());
 		try {
 			for (Resource resource : resources) {
 				try {
-					resource.save(SAVE_OPTIONS);
+					saveResource(resource);
 				} catch (IOException | RuntimeException e) {
 					throw saveFailure(e);
 				}
@@ -770,6 +896,7 @@ final class XmiDocument implements EDocument {
 	 * is rewritten again. If a rename fails, the document stays valid in the upgrade folder.
 	 */
 	private void writeUpgrade(Monitor monitor) throws EDocumentException {
+		storeAttachments(savableResources(), uri);
 		URI upgradingFolder = model.folder();
 		URI usual = PartitionDescriptor.folderFor(uri);
 		monitor.beginTask("Saving " + getDisplayName(), 1);
@@ -821,6 +948,12 @@ final class XmiDocument implements EDocument {
 	 *                            EDOC-402 or EDOC-401 if writing failed
 	 */
 	private void savePartitions(Monitor monitor) throws EDocumentException {
+		storeAttachments(savableResources(), uri);
+		for (Resource resource : inlineResources) {
+			if (resource.isLoaded() && resource.getResourceSet() != null) {
+				resource.setModified(true);
+			}
+		}
 		monitor.beginTask("Saving " + getDisplayName(), 1);
 		try {
 			model.manager().save();
@@ -890,8 +1023,13 @@ final class XmiDocument implements EDocument {
 				}
 			} else if (notifier instanceof Resource resource
 					&& notification.getFeatureID(Resource.class) == Resource.RESOURCE__IS_LOADED
-					&& notification.getNewBooleanValue() && open) {
-				recordTimeStamp(resource);
+					&& notification.getNewBooleanValue()) {
+				if (open) {
+					recordTimeStamp(resource);
+				}
+				if (XmiAttachments.anyInline(XmiAttachments.valuesIn(List.of(resource)))) {
+					inlineResources.add(resource);
+				}
 			}
 		}
 	}
@@ -936,10 +1074,12 @@ final class XmiDocument implements EDocument {
 			disposable.dispose();
 		}
 		timeStamps.clear();
+		attachments.dispose();
+		inlineResources.clear();
 		open = false;
 	}
 
-	private void checkOpen() {
+	void checkOpen() {
 		if (!open) {
 			throw new IllegalStateException(uri + " is not open");
 		}

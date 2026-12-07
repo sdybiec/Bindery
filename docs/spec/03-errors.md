@@ -41,7 +41,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-302 | Missing root | Error | All | {uri} has no root element. | Restore an earlier copy or version |
 | EDOC-303 | Unresolved references | Warning | All | {count} {count:reference/references} in {uri} could not be resolved. | Open anyway, or cancel |
 | EDOC-304 | Missing partition | Error | FS | Partition {partition} of {uri} is missing. | Restore the partition file |
-| EDOC-305 | Missing attachment | Warning | All | Attachment {name} of {uri} is missing. | Open without it |
+| EDOC-305 | Missing attachment | Error | All | Attachment {name} of {uri} is missing. | Restore the content, or replace the attachment |
 
 ## Saving (4xx)
 

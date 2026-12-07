@@ -49,34 +49,38 @@ A partitioned document is stored as a descriptor file and a folder of partitions
 
 ### Attachments (FS-04)
 
-An attachment is a named piece of unstructured data, such as an image, a PDF, or a binary blob, stored with a document and kept out of its model. The model refers to an attachment by its name, in an ordinary string attribute; Bindery neither reads nor rewrites those references.
+An attachment is unstructured content, such as an image, a PDF, or a binary blob, that belongs to an object in the model. The object holds it as the value of an attribute; the content itself is stored apart from the model, by the engine. The same values and API work with every engine (SH-05), so a model with attachments moves between engines with Save On... (SPI-09).
 
-**API.** `EDocument.getAttachments()` returns the document's `EDocumentAttachments`. Shared engines offer the same API (SH-05), so code that uses attachments works with any engine.
+**The value.** An attachment value, `EDocumentAttachment`, is immutable and small: the content's digest (SHA-256, written as 64 lowercase hex digits), its size in bytes, its media type, and an optional suggested file name. Two values with the same digest and size have the same content, which the engine stores once.
 
-- `getNames()` lists the attachments, in name order, including changes not yet saved.
-- `contains(name)`, `getMediaType(name)` and `getSize(name)` describe one.
-- `read(name)` returns its content as an `InputStream`: the saved content, or the content written since the last Save.
-- `write(name, mediaType, content)` adds an attachment or replaces one, reading `content` to the end. With no media type, Bindery guesses one from the name's extension, or uses `application/octet-stream`.
-- `remove(name)` removes one.
+**Modeling.** A metamodel declares an attachment as an attribute whose type is the `Attachment` data type of the Bindery types package (`http://www.humanfactor.com/bindery/types/1.0.0`, in `com.humanfactor.bindery.core`), such as `Issue.screenshot : Attachment` or `Report.files : Attachment [0..*]`. The attachment belongs to its object: deleting the object drops it, and copying the object copies the value, not the content. A model that needs more about an attachment, such as a caption or an author, wraps it in its own class, such as `Figure { caption : String; image : Attachment }`. Any tool that reads such a model needs the Bindery types package, as with any package a model uses.
 
-**Names.** A name is 1 to 255 characters and may not contain `/ \ : * ? " < > |` or control characters, start with a dot or a space, end with a dot or a space, or be `.` or `..`, so it is a valid file name on every platform. Names are unique ignoring case: `Logo.png` replaces `logo.png`. A name that breaks these rules is an `IllegalArgumentException`, a programming error rather than an EDOC code.
+**API.** `EDocument.getAttachments()` returns the document's `EDocumentAttachments`:
 
-**Unsaved changes.** `write` and `remove` are unsaved changes: they make `isSaveNeeded()` true, Save writes them, and Close with Discard drops them. They are not commands, so Undo doesn't reverse them. `write` copies the content to a scratch file at once, so the caller's stream can close and large attachments never sit in memory. On a read-only document (`OPTION_READ_ONLY`), attachments can be read, and `write` and `remove` fail with EDOC-402.
+- `create(content, mediaType, name)` reads `content` to the end, computes its digest, holds the content for the next Save, and returns a new value. With no media type, Bindery guesses one from the name's extension, or uses `application/octet-stream`. Creating a value does not change the model.
+- `read(value)` returns the value's content as an `InputStream`, from the engine's store or from content created since the last Save. Content that is gone, or whose size differs from the value's, fails with EDOC-305.
+- `contains(value)` says whether the engine has the value's content.
 
-**Storage.** A document `Orders.library` keeps its attachments in the sibling folder `Orders.library.attachments/`, one file per attachment under its name, beside a manifest `.manifest.xmi` that records each attachment's name and media type. The folder exists only while the document has attachments. The namespace does not list it. A partitioned document uses the same folder, beside its partition folder, so partitioning, unpartitioning and upgrades (SPI-05) leave attachments where they are.
+**Changing an attachment.** Content is never changed in place. To add or replace an attachment, create a value and set the attribute with an ordinary command, such as `SetCommand`; to remove one, unset the attribute. These are model edits like any other: Undo reverses them, they make `isSaveNeeded()` true, and a read-only document (`OPTION_READ_ONLY`) refuses them. `create` on a read-only document fails with EDOC-402.
 
-**Open.** Open reads the manifest. An attachment the manifest names whose file is gone asks the warning handler (EDOC-305), once for each missing attachment. Continue opens the document without it, and the next Save drops it from the manifest; Cancel fails Open. A file in the folder that the manifest doesn't name is not an attachment, and Bindery leaves it alone.
+**Text form.** The data type converts a value to and from text in one of two forms:
 
-**Save.**
-1. Each new or replaced attachment is written to a temporary file in the folder. If one fails, Save fails with EDOC-404 for that attachment, deletes the temporary files, and leaves everything on disk as it was.
-2. The model is saved as usual.
-3. Each temporary file is renamed over the attachment it replaces, removed attachments are deleted, and the manifest is rewritten. If a step fails, Save fails with EDOC-404 for that attachment, and the document still needs a save.
+- a reference, `sha256:<digest>;size=<bytes>;type=<media type>;name=<name>`, with the name percent-encoded and left out when there is none;
+- a `data:` URI, `data:<media type>;name=<name>;base64,<content>`, which carries the content itself.
 
-Bindery writes the attachments it holds and does not detect an attachment changed on disk by another program.
+Engines write references. A value read in the `data:` form is held like content created by `create`, and the next Save stores its content and writes it as a reference.
 
-**Save As....** Copies the attachment folder as last saved to the new document's folder, then saves the unsaved changes there, as above. The original's attachments are left as they were.
+**XMI storage.** A document `Orders.library` keeps its attachment content in the sibling folder `Orders.library.attachments/`, one file per digest, named by the digest. The folder exists once the document has saved content, and the namespace does not list it. A partitioned document uses the same folder, beside its partition folder, so partitioning, unpartitioning and upgrades (SPI-05) leave the content where it is.
 
-**Save On... (SPI-09).** The target engine stores each attachment through its own `EDocumentAttachments`. An attachment it cannot store fails Save On... with EDOC-404 on the target, and the original is unchanged.
+- **Open** reads nothing from the folder; content is read when the application asks for it.
+- **Save** first writes the content created since the last Save that the folder doesn't already have, each to a temporary file renamed to its digest once it is complete, then saves the model. If content cannot be written, Save fails with EDOC-404 and does not save the model, so a saved model never refers to content that isn't on disk. Save deletes nothing: content that no value refers to any more stays in the folder.
+- **Save As...** copies the folder as last saved to the new document's folder, then saves as above. The original's folder is left as it was.
+- **Save On... (SPI-09)** gives the target engine the content of every attachment value in the model. Content the target cannot store fails Save On... with EDOC-404 on the target, and the original is unchanged.
+- **Export.** The option `XmiDocumentEngine.OPTION_INLINE_ATTACHMENTS`, on Save As... and Save On... to XMI, writes every value in the `data:` form instead, for a single self-contained file to hand to another tool. Base64 makes such a file about a third larger than its content, and it is written in memory, so it suits small attachments.
+
+**Shared engines (SH-05).** Each shared engine keeps attachment content in a store keyed by the same digest, so identical content is stored once per repository, and keeps a local cache of the content it has read. Vellum's content-addressed `BlobStore` (EMFStore-NG specification, §14.6) uses the same digest. How the engines keep content that only model attributes refer to, and how CDO stores it, are open ([open-questions.md](open-questions.md)).
+
+**Files in the namespace.** Attachments belong to objects. A file kept beside documents in a shared engine's namespace (SH-04), such as Vellum's `File` nodes, is a different thing, and is not an attachment in this sense.
 
 ## Shared engine features
 

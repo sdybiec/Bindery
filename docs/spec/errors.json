@@ -269,7 +269,7 @@
       "constant": "MISSING_ATTACHMENT",
       "name": "Missing attachment",
       "category": "Loading",
-      "severity": "warning",
+      "severity": "error",
       "engines": [
         "xmi",
         "vellum",
@@ -281,7 +281,7 @@
         "name",
         "uri"
       ],
-      "recovery": "Open without it"
+      "recovery": "Restore the content, or replace the attachment"
     },
     {
       "code": "EDOC-401",

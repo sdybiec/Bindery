@@ -66,7 +66,7 @@ Bindery is one of four related EMF projects:
 
 Bindery is in design, and the API is not yet stable. The draft specification is in [docs/spec](docs/spec/README.md), and the logo and brand files are in [docs/brand](docs/brand/USAGE.md).
 
-The core bundle, `com.humanfactor.bindery.core`, has the EDocument API, the engine registry and the error catalog. The XMI engine, `com.humanfactor.bindery.engine.xmi`, covers New, Open, Save, Save As..., Save On... and Close, and partitions documents with Tessera (FS-03) for content types that register partition boundaries. It upgrades older documents with Cambium (SPI-05) after asking (EDOC-202), or opens them upgraded and read-only, and upgrades partitioned documents one partition at a time when Cambium's steps allow it, whole otherwise. It stores attachments (FS-04) in a folder beside each document, one file per content digest. The UI bundle, `com.humanfactor.bindery.ui`, has the document actions a generated editor uses, so far without their dialogs.
+The core bundle, `com.humanfactor.bindery.core`, has the EDocument API, the engine registry and the error catalog. The XMI engine, `com.humanfactor.bindery.engine.xmi`, covers New, Open, Save, Save As..., Save On... and Close, and partitions documents with Tessera (FS-03) for content types that register partition boundaries. It upgrades older documents with Cambium (SPI-05) after asking (EDOC-202), or opens them upgraded and read-only, and upgrades partitioned documents one partition at a time when Cambium's steps allow it, whole otherwise. It stores attachments (FS-04) in a folder beside each document, one file per content digest. The UI bundle, `com.humanfactor.bindery.ui`, has the document actions a generated editor uses, with the namespace browser and the Close and error dialogs.
 
 ## Build
 
@@ -74,6 +74,12 @@ Bindery builds with Maven and Tycho against Eclipse 2025-09. It needs JDK 21 and
 
 ```bash
 mvn clean verify
+```
+
+The UI tests open dialogs, so they need a display. On Linux without one, run the build under Xvfb:
+
+```bash
+xvfb-run -a mvn clean verify
 ```
 
 After changing the error catalog in `docs/spec/03-errors.md`, regenerate `errors.json`, then the `EDocumentError` enum and its messages, as [tools/README.md](tools/README.md) describes.

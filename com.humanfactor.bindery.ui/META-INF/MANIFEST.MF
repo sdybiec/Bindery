@@ -6,6 +6,9 @@ Bundle-SymbolicName: com.humanfactor.bindery.ui;singleton:=true
 Bundle-Version: 0.1.0.qualifier
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Bundle-Localization: plugin
-Require-Bundle: com.humanfactor.bindery.core;visibility:=reexport
-Export-Package: com.humanfactor.bindery.ui
+Require-Bundle: com.humanfactor.bindery.core;visibility:=reexport,
+ org.eclipse.jface;visibility:=reexport,
+ org.eclipse.equinox.common
+Export-Package: com.humanfactor.bindery.ui,
+ com.humanfactor.bindery.ui.dialogs
 Automatic-Module-Name: com.humanfactor.bindery.ui

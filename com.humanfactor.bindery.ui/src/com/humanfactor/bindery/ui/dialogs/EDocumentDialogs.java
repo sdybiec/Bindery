@@ -1,0 +1,88 @@
+package com.humanfactor.bindery.ui.dialogs;
+
+import java.util.function.Supplier;
+
+import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.MultiStatus;
+import org.eclipse.core.runtime.Status;
+import org.eclipse.jface.dialogs.ErrorDialog;
+import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.swt.widgets.Shell;
+
+import com.humanfactor.bindery.core.EDocument;
+import com.humanfactor.bindery.core.EDocumentDiagnostic;
+import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.ui.EDocumentCloseConfirmer;
+import com.humanfactor.bindery.ui.EDocumentCloseConfirmer.Answer;
+import com.humanfactor.bindery.ui.EDocumentLocationChooser;
+
+/**
+ * The dialog versions of the prompts {@link com.humanfactor.bindery.ui.EDocumentActions} uses (01-base-spi.md,
+ * Prompts), and the error message the actions' failures are shown in. Wording follows the Message voice
+ * rules of 03-errors.md.
+ */
+public final class EDocumentDialogs {
+
+	/** The Close question's buttons, in order: verbs, never Yes or No (Message voice, rule 5). */
+	static final String[] CLOSE_BUTTONS = { "Save", "Discard", "Cancel" };
+
+	private EDocumentDialogs() {
+	}
+
+	/** @return a chooser that asks in an {@link EDocumentLocationDialog} over the shell {@code shell} gives */
+	public static EDocumentLocationChooser locationChooser(Supplier<Shell> shell) {
+		return request -> {
+			EDocumentLocationDialog dialog = new EDocumentLocationDialog(shell.get(), request);
+			dialog.open();
+			return dialog.getResult();
+		};
+	}
+
+	/**
+	 * @return a confirmer that asks "Save changes to Orders before closing?" with Save, Discard and Cancel
+	 *         (03-errors.md, Examples); closing the dialog cancels
+	 */
+	public static EDocumentCloseConfirmer closeConfirmer(Supplier<Shell> shell) {
+		return document -> {
+			MessageDialog dialog = closeDialog(shell.get(), document);
+			return switch (dialog.open()) {
+			case 0 -> Answer.SAVE;
+			case 1 -> Answer.DISCARD;
+			default -> Answer.CANCEL;
+			};
+		};
+	}
+
+	static MessageDialog closeDialog(Shell shell, EDocument document) {
+		return new MessageDialog(shell, "Close", null,
+				"Save changes to " + document.getDisplayName() + " before closing?", MessageDialog.QUESTION, 0,
+				CLOSE_BUTTONS);
+	}
+
+	/**
+	 * Shows an action's failure (SPI-07): the catalog message, which names the document by its display name,
+	 * with the full URI, the code and the cause under Details (Message voice, rules 2 and 4).
+	 */
+	public static void showError(Shell shell, EDocumentException failure) {
+		ErrorDialog.openError(shell, failure.getError().getCatalogName(), null, status(failure));
+	}
+
+	/** @return the failure as a status: the message, then the details {@link #showError} shows */
+	public static IStatus status(EDocumentException failure) {
+		EDocumentDiagnostic diagnostic = failure.getDiagnostic();
+		String plugin = EDocumentDiagnostic.SOURCE;
+		MultiStatus status = new MultiStatus(plugin, failure.getError().getNumber(), failure.getMessage(), null);
+		if (diagnostic.getURI() != null) {
+			status.add(Status.error("Document: " + diagnostic.getURI()));
+		}
+		status.add(Status.error("Code: " + failure.getError().getCode()));
+		if (diagnostic.getRecovery() != null && !diagnostic.getRecovery().isBlank()) {
+			status.add(Status.error("Recovery: " + diagnostic.getRecovery()));
+		}
+		Throwable cause = diagnostic.getException() != null ? diagnostic.getException() : failure.getCause();
+		if (cause != null) {
+			status.add(new Status(IStatus.ERROR, plugin, String.valueOf(cause), cause));
+		}
+		return status;
+	}
+}

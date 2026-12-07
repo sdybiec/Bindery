@@ -6,7 +6,8 @@ Bundle-SymbolicName: com.humanfactor.bindery.ui.tests
 Bundle-Version: 0.1.0.qualifier
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Require-Bundle: com.humanfactor.bindery.ui,
- com.humanfactor.bindery.engine.xmi
+ com.humanfactor.bindery.engine.xmi,
+ org.eclipse.equinox.common
 Import-Package: org.junit.jupiter.api;version="5.10.0",
  org.junit.jupiter.api.function;version="5.10.0",
  org.junit.jupiter.api.io;version="5.10.0"

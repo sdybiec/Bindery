@@ -10,8 +10,7 @@
       <unit id="org.eclipse.emf.ecore" version="0.0.0"/>
       <unit id="org.eclipse.emf.ecore.xmi" version="0.0.0"/>
       <unit id="org.eclipse.emf.edit" version="0.0.0"/>
-      <!-- Cambium needs these two (SPI-05): its bundle imports org.eclipse.emf.codegen.ecore.genmodel and org.slf4j. -->
-      <unit id="org.eclipse.emf.codegen.ecore" version="0.0.0"/>
+      <!-- Cambium needs the SLF4J API (SPI-05). Its GenModel import is optional since 1.1.0, so codegen is left out. -->
       <unit id="slf4j.api" version="0.0.0"/>
       <unit id="org.eclipse.equinox.launcher" version="0.0.0"/>
       <unit id="com.google.gson" version="0.0.0"/>
@@ -30,7 +29,7 @@
         <dependency>
           <groupId>com.humanfactor.emf</groupId>
           <artifactId>emodel</artifactId>
-          <version>1.0.0</version>
+          <version>1.1.0</version>
           <type>jar</type>
         </dependency>
       </dependencies>

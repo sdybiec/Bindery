@@ -10,10 +10,6 @@ Resolve each in a pull request that updates the affected spec file and removes t
 - [ ] **EMFStore actions.** Check the Checkout, Share, Commit, Update, and Sync descriptions against EMFStore.
 - [ ] **License.** Choose a license for the repository; EPL-2.0 is the usual choice for Eclipse projects. Before porting any file from EDocument, check its license: some carry third-party headers (CDO, EMFStore, IBM, BestSolution, Nuxeo), and the Nuxeo files may not be under EPL.
 
-## EDocument API
-
-- [ ] **Save On... and the original.** Decide whether the original document stays open after Save On... (SPI-09), and whether its editor switches to the new document. `EDocument.saveOn` returns the new document and leaves this undecided.
-
 ## Platform and dependencies
 
 - [ ] **Upgrading on engines that don't load from files.** `UpgradingURIConverter` upgrades an XMI stream as it loads. CDO stores objects on the server under the package version they were committed with, so the converter doesn't apply. Decide how SPI-05 works for CDO, and for Vellum and EMFStore depending on how they store documents.
@@ -25,7 +21,6 @@ Resolve each in a pull request that updates the affected spec file and removes t
 
 The EDocument framework has these features. Add each to the spec or decide to drop it before porting the code behind it.
 
-- [ ] **Interaction providers.** EDocument keeps user prompts (choose a URI, confirm close, show an error) behind provider interfaces, with dialog, command-line, and fixed-URI versions. This lets the core run headless and in tests. Warnings are now answered by a warning handler ([03-errors.md](03-errors.md#rules-for-every-error)); decide whether the other prompts need providers.
 - [ ] **Document events.** Listeners for created, opened, saved, about to close, closed, storage type changed, updated, and committed.
 - [ ] **Object state.** `getObjectState` reports each element as new, clean, dirty, in conflict, or a proxy, for decorations on shared engines. Compare with the overlays in [04-icons.md](04-icons.md).
 - [ ] **Autosave.** A state machine saves documents automatically.

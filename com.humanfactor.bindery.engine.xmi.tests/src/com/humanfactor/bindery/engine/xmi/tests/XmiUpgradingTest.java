@@ -52,6 +52,7 @@ import com.humanfactor.emf.upgrade.IModelUpgrader;
 import com.humanfactor.emf.upgrade.MigrationCancelledException;
 import com.humanfactor.emf.upgrade.ModelEvolutionException;
 import com.humanfactor.emf.upgrade.ModelValidationException;
+import com.humanfactor.emf.upgrade.NewerVersionException;
 
 /**
  * Cambium upgrades on Open in the XMI engine (SPI-05, EDOC-202, EDOC-203), as 02-engines.md, Upgrading,
@@ -135,10 +136,29 @@ class XmiUpgradingTest {
 		/** Thrown by the next upgrade instead of upgrading, if set. */
 		ModelEvolutionException failure;
 		Monitor monitor;
+		/** The URI the last upgrade was given, under which Cambium reads the document's references. */
+		org.eclipse.emf.common.util.URI uri;
 
 		FakeUpgrader(String oldNs, String newNs) {
 			this.oldNs = oldNs;
 			this.newNs = newNs;
+		}
+
+		@Override
+		public InputStream upgradeModel(InputStream in, org.eclipse.emf.common.util.URI uri, String source,
+				String target, Monitor monitor) throws IOException, ModelEvolutionException {
+			this.uri = uri;
+			return upgradeModel(in, source, target, monitor);
+		}
+
+		@Override
+		public List<EPackage> getEPackages(String contentType) throws ModelEvolutionException {
+			needsUpgrade(contentType);
+			EPackage ePackage = EPackage.Registry.INSTANCE.getEPackage(contentType);
+			if (ePackage == null) {
+				throw new ModelEvolutionException(contentType + " has no packages here");
+			}
+			return List.of(ePackage);
 		}
 
 		@Override
@@ -163,6 +183,11 @@ class XmiUpgradingTest {
 			}
 			if (newNs.equals(contentType)) {
 				return false;
+			}
+			String prefix = newNs.substring(0, newNs.lastIndexOf('/') + 1);
+			if (contentType.startsWith(prefix)) {
+				// As Cambium 1.1 does for a version above the newest it knows (EDOC-204).
+				throw new NewerVersionException(contentType, newNs);
 			}
 			throw new ModelEvolutionException(contentType + " is not in this evolution");
 		}
@@ -292,6 +317,7 @@ class XmiUpgradingTest {
 
 		assertEquals(1, upgrader.upgrades);
 		assertSame(monitor, upgrader.monitor, "Cambium reports progress to Open's monitor");
+		assertEquals(uri, upgrader.uri, "Cambium reads the document under its own URI, keeping its references");
 		assertEquals(NEW, doc.getContentType());
 		assertEquals("Hello", doc.getRoot().eGet(text));
 		assertTrue(doc.isSaveNeeded(), "an upgraded document needs a save");
@@ -354,6 +380,20 @@ class XmiUpgradingTest {
 		assertEquals("2.0.0", e.getDiagnostic().getValues().get("to"));
 		assertTrue(String.valueOf(e.getDiagnostic().getValues().get("detail")).contains("renaming body"));
 		assertTrue(e.getDiagnostic().getMessage().contains("renaming body to text failed"), e.getDiagnostic().getMessage());
+	}
+
+	@Test
+	void edoc203_namesTheStepThatFailed() throws Exception {
+		URI uri = writeNote("Old.xmi", OLD, "body", "Hello", null);
+		upgrader.failure = new ModelEvolutionException("a page has no number").inStep("1.0.0", "2.0.0",
+				"com.example.NoteMigrator");
+
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> engine.open(uri, answering(Decision.CONTINUE, new ArrayList<>()), null));
+
+		assertEquals(EDocumentError.UPGRADE_FAILED, e.getError());
+		assertEquals("a page has no number (step 1.0.0 -> 2.0.0, com.example.NoteMigrator)",
+				e.getDiagnostic().getValues().get("detail"));
 	}
 
 	@Test
@@ -466,6 +506,8 @@ class XmiUpgradingTest {
 		assertEquals(1, asked.size());
 		assertEquals(EDocumentError.UPGRADE_NEEDED, asked.get(0).getError());
 		assertEquals(1, bookUpgrader.upgrades);
+		assertEquals(uri("Old.book.partitions").appendSegment("upgrade.xmi"), bookUpgrader.uri,
+				"upgraded as a sibling of the new folder, so relative references to other documents still resolve");
 		assertEquals(BOOK_NEW, doc.getContentType());
 		assertEquals(List.of("One", "Two", "Three"),
 				newBook.pagesOf(doc.getRoot()).stream().map(p -> p.eGet(newBook.pageText())).toList());

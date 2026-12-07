@@ -43,7 +43,7 @@ The filesystem engine extends the base SPI directly. Vellum, EMFStore, and CDO e
 
 Bindery targets Eclipse 2025-09 and Java 21. Every bundle declares `Bundle-RequiredExecutionEnvironment: JavaSE-21`.
 
-The target platform, `releng/bindery.target`, takes Cambium 1.0.0 (`com.humanfactor.emf:emodel`) from Maven Central through a Maven location pinned to exactly 1.0.0, because Cambium's private 4.2.x releases sort higher. Its dependencies, `org.eclipse.emf.codegen.ecore` and the SLF4J API, come from the Eclipse release, not from Maven. Bundles require `com.humanfactor.emf.emodel` with the range `[1.0.0,2.0.0)`. When Cambium's p2 site is hosted, the target can take Cambium from there instead.
+The target platform, `releng/bindery.target`, takes Cambium 1.1.0 (`com.humanfactor.emf:emodel`) from Maven Central through a Maven location pinned to exactly 1.1.0, because Cambium's private 4.2.x releases sort higher. Its one required dependency, the SLF4J API, comes from the Eclipse release, not from Maven; its GenModel and OSGi framework imports are optional, and the target leaves codegen out. Bundles require `com.humanfactor.emf.emodel` with the range `[1.1.0,2.0.0)`, the release that keeps references to other documents, names the failing step, and classifies content types. When Cambium's p2 site is hosted, the target can take Cambium from there instead.
 
 ## Prior work
 

@@ -46,6 +46,7 @@ import com.humanfactor.emf.partitioning.eviction.DefaultEvictionManager;
 import com.humanfactor.emf.upgrade.MigrationCancelledException;
 import com.humanfactor.emf.upgrade.ModelEvolutionException;
 import com.humanfactor.emf.upgrade.ModelValidationException;
+import com.humanfactor.emf.upgrade.NewerVersionException;
 
 /**
  * A document stored by the {@link XmiDocumentEngine}: a root XMI resource (SPI-04) and any resources
@@ -255,8 +256,8 @@ final class XmiDocument implements EDocument {
 			Monitor monitor) throws EDocumentException {
 		monitor.beginTask("Opening " + getDisplayName(), 2);
 		URI oldFolder = old.folder();
-		// The whole model as one XMI stream, named as a sibling of the new folder so relative references to
-		// other documents still resolve after the upgrade.
+		// The whole model as one XMI stream, named as a sibling of the new folder, and upgraded under that name,
+		// so its relative references to other documents still resolve after the upgrade.
 		URI wholeUri = oldFolder.appendSegment("upgrade.xmi");
 		byte[] whole;
 		try {
@@ -300,7 +301,7 @@ final class XmiDocument implements EDocument {
 		old.release();
 		monitor.worked(1);
 		try {
-			InputStream upgraded = upgrade.upgrader().upgradeModel(new java.io.ByteArrayInputStream(whole),
+			InputStream upgraded = upgrade.upgrader().upgradeModel(new java.io.ByteArrayInputStream(whole), wholeUri,
 					upgrade.from(), upgrade.to(), monitor);
 			rootResource = newResource(model.folder().appendSegment(wholeUri.lastSegment()));
 			rootResource.load(upgraded, null);
@@ -868,6 +869,10 @@ final class XmiDocument implements EDocument {
 		if (upgradeFailed != null) {
 			XmiUpgrading.Upgrade upgrade = upgradeFailed.upgrade;
 			Throwable cause = upgradeFailed.getCause();
+			if (cause instanceof NewerVersionException newer) {
+				return engine.diagnostic(EDocumentError.NEWER_VERSION, upgradeFailed.uri)
+						.value("version", XmiUpgrading.version(newer.getContentType())).cause(e).toException();
+			}
 			if (cause instanceof MigrationCancelledException) {
 				// Cancelling the upgrade's progress is declining it, as Cancel at the question is.
 				return engine.upgradeNeeded(upgradeFailed.uri, upgrade).cause(e).toException();
@@ -902,7 +907,11 @@ final class XmiDocument implements EDocument {
 		return engine.diagnostic(EDocumentError.UNREADABLE, uri).value("detail", detail).cause(e).toException();
 	}
 
-	/** EDOC-203's {detail}: Cambium's reason, or how many problems validating the upgraded model found. */
+	/**
+	 * EDOC-203's {detail}: Cambium's reason, which ends with the failing step since Cambium 1.1, such as
+	 * {@code (step 1.0.0 -> 1.1.0, com.acme.MigratorV1_0_0)}; or how many problems validating the upgraded model
+	 * found.
+	 */
 	private static String upgradeDetail(Throwable cause) {
 		if (cause instanceof ModelValidationException invalid && invalid.getDiagnostic() != null) {
 			int count = Math.max(1, invalid.getDiagnostic().getChildren().size());

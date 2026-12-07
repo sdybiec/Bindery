@@ -100,7 +100,8 @@ final class UpgradingURIHandler extends URIHandlerImpl {
 			return in;
 		}
 		try (in) {
-			InputStream upgraded = upgrade.upgrader().upgradeModel(in, upgrade.from(), upgrade.to(),
+			// Under the file's own URI, so Cambium keeps its references to other documents as they are.
+			InputStream upgraded = upgrade.upgrader().upgradeModel(in, uri, upgrade.from(), upgrade.to(),
 					monitor != null ? monitor : new BasicMonitor());
 			if (!isDocument) {
 				upgradedReferences.add(uri);

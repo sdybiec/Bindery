@@ -42,7 +42,7 @@ public enum EDocumentError {
 	/** EDOC-304 Missing partition (Loading): Partition {partition} of {uri} is missing. */
 	MISSING_PARTITION(304, Severity.ERROR, "Missing partition", new String[] { "xmi" }),
 	/** EDOC-305 Missing attachment (Loading): Attachment {name} of {uri} is missing. */
-	MISSING_ATTACHMENT(305, Severity.WARNING, "Missing attachment", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	MISSING_ATTACHMENT(305, Severity.ERROR, "Missing attachment", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-401 Save failed (Saving): {uri} could not be saved: {detail}. */
 	SAVE_FAILED(401, Severity.ERROR, "Save failed", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-402 Read-only (Saving): {uri} is read-only. */

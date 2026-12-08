@@ -28,6 +28,8 @@
     <module>com.humanfactor.bindery.engine.xmi.tests</module>
     <module>com.humanfactor.bindery.ui</module>
     <module>com.humanfactor.bindery.ui.tests</module>
+    <module>com.humanfactor.bindery.codegen</module>
+    <module>com.humanfactor.bindery.codegen.tests</module>
   </modules>
 
   <build>

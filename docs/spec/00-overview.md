@@ -43,7 +43,7 @@ The filesystem engine extends the base SPI directly. Vellum, EMFStore, and CDO e
 
 Bindery targets Eclipse 2025-09 and Java 21. Every bundle declares `Bundle-RequiredExecutionEnvironment: JavaSE-21`.
 
-The target platform, `releng/bindery.target`, takes Cambium 1.2.1 (`com.humanfactor.emf:emodel` and its out-of-core driver, `com.humanfactor.emf:emodel-partitioning`) and Tessera 2.0.0 (`com.humanfactor.emf:partitioning`) from Maven Central through one Maven location pinned to those versions, because Cambium's private 4.2.x releases sort higher. Cambium's one required dependency, the SLF4J API, comes from the Eclipse release, not from Maven; its GenModel and OSGi framework imports are optional, and the target leaves codegen out. The same location has Cambium's evolution builder (`com.humanfactor.emf.emodel.evolutionbuilder`), which only the tests use; they require Cambium 1.2.1, whose evolution builder scans model folders on the file system inside OSGi. Bundles require `com.humanfactor.emf.emodel` and `com.humanfactor.emf.emodel.partitioning` with the range `[1.2.0,2.0.0)`: 1.1 keeps references to other documents, names the failing step, and classifies content types, and 1.2 ships the out-of-core driver as an OSGi bundle on Tessera 2.0. When Cambium's p2 site is hosted, the target can take Cambium from there instead.
+The target platform, `releng/bindery.target`, takes Cambium 1.2.1 (`com.humanfactor.emf:emodel` and its out-of-core driver, `com.humanfactor.emf:emodel-partitioning`) and Tessera 2.0.0 (`com.humanfactor.emf:partitioning`) from Maven Central through one Maven location pinned to those versions, because Cambium's private 4.2.x releases sort higher. Cambium's one required dependency, the SLF4J API, comes from the Eclipse release, not from Maven; its GenModel and OSGi framework imports are optional, and the target leaves codegen out. The same location has Cambium's evolution builder (`com.humanfactor.emf.emodel.evolutionbuilder`), which only the tests use; they require Cambium 1.2.1, whose evolution builder scans model folders on the file system inside OSGi. Bundles require `com.humanfactor.emf.emodel` and `com.humanfactor.emf.emodel.partitioning` with the range `[1.2.0,2.0.0)`: 1.1 keeps references to other documents, names the failing step, and classifies content types, and 1.2 ships the out-of-core driver as an OSGi bundle on Tessera 2.0. When Cambium's p2 site is hosted, the target can take Cambium from there instead. The Vellum engine's client, EMFStore-NG's SDK bundles (`com.humanfactor.emf:repository-clientkit-emf` and the bundles it requires), comes from Maven Central the same way, pinned to a released version, once EMFStore-NG publishes it there.
 
 ## License
 
@@ -118,7 +118,7 @@ Test bundles add `.tests` to the bundle they test. Java packages start with the 
 | Engine | Scheme |
 | --- | --- |
 | XMI | `file:` and `platform:/resource` |
-| Vellum | `vellum:` |
+| Vellum | `vellum://<server>/<project>/<model>` |
 | EMFStore | `emfstore:` |
 | CDO | `cdo:` |
 

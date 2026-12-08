@@ -1,3 +1,12 @@
+/*
+ * Copyright (c) 2026 Bindery contributors.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
 package com.humanfactor.bindery.engine.xmi.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -26,7 +35,9 @@ import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.edit.command.SetCommand;
+import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,6 +48,7 @@ import com.humanfactor.bindery.core.EDocument.UnsavedChanges;
 import com.humanfactor.bindery.core.EDocumentEngines;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentDiagnostic;
+import com.humanfactor.bindery.core.EDocumentEditingDomainFactory;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.bindery.core.EDocumentWarningHandler.Decision;
@@ -170,6 +182,55 @@ class XmiDocumentEngineTest {
 				Map.of(EDocument.OPTION_ADAPTER_FACTORY_PROVIDER,
 						(com.humanfactor.bindery.core.AdapterFactoryProvider) () -> factory), null);
 		assertSame(factory, doc.getEditingDomain().getAdapterFactory());
+	}
+
+	/** An application's own domain subclass, which keeps the engine's read-only rule (SPI-06). */
+	static final class CustomDomain extends AdapterFactoryEditingDomain {
+		final EDocumentEditingDomainFactory.Parts parts;
+
+		CustomDomain(EDocumentEditingDomainFactory.Parts parts) {
+			super(parts.adapterFactory(), parts.commandStack());
+			this.parts = parts;
+		}
+
+		@Override
+		public boolean isReadOnly(Resource resource) {
+			return parts.readOnly().test(resource) || super.isReadOnly(resource);
+		}
+	}
+
+	@Test
+	void spi06_usesTheEditingDomainFactory() throws Exception {
+		List<CustomDomain> made = new ArrayList<>();
+		EDocumentEditingDomainFactory factory = parts -> {
+			CustomDomain domain = new CustomDomain(parts);
+			made.add(domain);
+			return domain;
+		};
+		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"),
+				Map.of(EDocument.OPTION_EDITING_DOMAIN_FACTORY, factory), null);
+		assertEquals(1, made.size());
+		assertSame(made.get(0), doc.getEditingDomain());
+		assertSame(doc.getCommandStack(), made.get(0).parts.commandStack());
+		assertFalse(doc.getEditingDomain().isReadOnly(doc.getRootResource()));
+
+		rename(doc, "Renamed");
+		assertTrue(doc.isSaveNeeded());
+		doc.close(UnsavedChanges.SAVE, Map.of(), null);
+
+		EDocument reopened = engine.open(uri("Orders.xmi"),
+				Map.of(EDocument.OPTION_EDITING_DOMAIN_FACTORY, factory, EDocument.OPTION_READ_ONLY, Boolean.TRUE), null);
+		assertEquals(2, made.size());
+		assertSame(made.get(1), reopened.getEditingDomain());
+		assertTrue(reopened.getEditingDomain().isReadOnly(reopened.getRootResource()));
+	}
+
+	@Test
+	void spi06_rejectsADomainWithAnotherCommandStack() {
+		EDocumentEditingDomainFactory factory = parts -> new AdapterFactoryEditingDomain(parts.adapterFactory(),
+				new org.eclipse.emf.common.command.BasicCommandStack());
+		assertThrows(IllegalStateException.class, () -> engine.create(uri("Orders.xmi"), newLibrary("Main"),
+				Map.of(EDocument.OPTION_EDITING_DOMAIN_FACTORY, factory), null));
 	}
 
 	@Test

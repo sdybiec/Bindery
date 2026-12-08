@@ -1,0 +1,181 @@
+/*
+ * Copyright (c) 2026 Bindery contributors.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package com.humanfactor.bindery.ui.tests;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.jface.resource.ImageDescriptor;
+import org.eclipse.swt.graphics.ImageData;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.osgi.framework.Bundle;
+import org.osgi.framework.FrameworkUtil;
+
+import com.humanfactor.bindery.core.EDocument;
+import com.humanfactor.bindery.core.EDocumentEngines;
+import com.humanfactor.bindery.core.EDocumentObjectState;
+import com.humanfactor.bindery.engine.xmi.XmiDocumentEngine;
+import com.humanfactor.bindery.ui.EDocumentEditorInput;
+import com.humanfactor.bindery.ui.EDocumentImages;
+import com.humanfactor.bindery.ui.EDocumentImages.DocumentOverlay;
+
+/** Bindery's icons and overlays (04-icons.md). */
+class EDocumentImagesTest {
+
+	static final List<String> ICONS = List.of(EDocumentImages.XMI, EDocumentImages.SAVE_ON, EDocumentImages.OPEN_FROM);
+	static final List<String> OVERLAYS = List.of("ovr_unsaved", "ovr_read_only", "ovr_upgrade", "ovr_new",
+			"ovr_changed", "ovr_conflict", "ovr_not_loaded");
+
+	@TempDir
+	Path dir;
+	final EDocumentImages light = new EDocumentImages(() -> false);
+	final EDocumentImages dark = new EDocumentImages(() -> true);
+	Bundle bundle;
+
+	@BeforeEach
+	void setUp() {
+		bundle = FrameworkUtil.getBundle(EDocumentImages.class);
+		EDocumentActionsTest.registerTestModel();
+	}
+
+	static ImageData data(ImageDescriptor descriptor) {
+		ImageData data = descriptor.getImageData(100);
+		assertNotNull(data, "the image loads");
+		return data;
+	}
+
+	@Test
+	void everyIconIs16PxWithA32PxFileInBothThemes() {
+		for (String name : ICONS) {
+			for (String folder : List.of("icons/", "icons/dark/")) {
+				assertNotNull(bundle.getEntry(folder + name + ".png"), folder + name);
+				assertNotNull(bundle.getEntry(folder + name + "@2x.png"), folder + name + "@2x");
+			}
+			ImageData data = data(light.get(name));
+			assertEquals(16, data.width, name);
+			assertEquals(16, data.height, name);
+			assertEquals(32, light.get(name).getImageData(200).width, name + " at 200%");
+		}
+	}
+
+	@Test
+	void overlaysAre7By8Px() {
+		for (String name : OVERLAYS) {
+			for (EDocumentImages images : List.of(light, dark)) {
+				ImageData data = data(images.get(name));
+				assertEquals(7, data.width, name);
+				assertEquals(8, data.height, name);
+			}
+		}
+	}
+
+	@Test
+	void theDarkThemeUsesTheDarkVariants() {
+		assertNotEquals(pixels(light.get(EDocumentImages.XMI)), pixels(dark.get(EDocumentImages.XMI)));
+		assertEquals(pixels(light.get(EDocumentImages.PRODUCT)), pixels(dark.get(EDocumentImages.PRODUCT)),
+				"the product mark has one variant");
+	}
+
+	@Test
+	void everyDrawingInTheBrandFolderIsExported() throws IOException {
+		Path icons = Path.of(System.getProperty("bindery.spec.dir")).resolve("../brand/icons");
+		try (Stream<Path> files = Files.list(icons)) {
+			List<String> names = files.map(path -> path.getFileName().toString()).filter(n -> n.endsWith(".svg"))
+					.toList();
+			assertEquals(2 * (ICONS.size() + OVERLAYS.size()), names.size(), "light and dark drawings: " + names);
+			for (String svg : names) {
+				boolean isDark = svg.endsWith("-dark.svg");
+				String name = svg.substring(0, svg.length() - (isDark ? "-dark.svg" : ".svg").length());
+				String png = (isDark ? "icons/dark/" : "icons/") + name + ".png";
+				assertNotNull(bundle.getEntry(png), svg + " is exported to " + png);
+			}
+		}
+	}
+
+	@Test
+	void engineIcons() {
+		assertEquals(pixels(light.get(EDocumentImages.XMI)), pixels(light.getEngineImage("xmi")));
+		assertEquals(pixels(light.get(EDocumentImages.PRODUCT)), pixels(light.getEngineImage("vellum")),
+				"an engine without an icon shows the product mark");
+		ImageDescriptor vellum = light.get(EDocumentImages.SAVE_ON);
+		light.registerEngineImage("vellum", vellum);
+		assertSame(vellum, light.getEngineImage("vellum"));
+	}
+
+	@Test
+	void documentOverlaysShowUnsavedAndReadOnly() throws Exception {
+		EDocumentEngines engines = new EDocumentEngines();
+		XmiDocumentEngine xmi = new XmiDocumentEngine(() -> engines);
+		engines.register(xmi, "file", "platform");
+		URI uri = URI.createFileURI(dir.resolve("Note.xmi").toString());
+		EDocument doc = xmi.create(uri, EDocumentActionsTest.newNote("Hello"), Map.of(), null);
+		ImageDescriptor base = light.getEngineImage(doc);
+		assertSame(base, light.decorate(base, doc), "a saved, writable document has no overlay");
+
+		EDocumentActionsTest.edit(doc, "Changed");
+		ImageDescriptor unsaved = light.decorate(base, doc);
+		assertNotSame(base, unsaved);
+		assertEquals(16, data(unsaved).width);
+		assertNotEquals(pixels(base), pixels(unsaved));
+		assertEquals(pixels(unsaved), pixels(light.decorate(base, DocumentOverlay.UNSAVED)));
+
+		doc.close(EDocument.UnsavedChanges.DISCARD, Map.of(), null);
+		EDocument readOnly = xmi.open(uri, Map.of(EDocument.OPTION_READ_ONLY, true), null);
+		assertEquals(pixels(light.decorate(base, DocumentOverlay.READ_ONLY)), pixels(light.decorate(base, readOnly)));
+		assertSame(base, light.decorate(base, (EDocument) null));
+	}
+
+	@Test
+	void sh08_elementOverlaysMarkEveryStateButClean() {
+		ImageDescriptor base = light.get(EDocumentImages.XMI);
+		assertSame(base, light.decorate(base, EDocumentObjectState.CLEAN));
+		assertSame(base, light.decorate(base, (EDocumentObjectState) null), "engines without sharing report null");
+		for (EDocumentObjectState state : List.of(EDocumentObjectState.NEW, EDocumentObjectState.CHANGED,
+				EDocumentObjectState.CONFLICT, EDocumentObjectState.NOT_LOADED)) {
+			ImageDescriptor marked = light.decorate(base, state);
+			assertNotEquals(pixels(base), pixels(marked), state.toString());
+			assertNotNull(light.getOverlay(state));
+		}
+		assertEquals(null, light.getOverlay(EDocumentObjectState.CLEAN));
+	}
+
+	@Test
+	void editorInputsShowTheirEnginesIcon() {
+		ImageDescriptor descriptor = new EDocumentEditorInput(URI.createURI("nothing:Doc")).getImageDescriptor();
+		assertTrue(data(descriptor).width == 16);
+	}
+
+	/** @return the image's pixels and alpha, comparable with equals */
+	static String pixels(ImageDescriptor descriptor) {
+		ImageData data = data(descriptor);
+		StringBuilder text = new StringBuilder();
+		for (int y = 0; y < data.height; y++) {
+			for (int x = 0; x < data.width; x++) {
+				text.append(Integer.toHexString(data.getPixel(x, y))).append(':').append(data.getAlpha(x, y))
+						.append(' ');
+			}
+		}
+		return text.toString();
+	}
+}

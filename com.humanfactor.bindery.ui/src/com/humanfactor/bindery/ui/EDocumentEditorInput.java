@@ -17,6 +17,7 @@ import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IPersistableElement;
 
 import com.humanfactor.bindery.core.EDocument;
+import com.humanfactor.bindery.core.EDocumentEngines;
 import com.humanfactor.bindery.core.EDocumentNames;
 
 /**
@@ -58,7 +59,13 @@ public class EDocumentEditorInput implements IEditorInput {
 
 	@Override
 	public ImageDescriptor getImageDescriptor() {
-		return ImageDescriptor.getMissingImageDescriptor();
+		// The engine's icon (04-icons.md, Engine icons); the editor tab shows the editor's own image.
+		if (document != null) {
+			return EDocumentImages.getDefault().getEngineImage(document);
+		}
+		return EDocumentEngines.getDefault().findEngine(uri.scheme())
+				.map(engine -> EDocumentImages.getDefault().getEngineImage(engine.getId()))
+				.orElseGet(() -> EDocumentImages.getDefault().get(EDocumentImages.PRODUCT));
 	}
 
 	@Override

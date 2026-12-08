@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Installs Bindery's core, UI, and XMI engine (00-overview.md, Bundles and build artifacts).
-     The license is not chosen yet (open-questions.md, License), so the feature names none. -->
+<!-- Installs Bindery's core, UI, and XMI engine (00-overview.md, Bundles and build artifacts). -->
 <feature
       id="com.humanfactor.bindery.feature"
       label="%featureName"
@@ -10,6 +9,14 @@
    <description url="https://github.com/sdybiec/Bindery">
       %description
    </description>
+
+   <copyright>
+      %copyright
+   </copyright>
+
+   <license url="%licenseURL">
+      %license
+   </license>
 
    <plugin
          id="com.humanfactor.bindery.core"

@@ -50,6 +50,7 @@ The target platform, `releng/bindery.target`, takes Cambium 1.2.1 (`com.humanfac
 Bindery starts from the earlier EDocument framework ([sdybiec/EDocument](https://github.com/sdybiec/EDocument)). Bindery is a new codebase laid out as this specification describes. Code is ported from EDocument one piece at a time, and each piece is checked against the spec and given tests as it comes in. Nothing is carried over wholesale.
 
 - Model migration comes from Cambium. EDocument's `com.humanfactor.emf.upgrade` bundle is not ported; Cambium replaces it.
+- Bindery is licensed under the Eclipse Public License 2.0 (`EPL-2.0`). Before porting a file from EDocument, check its license: some carry third-party headers (CDO, EMFStore, IBM, BestSolution, Nuxeo), and the Nuxeo files may not be under EPL. Keep a third-party header with the code it covers, and don't port a file whose license isn't compatible with EPL-2.0.
 - EDocument behavior that this specification does not describe is listed in [open-questions.md](open-questions.md) until it is added here or dropped.
 
 ## Naming conventions

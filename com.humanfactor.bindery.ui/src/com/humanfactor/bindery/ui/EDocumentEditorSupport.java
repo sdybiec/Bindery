@@ -1,0 +1,326 @@
+/*
+ * Copyright (c) 2026 Bindery contributors.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package com.humanfactor.bindery.ui;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.emf.common.command.CommandStackListener;
+import org.eclipse.emf.common.util.BasicMonitor;
+import org.eclipse.emf.common.util.Monitor;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.edit.ui.util.EditUIUtil;
+import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Shell;
+import org.eclipse.ui.IEditorInput;
+import org.eclipse.ui.IEditorPart;
+import org.eclipse.ui.ISaveablePart2;
+import org.eclipse.ui.PlatformUI;
+
+import com.humanfactor.bindery.core.AdapterFactoryProvider;
+import com.humanfactor.bindery.core.EDocument;
+import com.humanfactor.bindery.core.EDocument.UnsavedChanges;
+import com.humanfactor.bindery.core.EDocumentCommandStack;
+import com.humanfactor.bindery.core.EDocumentCommandStack.SaveNeededListener;
+import com.humanfactor.bindery.core.EDocumentEngines;
+import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.ui.EDocumentCloseConfirmer.Answer;
+import com.humanfactor.bindery.ui.dialogs.EDocumentDialogs;
+
+/**
+ * The document side of a generated editor (01-base-spi.md, Editors). A generated {@code <Model>DocumentEditor}
+ * extends EMF's generated {@code <Model>Editor} and hands its document work to this class: Open, Save,
+ * Save As... and Close (SPI-03) on the base SPI, the Close confirmation, Save On... (SPI-09) through
+ * {@link #setDocument}, and reopening the document after Revert or a change on disk.
+ * <p>
+ * It keeps the editor's listeners on whichever document the editor shows, and reports failures (SPI-07)
+ * through the error reporter it was made with: by default, the error dialog.
+ */
+public class EDocumentEditorSupport {
+
+	private final EDocumentEngines engines;
+	private final EDocumentLocationChooser chooser;
+	private final EDocumentCloseConfirmer confirmer;
+	private final Map<String, Object> options;
+	private final Consumer<EDocumentException> errors;
+	private final BooleanSupplier workbenchClosing;
+
+	private EDocument document;
+	private CommandStackListener commandStackListener;
+	private Runnable dirtyChanged;
+	private final SaveNeededListener saveNeededListener = (stack, saveNeeded) -> fireDirtyChanged();
+
+	/**
+	 * @param engines          the engines that open the editor's input
+	 * @param chooser          chooses the URI for Save As...
+	 * @param confirmer        asks about unsaved changes on Close
+	 * @param options          the options every action passes to the SPI, such as
+	 *                         {@link EDocument#OPTION_WARNING_HANDLER} and
+	 *                         {@link EDocument#OPTION_ADAPTER_FACTORY_PROVIDER}; may be empty
+	 * @param errors           reports failures to the user
+	 * @param workbenchClosing whether the workbench is shutting down, when Close leaves the prompt to the
+	 *                         workbench's one list of unsaved documents (02-engines.md, Application shutdown)
+	 */
+	public EDocumentEditorSupport(EDocumentEngines engines, EDocumentLocationChooser chooser,
+			EDocumentCloseConfirmer confirmer, Map<String, ?> options, Consumer<EDocumentException> errors,
+			BooleanSupplier workbenchClosing) {
+		this.engines = Objects.requireNonNull(engines, "engines");
+		this.chooser = Objects.requireNonNull(chooser, "chooser");
+		this.confirmer = Objects.requireNonNull(confirmer, "confirmer");
+		this.options = options == null ? Map.of() : Map.copyOf(options);
+		this.errors = Objects.requireNonNull(errors, "errors");
+		this.workbenchClosing = Objects.requireNonNull(workbenchClosing, "workbenchClosing");
+	}
+
+	/**
+	 * The support a generated editor uses: the default engine registry, dialogs on the editor's shell, and
+	 * the editor's adapter factory for the document's editing domain (SPI-06).
+	 */
+	public static EDocumentEditorSupport forEditor(IEditorPart editor, AdapterFactoryProvider adapterFactories) {
+		Supplier<Shell> shell = () -> editor.getSite() == null ? null : editor.getSite().getShell();
+		Map<String, Object> options = new HashMap<>();
+		options.put(EDocument.OPTION_WARNING_HANDLER, EDocumentDialogs.warningHandler(shell));
+		if (adapterFactories != null) {
+			options.put(EDocument.OPTION_ADAPTER_FACTORY_PROVIDER, adapterFactories);
+		}
+		return new EDocumentEditorSupport(EDocumentEngines.getDefault(), EDocumentDialogs.locationChooser(shell),
+				EDocumentDialogs.closeConfirmer(shell), options, e -> EDocumentDialogs.showError(shell.get(), e),
+				() -> PlatformUI.isWorkbenchRunning() && PlatformUI.getWorkbench().isClosing());
+	}
+
+	/**
+	 * The editor's listeners, which follow the document it shows: {@code commandStackListener} on the
+	 * document's command stack, and {@code dirtyChanged}, run on the display thread when the document's
+	 * save-needed state changes (SPI-06), such as for the editor's dirty marker.
+	 */
+	public void setListeners(CommandStackListener commandStackListener, Runnable dirtyChanged) {
+		detach();
+		this.commandStackListener = commandStackListener;
+		this.dirtyChanged = dirtyChanged;
+		attach();
+	}
+
+	/** @return the URI of the document {@code input} names: an {@link EDocumentEditorInput}'s, or a file's */
+	public static URI getURI(IEditorInput input) {
+		if (input instanceof EDocumentEditorInput documentInput) {
+			return documentInput.getURI();
+		}
+		return input == null ? null : EditUIUtil.getURI(input);
+	}
+
+	/**
+	 * Open (SPI-03): opens the document {@code input} names, or takes the open document an
+	 * {@link EDocumentEditorInput} holds, such as after Open From... (SPI-10).
+	 *
+	 * @return the document, or {@code null} if it could not be opened, which has been reported
+	 */
+	public EDocument open(IEditorInput input) {
+		EDocument opened = input instanceof EDocumentEditorInput documentInput ? documentInput.getDocument() : null;
+		if (opened == null || !opened.isOpen()) {
+			URI uri = getURI(input);
+			if (uri == null) {
+				return null;
+			}
+			try {
+				opened = engines.open(uri, options, null);
+			} catch (EDocumentException e) {
+				errors.accept(e);
+				return null;
+			}
+		}
+		show(opened);
+		return opened;
+	}
+
+	/** @return the document the editor shows, or {@code null} before it opens */
+	public EDocument getDocument() {
+		return document;
+	}
+
+	/**
+	 * The editor goes on with {@code next}, such as after Save On... (SPI-09), which has closed the document
+	 * it showed. The editor's listeners move to it.
+	 */
+	public void setDocument(EDocument next) {
+		show(Objects.requireNonNull(next, "document"));
+	}
+
+	/** @return whether the document has unsaved changes (SPI-06), for the editor's dirty marker */
+	public boolean isDirty() {
+		return document != null && document.isOpen() && document.isSaveNeeded();
+	}
+
+	/**
+	 * Save (SPI-03). If it fails, the failure is reported and {@code progressMonitor} cancelled, which keeps
+	 * the editor open with its changes when the workbench saves on Close (02-engines.md, Closing with unsaved
+	 * changes).
+	 *
+	 * @return whether the document was saved
+	 */
+	public boolean save(IProgressMonitor progressMonitor) {
+		if (document == null) {
+			return false;
+		}
+		try {
+			document.save(options, toMonitor(progressMonitor));
+			return true;
+		} catch (EDocumentException e) {
+			errors.accept(e);
+			if (progressMonitor != null) {
+				progressMonitor.setCanceled(true);
+			}
+			return false;
+		}
+	}
+
+	/**
+	 * Save As... (SPI-03): saves the document where the user chooses on its own engine; it takes that URI.
+	 *
+	 * @return whether it was saved; {@code false} if the user cancelled or it failed, which has been reported
+	 */
+	public boolean saveAs() {
+		if (document == null) {
+			return false;
+		}
+		try {
+			return actions().saveAs(document, null);
+		} catch (EDocumentException e) {
+			errors.accept(e);
+			return false;
+		}
+	}
+
+	/**
+	 * For {@link ISaveablePart2#promptToSaveOnClose()}: asks whether to save or discard the document's
+	 * unsaved changes, or cancel Close (02-engines.md, Closing with unsaved changes). While the workbench
+	 * shuts down, it leaves the prompt to the workbench, which lists every document with unsaved changes in
+	 * one prompt (Application shutdown).
+	 *
+	 * @return {@link ISaveablePart2#YES} to save, {@link ISaveablePart2#NO} to discard,
+	 *         {@link ISaveablePart2#CANCEL}, or {@link ISaveablePart2#DEFAULT} for the workbench's prompt
+	 */
+	public int promptToSaveOnClose() {
+		if (workbenchClosing.getAsBoolean()) {
+			return ISaveablePart2.DEFAULT;
+		}
+		if (!isDirty()) {
+			return ISaveablePart2.NO;
+		}
+		Answer answer = confirmer.confirm(document);
+		if (answer == Answer.SAVE) {
+			return ISaveablePart2.YES;
+		}
+		return answer == Answer.DISCARD ? ISaveablePart2.NO : ISaveablePart2.CANCEL;
+	}
+
+	/**
+	 * Reopens the document from its URI, discarding its unsaved changes: the editor's Revert, and its answer
+	 * to a change on disk (01-base-spi.md, Editors). The editor's listeners move to the reopened document.
+	 *
+	 * @return the reopened document, or {@code null} if it could not be closed or opened again, which has
+	 *         been reported
+	 */
+	public EDocument reopen() {
+		if (document == null) {
+			return null;
+		}
+		URI uri = document.getURI();
+		try {
+			if (document.isOpen()) {
+				document.close(UnsavedChanges.DISCARD, options, null);
+			}
+		} catch (EDocumentException e) {
+			errors.accept(e);
+			return null;
+		}
+		detach();
+		document = null;
+		try {
+			EDocument reopened = engines.open(uri, options, null);
+			show(reopened);
+			return reopened;
+		} catch (EDocumentException e) {
+			errors.accept(e);
+			return null;
+		}
+	}
+
+	/**
+	 * Close (SPI-03), when the editor closes. The workbench has already saved or discarded the changes, as
+	 * {@link #promptToSaveOnClose()} answered, so what is left is discarded.
+	 */
+	public void dispose() {
+		detach();
+		if (document != null && document.isOpen()) {
+			try {
+				document.close(UnsavedChanges.DISCARD, options, null);
+			} catch (EDocumentException e) {
+				errors.accept(e);
+			}
+		}
+		document = null;
+	}
+
+	private void show(EDocument next) {
+		if (next == document) {
+			return;
+		}
+		detach();
+		document = next;
+		attach();
+	}
+
+	private void attach() {
+		if (document == null || !document.isOpen()) {
+			return;
+		}
+		EDocumentCommandStack stack = document.getCommandStack();
+		if (commandStackListener != null) {
+			stack.addCommandStackListener(commandStackListener);
+		}
+		stack.addSaveNeededListener(saveNeededListener);
+	}
+
+	private void detach() {
+		if (document == null || !document.isOpen()) {
+			return;
+		}
+		EDocumentCommandStack stack = document.getCommandStack();
+		if (commandStackListener != null) {
+			stack.removeCommandStackListener(commandStackListener);
+		}
+		stack.removeSaveNeededListener(saveNeededListener);
+	}
+
+	private void fireDirtyChanged() {
+		Runnable callback = dirtyChanged;
+		if (callback == null) {
+			return;
+		}
+		if (Display.getCurrent() != null) {
+			callback.run();
+		} else if (PlatformUI.isWorkbenchRunning()) {
+			PlatformUI.getWorkbench().getDisplay().asyncExec(callback);
+		}
+	}
+
+	private EDocumentActions actions() {
+		return new EDocumentActions(engines, document.getEngine(), chooser, confirmer, options);
+	}
+
+	private static Monitor toMonitor(IProgressMonitor progressMonitor) {
+		return progressMonitor == null ? null : BasicMonitor.toMonitor(progressMonitor);
+	}
+}

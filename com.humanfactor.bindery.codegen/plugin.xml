@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <!-- Generates a Bindery editor beside each EMF-generated editor (01-base-spi.md, Edit and editor code generation). -->
+   <extension point="org.eclipse.emf.codegen.ecore.generatorAdapters">
+      <adapterFactory class="com.humanfactor.bindery.codegen.BinderyGeneratorAdapterFactory"/>
+   </extension>
+</plugin>

@@ -4,4 +4,5 @@
    <bundle id="com.humanfactor.bindery.core"/>
    <bundle id="com.humanfactor.bindery.engine.xmi"/>
    <bundle id="com.humanfactor.bindery.ui"/>
+   <bundle id="com.humanfactor.bindery.codegen"/>
 </site>

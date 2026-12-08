@@ -368,7 +368,7 @@ public final class CdoDocument implements EDocument {
 	public void rollback() {
 		checkOpen();
 		if (!readOnly) {
-			transaction().rollback();
+			rollbackTransaction(transaction());
 			stack().flush();
 			upgradeNeeded = false; // the stored version again
 		}
@@ -418,7 +418,7 @@ public final class CdoDocument implements EDocument {
 		view.options().setLockNotificationEnabled(true);
 			readOnly = false;
 		} else {
-			transaction().rollback();
+			rollbackTransaction(transaction());
 		}
 		rootResource = (CDOResource) view.getResource(target.path());
 		upgradedCopy = null;
@@ -451,7 +451,7 @@ public final class CdoDocument implements EDocument {
 		if (unsavedChanges == UnsavedChanges.SAVE && isSaveNeeded()) {
 			save(options, monitor);
 		} else if (!readOnly) {
-			transaction().rollback();
+			rollbackTransaction(transaction());
 		}
 		dispose();
 		engine.closed(this, address);
@@ -539,7 +539,12 @@ public final class CdoDocument implements EDocument {
 	private void commitTransaction(CDOTransaction transaction, Monitor monitor) throws EDocumentException {
 		// Only new and changed objects can hold values whose content the repository doesn't have yet; reading
 		// them all would load the whole model (ON-04).
-		EDocumentException locked = lockedByOthers(transaction);
+		EDocumentException locked;
+		try {
+			locked = lockedByOthers(transaction);
+		} catch (RuntimeException e) {
+			throw commitFailure(e, transaction); // reading lock states needs the server too (EDOC-602)
+		}
 		if (locked != null) {
 			throw locked;
 		}
@@ -621,6 +626,24 @@ public final class CdoDocument implements EDocument {
 			}
 		}
 		return "another user";
+	}
+
+	/**
+	 * Rolls {@code transaction} back. After the connection dropped (EDOC-602), the server has already released the
+	 * old session's locks, so the rollback doesn't ask it to, and works without the server.
+	 */
+	private void rollbackTransaction(CDOTransaction transaction) {
+		if (session instanceof CdoSession s && !s.isConnected()) {
+			boolean release = transaction.options().isAutoReleaseLocksEnabled();
+			transaction.options().setAutoReleaseLocksEnabled(false);
+			try {
+				transaction.rollback();
+			} finally {
+				transaction.options().setAutoReleaseLocksEnabled(release);
+			}
+		} else {
+			transaction.rollback();
+		}
 	}
 
 	private EDocumentException commitFailure(Exception e, CDOTransaction transaction) {

@@ -336,8 +336,11 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		for (int attempt = 1;; attempt++) {
 			EDocumentCredentialProvider.Request request = new EDocumentCredentialProvider.Request(ID, address.server(),
 					lastUser(address.server()), reason);
-			Asker asker = new Asker(provider, request);
-			CDONet4jSessionConfiguration configuration = CDONet4jUtil.createNet4jSessionConfiguration();
+			Asker asker = new Asker(provider, request, () -> new EDocumentCredentialProvider.Request(ID,
+					address.server(), lastUser(address.server()), reason));
+			// The session outlives a dropped connection and connects again when next needed (EDOC-602).
+			CDONet4jSessionConfiguration configuration = CdoSession
+					.configuration(container(), () -> connector.connect(container(), address.server()));
 			configuration.setConnector(net4j);
 			configuration.setRepositoryName(address.repository());
 			configuration.setCredentialsProvider(asker);
@@ -350,6 +353,7 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 					rememberUser(address.server(), asker.given.getUserName());
 					provider.accepted(request, asker.given);
 				}
+				asker.signedIn = true;
 				return session;
 			} catch (RuntimeException e) {
 				if (asker.given != null && isSignInFailure(e)) {
@@ -382,12 +386,18 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	private static final class Asker implements IPasswordCredentialsProvider {
 		private final EDocumentCredentialProvider provider;
 		private final EDocumentCredentialProvider.Request request;
+		/** The request for signing in again after the connection dropped (EDOC-602), with the last user name. */
+		private final Supplier<EDocumentCredentialProvider.Request> again;
 		volatile boolean asked;
 		volatile EDocumentCredentialProvider.Credentials given;
+		/** The session is open: CDO asks again only to reconnect. */
+		volatile boolean signedIn;
 
-		Asker(EDocumentCredentialProvider provider, EDocumentCredentialProvider.Request request) {
+		Asker(EDocumentCredentialProvider provider, EDocumentCredentialProvider.Request request,
+				Supplier<EDocumentCredentialProvider.Request> again) {
 			this.provider = provider;
 			this.request = request;
+			this.again = again;
 		}
 
 		@Override
@@ -397,6 +407,18 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 
 		@Override
 		public IPasswordCredentials getCredentials() {
+			if (signedIn) {
+				// Reconnecting: nothing waits to report or clear these, so keep no copy.
+				EDocumentCredentialProvider.Credentials answer = provider == null ? null : provider.ask(again.get());
+				if (answer == null) {
+					return null;
+				}
+				try {
+					return new PasswordCredentials(answer.getUserName(), answer.getSecret().clone());
+				} finally {
+					answer.clear();
+				}
+			}
 			asked = true;
 			given = provider == null ? null : provider.ask(request);
 			if (given == null) {
@@ -418,11 +440,15 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	}
 
 	/**
-	 * Maps a failure to reach or use a server: a refused sign-in (EDOC-501), a server that doesn't answer (EDOC-603),
-	 * one that can't be reached (EDOC-601), or, failing those, a document that could not be read (EDOC-301).
+	 * Maps a failure to reach or use a server: a lost connection that could not be made again (EDOC-602), a refused
+	 * sign-in (EDOC-501), a server that doesn't answer (EDOC-603), one that can't be reached (EDOC-601), or, failing
+	 * those, a document that could not be read (EDOC-301).
 	 */
 	EDocumentException failure(Throwable e, URI uri, String server) {
 		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof CdoSession.ConnectionLostException) {
+				return diagnostic(EDocumentError.CONNECTION_LOST, uri).value("server", server).cause(e).toException();
+			}
 			if (isSignInFailure(t)) {
 				return diagnostic(EDocumentError.SIGN_IN_NEEDED, uri).value("server", server).cause(e).toException();
 			}

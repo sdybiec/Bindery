@@ -93,6 +93,16 @@ final class CdoTestServer implements AutoCloseable {
 		return engine;
 	}
 
+	/** Drops every client's connection and accepts no new ones, keeping the repositories (EDOC-602). */
+	void disconnect() {
+		LifecycleUtil.deactivate(JVMUtil.getAcceptor(container, name));
+	}
+
+	/** Accepts connections again after {@link #disconnect()}. */
+	void reconnect() {
+		JVMUtil.getAcceptor(container, name);
+	}
+
 	@Override
 	public void close() {
 		LifecycleUtil.deactivate(container);

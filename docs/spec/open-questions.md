@@ -8,7 +8,6 @@ Resolve each in a pull request that updates the affected spec file and removes t
 - [ ] **EMFStore large models.** Decide how the EMFStore engine meets OFF-07.
 - [ ] **EMFStore change notification.** Decide whether EMFStore pushes changes while connected, as Vellum does.
 - [ ] **EMFStore actions.** Check the Checkout, Share, Commit, Update, and Sync descriptions against EMFStore.
-- [ ] **License.** Choose a license for the repository; EPL-2.0 is the usual choice for Eclipse projects. Before porting any file from EDocument, check its license: some carry third-party headers (CDO, EMFStore, IBM, BestSolution, Nuxeo), and the Nuxeo files may not be under EPL.
 
 ## Platform and dependencies
 

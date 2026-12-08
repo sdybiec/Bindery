@@ -9,7 +9,7 @@
 
 <!-- Badges: replace the placeholders once CI and releases exist -->
 ![Build](https://img.shields.io/badge/build-pending-lightgrey)
-![License](https://img.shields.io/badge/license-TBD-lightgrey)
+![License](https://img.shields.io/badge/license-EPL--2.0-blue)
 ![Eclipse](https://img.shields.io/badge/Eclipse-2025--09-blue)
 ![Java](https://img.shields.io/badge/Java-21-blue)
 
@@ -82,8 +82,12 @@ The UI tests open dialogs, so they need a display. On Linux without one, run the
 xvfb-run -a mvn clean verify
 ```
 
+The build also writes a p2 repository of Bindery's bundles to `releng/com.humanfactor.bindery.repository/target/repository`, for applications that build against Bindery from source.
+
+To work in Eclipse, import the bundles with File > Import > General > Existing Projects into Workspace, then open `releng/bindery.target` and click "Set as Active Target Platform". Each project's `.classpath` and `.settings` pin it to Java 21 and UTF-8 source; Tycho compiles with the same settings.
+
 After changing the error catalog in `docs/spec/03-errors.md`, regenerate `errors.json`, then the `EDocumentError` enum and its messages, as [tools/README.md](tools/README.md) describes.
 
 ## License
 
-To be decided.
+Bindery is made available under the [Eclipse Public License 2.0](LICENSE) (`SPDX-License-Identifier: EPL-2.0`).

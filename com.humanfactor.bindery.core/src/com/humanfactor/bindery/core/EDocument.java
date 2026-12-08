@@ -1,3 +1,12 @@
+/*
+ * Copyright (c) 2026 Bindery contributors.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
 package com.humanfactor.bindery.core;
 
 import java.util.Map;
@@ -23,6 +32,13 @@ public interface EDocument {
 	 * editing domain uses (SPI-06). Without it, the engine uses the global registry of item providers.
 	 */
 	String OPTION_ADAPTER_FACTORY_PROVIDER = "com.humanfactor.bindery.core.adapterFactoryProvider";
+
+	/**
+	 * Option key for New and Open: the {@link EDocumentEditingDomainFactory} that creates the editing domain
+	 * from the engine's command stack, resource set and read-only rule (SPI-06). Without it, the engine
+	 * creates an {@link AdapterFactoryEditingDomain} of its own.
+	 */
+	String OPTION_EDITING_DOMAIN_FACTORY = "com.humanfactor.bindery.core.editingDomainFactory";
 
 	/**
 	 * Option key for every action: the {@link EDocumentWarningHandler} that answers warnings partway

@@ -341,10 +341,11 @@ public class EDocumentEditorSupport {
 		if (callback == null) {
 			return;
 		}
-		if (Display.getCurrent() != null) {
-			callback.run();
-		} else if (PlatformUI.isWorkbenchRunning()) {
+		if (Display.getCurrent() == null && PlatformUI.isWorkbenchRunning()) {
 			PlatformUI.getWorkbench().getDisplay().asyncExec(callback);
+		} else {
+			// On the display thread, or with no workbench whose thread to hop to, such as headless code.
+			callback.run();
 		}
 	}
 

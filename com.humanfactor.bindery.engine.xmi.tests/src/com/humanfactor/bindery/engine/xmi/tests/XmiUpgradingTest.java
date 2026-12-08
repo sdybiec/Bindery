@@ -294,6 +294,7 @@ class XmiUpgradingTest {
 		assertTrue(asked.isEmpty());
 		assertEquals(0, upgrader.upgrades);
 		assertFalse(doc.isSaveNeeded());
+		assertFalse(doc.isUpgradeNeeded());
 		assertEquals("Hello", doc.getRoot().eGet(text));
 	}
 
@@ -331,6 +332,7 @@ class XmiUpgradingTest {
 		assertEquals("Hello", doc.getRoot().eGet(text));
 		assertTrue(doc.isSaveNeeded(), "an upgraded document needs a save");
 		assertTrue(doc.getCommandStack().isSaveNeeded(), "the command stack says so too (SPI-06)");
+		assertTrue(doc.isUpgradeNeeded(), "the stored document is still at the old version");
 		assertEquals(before, read("Old.xmi"), "Open does not write the upgraded file");
 		List<Boolean> heard = new ArrayList<>();
 		doc.getCommandStack().addSaveNeededListener((stack, saveNeeded) -> heard.add(saveNeeded));
@@ -339,6 +341,7 @@ class XmiUpgradingTest {
 		assertEquals(List.of(false), heard);
 
 		assertFalse(doc.isSaveNeeded());
+		assertFalse(doc.isUpgradeNeeded(), "Save wrote the new version");
 		assertTrue(read("Old.xmi").contains(NEW), read("Old.xmi"));
 		assertTrue(read("Old.xmi").contains("text=\"Hello\""), read("Old.xmi"));
 	}
@@ -467,6 +470,7 @@ class XmiUpgradingTest {
 		assertFalse(SetCommand.create(doc.getEditingDomain(), doc.getRoot(), text, "Changed").canExecute());
 		EDocumentException e = assertThrows(EDocumentException.class, () -> doc.save(null, null));
 		assertEquals(EDocumentError.READ_ONLY, e.getError());
+		assertTrue(doc.isUpgradeNeeded(), "Save cannot write a read-only document, so the upgrade stays unsaved");
 		doc.close(EDocument.UnsavedChanges.SAVE, null, null);
 		assertEquals(before, read("Old.xmi"));
 	}
@@ -476,10 +480,12 @@ class XmiUpgradingTest {
 		URI uri = writeNote("Old.xmi", OLD, "body", "Hello", null);
 		String before = read("Old.xmi");
 		EDocument doc = engine.open(uri, Map.of(EDocument.OPTION_READ_ONLY, Boolean.TRUE), null);
+		assertTrue(doc.isUpgradeNeeded());
 
 		doc.saveAs(uri("Copy.xmi"), null, null);
 
 		assertFalse(doc.isReadOnly());
+		assertFalse(doc.isUpgradeNeeded(), "the new document is at the new version");
 		assertEquals(uri("Copy.xmi"), doc.getURI());
 		assertTrue(read("Copy.xmi").contains(NEW), read("Copy.xmi"));
 		assertEquals(before, read("Old.xmi"));
@@ -525,6 +531,7 @@ class XmiUpgradingTest {
 		assertEquals(List.of("One", "Two", "Three"),
 				newBook.pagesOf(doc.getRoot()).stream().map(p -> p.eGet(newBook.pageText())).toList());
 		assertTrue(doc.isSaveNeeded());
+		assertTrue(doc.isUpgradeNeeded());
 		assertTrue(read("Old.book").contains(BOOK_OLD), "Open writes nothing");
 		assertEquals(oldPartitions, contentsOf("Old.book.partitions"));
 		assertFalse(Files.exists(dir.resolve("Old.book.partitions.upgrading")));
@@ -532,6 +539,7 @@ class XmiUpgradingTest {
 		doc.save(null, null);
 
 		assertFalse(doc.isSaveNeeded());
+		assertFalse(doc.isUpgradeNeeded());
 		assertTrue(read("Old.book").contains(BOOK_NEW), read("Old.book"));
 		assertTrue(read("Old.book").contains("partitions=\"Old.book.partitions\""), read("Old.book"));
 		assertTrue(contentsOf("Old.book.partitions").contains(BOOK_NEW));

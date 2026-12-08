@@ -199,6 +199,7 @@ class XmiOutOfCoreUpgradeTest {
 		assertEquals(ShelfEvolution.SHELF_NEW, doc.getContentType());
 		assertEquals(List.of("One", "Two", "Three"), newShelf.titlesOf(doc.getRoot()));
 		assertTrue(doc.isSaveNeeded());
+		assertTrue(doc.isUpgradeNeeded(), "the upgrade folder is not the document until Save");
 		assertEquals(descriptor, read("Old.shelf"), "Open leaves the document as it was");
 		assertEquals(oldPartitions, contentsOf("Old.shelf.partitions"));
 		assertTrue(contentsOf("Old.shelf.partitions.upgrading").contains(ShelfEvolution.SHELF_NEW),
@@ -211,6 +212,7 @@ class XmiOutOfCoreUpgradeTest {
 		doc.save(null, null);
 
 		assertFalse(doc.isSaveNeeded());
+		assertFalse(doc.isUpgradeNeeded());
 		assertTrue(read("Old.shelf").contains(ShelfEvolution.SHELF_NEW), read("Old.shelf"));
 		assertTrue(read("Old.shelf").contains("partitions=\"Old.shelf.partitions\""), read("Old.shelf"));
 		assertTrue(contentsOf("Old.shelf.partitions").contains(ShelfEvolution.SHELF_NEW));

@@ -39,7 +39,7 @@ The offline engines share one drawing per action, so Commit looks the same on Ve
 | --- | --- | --- | --- |
 | Unsaved | The document has changes not yet saved | All | Top left |
 | Read-only | The document can't be saved in place | All | Bottom left |
-| Upgrade needed | The document uses an older metamodel version | All | Top right |
+| Upgrade needed | The document as stored uses an older metamodel version than the upgraded model open in memory (`EDocument.isUpgradeNeeded()`, SPI-05) | All | Top right |
 | Checked out | A local copy exists in the workspace | Offline | Bottom right |
 | Pending commit | Saved locally, not yet committed | Offline | Bottom right |
 | Out of date | The server has newer changes | Offline | Top right |

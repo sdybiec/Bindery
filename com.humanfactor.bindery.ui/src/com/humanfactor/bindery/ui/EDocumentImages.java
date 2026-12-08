@@ -134,7 +134,8 @@ public final class EDocumentImages {
 
 	/**
 	 * @return {@code base} with the overlays {@code document} calls for: Unsaved while a save is needed and
-	 *         Read-only when it was opened read-only
+	 *         Read-only when it was opened read-only, and Upgrade needed until the upgrade Open made is
+	 *         saved (SPI-05)
 	 */
 	public ImageDescriptor decorate(ImageDescriptor base, EDocument document) {
 		if (document == null || !document.isOpen()) {
@@ -146,6 +147,9 @@ public final class EDocumentImages {
 		}
 		if (document.isReadOnly()) {
 			put(overlays, DocumentOverlay.READ_ONLY);
+		}
+		if (document.isUpgradeNeeded()) {
+			put(overlays, DocumentOverlay.UPGRADE_NEEDED);
 		}
 		return overlay(base, overlays);
 	}

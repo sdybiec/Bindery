@@ -195,11 +195,17 @@ class EDocumentEditorsTest {
 		});
 		driver.press(EDocumentError.ALREADY_EXISTS.getCatalogName(), "Replace");
 		worker.start();
-		while (worker.isAlive()) {
+		long deadline = System.currentTimeMillis() + DialogDriver.TIMEOUT_MILLIS;
+		while (worker.isAlive() && System.currentTimeMillis() < deadline) {
 			if (!display.readAndDispatch()) {
+				// A wake() that lands between isAlive() and sleep() is lost on some platforms: never sleep
+				// longer than a moment.
+				display.timerExec(50, () -> {
+				});
 				display.sleep();
 			}
 		}
+		worker.join(DialogDriver.TIMEOUT_MILLIS);
 		assertEquals(Decision.CONTINUE, decision[0]);
 	}
 

@@ -130,7 +130,33 @@ An offline sharable engine lets users keep working while disconnected and reconc
 | Update | Brings the server's newer changes into the local copy |
 | Sync | Runs Update, then Commit |
 
-The action descriptions above are a first pass and should be checked against Vellum's actual behavior.
+Vellum's mapping is below (Vellum engine, Actions). The EMFStore descriptions are a first pass and should be checked against EMFStore.
+
+### Vellum engine
+
+`VellumDocumentEngine` uses the EMF client of [EMFStore-NG](https://github.com/sdybiec/EMFStore-NG) (`EmfWorkspace` and `EmfWorkspaceProject` in `repository-clientkit-emf`).
+
+**URIs (SPI-02).** A Vellum document's URI is `vellum://<server>/<project>/<model>`: the server's host, and port if not the default, then the project ID and the model's path in the project's structure tree, each segment percent-encoded. Vellum's own `vellum:` form, which names no server, is converted to and from it inside the engine and never reaches Bindery's API. The display name is the model's name.
+
+**Actions.** Each action maps onto Vellum's client as below. Vellum records each edit as an operation in a durable pending log in the local workspace as it is made (`enableDurability`, group commit), so Save does not write the model. It sets a save point instead: the number of operations the log holds, kept beside the log. The document needs a save while the log holds operations past the save point. Vellum's `revert()` discards every uncommitted operation, saved or not, so Close never uses it.
+
+| Action | Vellum |
+| --- | --- |
+| New | Shares a new project seeded with the root element (`EmfWorkspace.share`) |
+| Open | Checks out the model, or resumes the local copy if there is one (`checkout`, `resume`) |
+| Save | Sets a save point: flushes the pending log to the local workspace (`ProjectSpace.flush()`) and records how many operations it holds; commits nothing |
+| Close, Discard | Trims the pending log back to the last save point (`replacePending`), then releases the copy (`close()`); saved changes stay pending |
+| Checkout | Checks out a model from the server into the local workspace |
+| Share | Publishes a local document to the server for the first time (`share`) |
+| Commit | Saves, then sends the pending changes as a new version (`commit`); a stale base is rejected, and the user runs Update first |
+| Update | Brings in the server's newer versions (`update`); a conflict leaves the copy untouched and opens conflict resolution |
+| Sync | Update, then Commit, while the server holds the project (`sync`) |
+
+**Upgrading (SPI-05).** When Open finds a model stored under an older version of its metamodel, the engine asks first (EDOC-202), as the XMI engine does, then upgrades the checked-out copy with Cambium through Vellum's upgrade-on-checkout hook (`WorkspaceActions.upgradeOnCheckout`), which upgrades the model's XMI stream. Until EMFStore-NG confirms that the server accepts a commit of an upgraded model rather than refusing it for metamodel skew, the upgraded document opens read-only ([open-questions.md](open-questions.md)); after that, it opens writable and needs a save.
+
+**Attachments (SH-05).** The engine keeps each attachment's content as a Vellum blob, and also records it as a `File` node named by its SHA-256 digest in the reserved folder `.bindery/attachments` of the project's structure tree, so Vellum's blob garbage collection keeps it. Vellum names blobs by the same digest, so identical content is stored once. Removing content no value refers to is the open question on unreferenced attachment content.
+
+**Client library.** The engine requires EMFStore-NG's client bundles, which the target platform takes from Maven Central, pinned, as it does Cambium and Tessera (00-overview.md, Platform).
 
 ## Online sharable engine (CDO)
 

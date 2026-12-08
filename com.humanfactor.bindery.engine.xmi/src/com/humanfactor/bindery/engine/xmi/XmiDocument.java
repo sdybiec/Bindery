@@ -1,3 +1,12 @@
+/*
+ * Copyright (c) 2026 Bindery contributors.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
 package com.humanfactor.bindery.engine.xmi;
 
 import java.io.FileNotFoundException;
@@ -42,6 +51,7 @@ import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocumentAttachment;
 import com.humanfactor.bindery.core.EDocumentAttachments;
 import com.humanfactor.bindery.core.EDocumentCommandStack;
+import com.humanfactor.bindery.core.EDocumentEditingDomainFactory;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
@@ -126,11 +136,24 @@ final class XmiDocument implements EDocument {
 		}
 		this.upgrader = upgrading == null || upgrading.isEmpty() ? null
 				: new UpgradingURIHandler(upgrading, () -> this.uri);
-		if (model == null) {
-			this.editingDomain = new Domain(adapterFactory, new BasicEDocumentCommandStack());
+		EDocumentCommandStack commandStack = model == null ? new BasicEDocumentCommandStack()
+				: new PartitionedCommandStack(model.manager());
+		ResourceSet resourceSet = model == null ? null : model.resourceSet();
+		Object factory = options == null ? null : options.get(OPTION_EDITING_DOMAIN_FACTORY);
+		if (factory instanceof EDocumentEditingDomainFactory f) {
+			this.editingDomain = f.createEditingDomain(
+					new EDocumentEditingDomainFactory.Parts(adapterFactory, commandStack, resourceSet, this::isReadOnlyHere));
+			if (editingDomain == null || editingDomain.getCommandStack() != commandStack
+					|| resourceSet != null && editingDomain.getResourceSet() != resourceSet) {
+				throw new IllegalStateException(
+						"The editing domain factory must use the document's command stack and resource set (SPI-06)");
+			}
+		} else if (resourceSet == null) {
+			this.editingDomain = new Domain(adapterFactory, commandStack);
 		} else {
-			this.editingDomain = new Domain(adapterFactory, new PartitionedCommandStack(model.manager()),
-					model.resourceSet());
+			this.editingDomain = new Domain(adapterFactory, commandStack, resourceSet);
+		}
+		if (model != null) {
 			// Partitions load as they are navigated to: note when each was read, for EDOC-403.
 			model.resourceSet().eAdapters().add(new LoadRecorder());
 		}
@@ -1178,10 +1201,16 @@ final class XmiDocument implements EDocument {
 
 		@Override
 		public boolean isReadOnly(Resource resource) {
-			return readOnly
-					|| upgrader != null && resource != null && upgrader.isUpgradedReference(resource.getURI())
-					|| super.isReadOnly(resource);
+			return isReadOnlyHere(resource) || super.isReadOnly(resource);
 		}
+	}
+
+	/**
+	 * Whether this document treats a resource as read-only, whatever EMF finds on disk: every resource of a
+	 * read-only document (SPI-03), and a referenced file Cambium upgraded in memory (SPI-05).
+	 */
+	private boolean isReadOnlyHere(Resource resource) {
+		return readOnly || upgrader != null && resource != null && upgrader.isUpgradedReference(resource.getURI());
 	}
 
 	/** @return the first throwable of {@code type} in {@code e}'s cause chain, or {@code null} */

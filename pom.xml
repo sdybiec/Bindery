@@ -31,6 +31,7 @@
     <module>com.humanfactor.bindery.codegen</module>
     <module>com.humanfactor.bindery.codegen.tests</module>
     <module>com.humanfactor.bindery.feature</module>
+    <module>releng/com.humanfactor.bindery.repository</module>
   </modules>
 
   <build>

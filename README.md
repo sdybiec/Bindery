@@ -66,7 +66,7 @@ Bindery is one of four related EMF projects:
 
 Bindery is in design, and the API is not yet stable. The draft specification is in [docs/spec](docs/spec/README.md), and the logo and brand files are in [docs/brand](docs/brand/USAGE.md).
 
-The core bundle, `com.humanfactor.bindery.core`, has the EDocument API, the engine registry and the error catalog. The XMI engine, `com.humanfactor.bindery.engine.xmi`, covers New, Open, Save, Save As..., Save On... and Close, and partitions documents with Tessera (FS-03) for content types that register partition boundaries. It upgrades older documents with Cambium (SPI-05) after asking (EDOC-202), or opens them upgraded and read-only, and upgrades partitioned documents one partition at a time when Cambium's steps allow it, whole otherwise. It stores attachments (FS-04) in a folder beside each document, one file per content digest. The UI bundle, `com.humanfactor.bindery.ui`, has the document actions a generated editor uses, with the namespace browser, the Close, warning and error dialogs, and the Save On... and Open From... commands. The code generation bundle, `com.humanfactor.bindery.codegen`, adds to EMF's generator: for each generated editor it writes a Bindery editor that opens, saves and closes its model through the EDocument API, and registers it for the model's files and content type. The feature, `com.humanfactor.bindery.feature`, installs the core, the UI and the XMI engine.
+The core bundle, `com.humanfactor.bindery.core`, has the EDocument API, the engine registry and the error catalog. The XMI engine, `com.humanfactor.bindery.engine.xmi`, covers New, Open, Save, Save As..., Save On... and Close, and partitions documents with Tessera (FS-03) for content types that register partition boundaries. It upgrades older documents with Cambium (SPI-05) after asking (EDOC-202), or opens them upgraded and read-only, and upgrades partitioned documents one partition at a time when Cambium's steps allow it, whole otherwise. It stores attachments (FS-04) in a folder beside each document, one file per content digest. The UI bundle, `com.humanfactor.bindery.ui`, has the document actions a generated editor uses, with the namespace browser, the Close, warning and error dialogs, and the Save On... and Open From... commands. The code generation bundle, `com.humanfactor.bindery.codegen`, adds to EMF's generator: for each generated editor it writes a Bindery editor that opens, saves and closes its model through the EDocument API, and registers it for the model's files and content type.
 
 ## Build
 
@@ -82,8 +82,12 @@ The UI tests open dialogs, so they need a display. On Linux without one, run the
 xvfb-run -a mvn clean verify
 ```
 
+The build also writes a p2 repository of Bindery's bundles to `releng/com.humanfactor.bindery.repository/target/repository`, for applications that build against Bindery from source. Its feature, `com.humanfactor.bindery.feature`, installs the core, the UI and the XMI engine.
+
+To work in Eclipse, import the bundles with File > Import > General > Existing Projects into Workspace, then open `releng/bindery.target` and click "Set as Active Target Platform". Each project's `.classpath` and `.settings` pin it to Java 21 and UTF-8 source; Tycho compiles with the same settings.
+
 After changing the error catalog in `docs/spec/03-errors.md`, regenerate `errors.json`, then the `EDocumentError` enum and its messages, as [tools/README.md](tools/README.md) describes.
 
 ## License
 
-Bindery is licensed under the [Eclipse Public License 2.0](LICENSE).
+Bindery is made available under the [Eclipse Public License 2.0](LICENSE) (`SPDX-License-Identifier: EPL-2.0`).

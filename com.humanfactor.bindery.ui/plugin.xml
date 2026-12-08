@@ -34,6 +34,11 @@
    <extension point="org.eclipse.ui.menus">
       <menuContribution locationURI="menu:file?after=open.ext">
          <command commandId="com.humanfactor.bindery.ui.openFrom" mnemonic="%openFromMnemonic"/>
+         <!-- Recent documents, across engines (01-base-spi.md, Recent documents). -->
+         <separator name="com.humanfactor.bindery.ui.recentStart" visible="true"/>
+         <dynamic id="com.humanfactor.bindery.ui.recentDocuments"
+               class="com.humanfactor.bindery.ui.internal.RecentDocumentsMenu"/>
+         <separator name="com.humanfactor.bindery.ui.recentEnd" visible="true"/>
       </menuContribution>
       <menuContribution locationURI="menu:file?after=saveAs">
          <command commandId="com.humanfactor.bindery.ui.saveOn" mnemonic="%saveOnMnemonic"/>

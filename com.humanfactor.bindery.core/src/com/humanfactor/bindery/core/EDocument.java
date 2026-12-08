@@ -54,6 +54,12 @@ public interface EDocument {
 	 */
 	String OPTION_READ_ONLY = "com.humanfactor.bindery.core.readOnly";
 
+	/**
+	 * Option for New, Open and Save On... on shared engines (SH-07): the {@link EDocumentCredentialProvider}
+	 * to ask when the server needs a sign-in.
+	 */
+	String OPTION_CREDENTIAL_PROVIDER = "com.humanfactor.bindery.core.credentialProvider";
+
 	/** @return the document's URI (SPI-02); its scheme names the owning engine */
 	URI getURI();
 
@@ -132,6 +138,26 @@ public interface EDocument {
 	 * a warning is cancelled, the document stays open with its changes and this throws.
 	 */
 	void close(UnsavedChanges unsavedChanges, Map<String, ?> options, Monitor monitor) throws EDocumentException;
+
+	/**
+	 * Adds a listener told when this document is saved, closed, updated or committed (SPI-11). Adding one
+	 * already added does nothing.
+	 */
+	void addListener(EDocumentListener listener);
+
+	/** Removes a listener added with {@link #addListener}, if it is there. */
+	void removeListener(EDocumentListener listener);
+
+	/**
+	 * Element state (SH-08): whether {@code object} is new, changed, in conflict or not yet loaded, for
+	 * editors' element overlays.
+	 *
+	 * @return the state, or null if this engine doesn't track sharing, as XMI doesn't, or {@code object}
+	 *         is not in this document
+	 */
+	default EDocumentObjectState getObjectState(EObject object) {
+		return null;
+	}
 
 	/** The user's choice for unsaved changes on Close; Cancel means Close is never called. */
 	enum UnsavedChanges {

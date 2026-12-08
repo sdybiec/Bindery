@@ -48,6 +48,8 @@ import org.eclipse.emf.edit.provider.IDisposable;
 import com.humanfactor.bindery.core.AdapterFactoryProvider;
 import com.humanfactor.bindery.core.BasicEDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocument;
+import com.humanfactor.bindery.core.EDocumentListener;
+import com.humanfactor.bindery.core.EDocumentListeners;
 import com.humanfactor.bindery.core.EDocumentAttachment;
 import com.humanfactor.bindery.core.EDocumentAttachments;
 import com.humanfactor.bindery.core.EDocumentCommandStack;
@@ -117,6 +119,7 @@ final class XmiDocument implements EDocument {
 	private URI uri;
 	private Resource rootResource;
 	private boolean open;
+	private final EDocumentListeners<EDocumentListener> listeners = new EDocumentListeners<>();
 
 	XmiDocument(XmiDocumentEngine engine, URI uri, Map<String, ?> options, TesseraModel model,
 			XmiUpgrading upgrading) {
@@ -529,6 +532,17 @@ final class XmiDocument implements EDocument {
 			EDocumentWarningHandler.confirm(options, engine.diagnostic(EDocumentError.CHANGED_ELSEWHERE, uri).build());
 		}
 		saveResources(monitor);
+		listeners.fire(l -> l.saved(this));
+	}
+
+	@Override
+	public void addListener(EDocumentListener listener) {
+		listeners.add(listener);
+	}
+
+	@Override
+	public void removeListener(EDocumentListener listener) {
+		listeners.remove(listener);
 	}
 
 	/** @return whether the document is stored partitioned (FS-03) */
@@ -593,6 +607,7 @@ final class XmiDocument implements EDocument {
 			// The upgraded partitions are in the new document now: their upgrade folder is not needed.
 			engine.deleteFolderQuietly(scratch);
 		}
+		listeners.fire(l -> l.saved(this));
 	}
 
 	private void saveAsWritable(URI newUri, boolean partition, Monitor monitor) throws EDocumentException {
@@ -781,6 +796,7 @@ final class XmiDocument implements EDocument {
 		}
 		unload();
 		engine.closed(uri, this);
+		listeners.fire(l -> l.closed(this));
 	}
 
 	// --- Attachments (FS-04) ---

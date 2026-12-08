@@ -46,3 +46,16 @@ The offline engines share one drawing per action, so Commit looks the same on Ve
 | Locked by someone else | Another user holds a lock | CDO | Bottom right |
 
 When two overlays compete for a corner, Conflict outranks Out of date, which outranks Upgrade needed.
+
+## Element overlays
+
+Shared engines report each element's state (SH-08); editors mark tree and table items with these overlays. Clean elements have none.
+
+| Overlay | State | Meaning | Corner |
+| --- | --- | --- | --- |
+| New | `NEW` | Added since the last commit | Top left |
+| Changed | `CHANGED` | Changed since the last commit | Top left |
+| Conflict | `CONFLICT` | Update left a conflict to resolve | Top right |
+| Not loaded | `NOT_LOADED` | Not yet fetched from the server | Bottom left |
+
+The New and Changed overlays share the Unsaved drawing's corner because an element is either new or changed. Conflict uses the document Conflict drawing.

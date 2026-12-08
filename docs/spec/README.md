@@ -9,7 +9,7 @@ This folder is the source of truth for Bindery's design. Code follows the spec; 
 | File | Covers |
 | --- | --- |
 | [00-overview.md](00-overview.md) | Purpose, engine types, architecture, terminology, platform, prior work, naming conventions |
-| [01-base-spi.md](01-base-spi.md) | The ten base SPI requirements (SPI-01 to SPI-10), edit and editor code generation |
+| [01-base-spi.md](01-base-spi.md) | The eleven base SPI requirements (SPI-01 to SPI-11), edit and editor code generation |
 | [02-engines.md](02-engines.md) | Filesystem, shared, offline and online engine requirements, closing with unsaved changes, capability matrix |
 | [03-errors.md](03-errors.md) | Error catalog (EDOC codes) and message voice |
 | [04-icons.md](04-icons.md) | Icon set: engine icons, action icons, state overlays |

@@ -97,6 +97,12 @@ All sharable engines (Vellum, EMFStore, and CDO) meet the requirements below in 
 | SH-04 | Extends the SPI-01 namespace to hold blobs and document metadata alongside model instances. |
 | SH-05 | Lets users attach unstructured data, such as blobs and images, to documents. |
 | SH-06 | Supports near real-time collaboration while connected. |
+| SH-07 | Asks for sign-in through the credential provider, and remembers a password only when the user chooses to. |
+| SH-08 | Reports each element's sharing state, so editors can mark new, changed, and conflicting elements. |
+
+**Sign-in (SH-07).** A shared engine asks an `EDocumentCredentialProvider` for credentials when its server needs a sign-in (EDOC-501) or a session expires (EDOC-503); `EDocument.OPTION_CREDENTIAL_PROVIDER` passes one to New, Open and Save On.... The engine passes its ID, the server's display address and, when known, the last user name; the provider returns a user name and a secret, such as a password or token, or nothing when the user cancels, which fails the action with the error it answered. The provider in `com.humanfactor.bindery.ui` shows a sign-in dialog with a Remember password check box, cleared by default. Only a password the user chose to remember is kept, in Eclipse secure storage under the engine ID, server and user name, and it is offered before the dialog next time; a refused remembered password is deleted and the dialog shown. Session tokens are never stored. Without a provider, an engine fails with EDOC-501.
+
+**Element state (SH-08).** `EDocument.getObjectState(EObject)` returns `NEW` (added since the last commit), `CLEAN`, `CHANGED` (changed since the last commit), `CONFLICT` (an Update left it to resolve), or `NOT_LOADED` (a proxy the engine has not fetched), as an `EDocumentObjectState`. Engines that don't track sharing, such as XMI, return null, and so may a shared engine for objects outside the document. Editors show the states with the element overlays in [04-icons.md](04-icons.md#element-overlays).
 
 Offline and online engines differ mainly in how they meet SH-02 and SH-06. Vellum and EMFStore merge conflicts after the fact and collaborate in near real time only while online. CDO prevents conflicts at commit time and pushes changes to every connected user.
 
@@ -162,7 +168,7 @@ Close never discards changes silently. When a document has unsaved changes, Clos
 
 | Capability | Filesystem (XMI) | Offline (Vellum) | Offline (EMFStore) | Online (CDO) |
 | --- | --- | --- | --- | --- |
-| Base SPI (SPI-01 to SPI-10) | Yes | Yes | Yes | Yes |
+| Base SPI (SPI-01 to SPI-11) | Yes | Yes | Yes | Yes |
 | Moving documents between engines (Save On..., Open From...) | Yes | Yes | Yes | Yes |
 | Generated NOSSC menus and toolbars | Yes | Yes | Yes | Yes |
 | Large-model strategy | Tessera partitioning | Its own mechanism (EMFStore-NG) | To be decided | On-demand loading |
@@ -172,5 +178,6 @@ Close never discards changes silently. When a document has unsaved changes, Clos
 | Blobs and images | Yes | Yes | Yes | Yes |
 | Version history | No | Yes | Yes | Yes, through audit views |
 | Authentication and access control | File permissions only | Yes | Yes | Yes |
+| Element state (SH-08) | No | Yes | Yes | Yes |
 | Change notification | No | While connected | To be decided | Yes |
 | Actions beyond NOSSC | No | Checkout, Share, Commit, Update, Sync | Checkout, Share, Commit, Update, Sync | Commit, Rollback |

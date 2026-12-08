@@ -34,6 +34,13 @@ public interface EDocument {
 	String OPTION_ADAPTER_FACTORY_PROVIDER = "com.humanfactor.bindery.core.adapterFactoryProvider";
 
 	/**
+	 * Option key for New and Open: the {@link EDocumentEditingDomainFactory} that creates the editing domain
+	 * from the engine's command stack, resource set and read-only rule (SPI-06). Without it, the engine
+	 * creates an {@link AdapterFactoryEditingDomain} of its own.
+	 */
+	String OPTION_EDITING_DOMAIN_FACTORY = "com.humanfactor.bindery.core.editingDomainFactory";
+
+	/**
 	 * Option key for every action: the {@link EDocumentWarningHandler} that answers warnings partway
 	 * through it (03-errors.md, Answering warnings). Without it, every warning cancels the action.
 	 */

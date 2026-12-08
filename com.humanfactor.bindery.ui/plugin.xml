@@ -3,6 +3,8 @@
 <plugin>
    <!-- The editor that opens documents of each content type, for Open From... (01-base-spi.md, Editors). -->
    <extension-point id="editors" name="%editorsName" schema="schema/editors.exsd"/>
+   <!-- Engine icons and engine-specific document overlays (04-icons.md). -->
+   <extension-point id="engines" name="%enginesName" schema="schema/engines.exsd"/>
 
    <extension point="org.eclipse.ui.commands">
       <category id="com.humanfactor.bindery.ui.category" name="%categoryName"/>

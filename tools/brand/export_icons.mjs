@@ -1,5 +1,6 @@
 // Draws Bindery's Eclipse icons and overlays (docs/spec/04-icons.md) as SVG, light and dark, into
-// docs/brand/icons, and renders each to PNG at 1x and 2x into com.humanfactor.bindery.ui/icons.
+// docs/brand/icons, and renders each to PNG at 1x and 2x into the icons folder of the bundle that ships it:
+// com.humanfactor.bindery.ui unless the icon names another bundle.
 // Usage, from the repository root: node tools/brand/export_icons.mjs
 // Colors and the one-orange-element rule: docs/brand/USAGE.md.
 import { createRequire } from 'node:module';
@@ -14,7 +15,8 @@ const THEMES = {
   dark: { ink: '#F4F5F7', thread: '#FB923C', paper: '#2B2B2B' },
 };
 
-// Each icon: size [width, height] in px at 1x, and body(colors) giving the SVG content.
+// Each icon: size [width, height] in px at 1x, body(colors) giving the SVG content, and the bundle that ships it
+// if not com.humanfactor.bindery.ui.
 const ICONS = {
   // Engine icon: a page with a folded corner, angle brackets in the thread color.
   xmi: {
@@ -38,6 +40,29 @@ const ICONS = {
       ${store(c)}
       <path d="M9 7.5V3.5H1.75M3.75 1.5l-2 2 2 2" stroke="${c.thread}" stroke-width="1.5"/></g>`,
   },
+  // CDO engine: a live repository, a store in ink with the thread-colored dot of an open connection.
+  cdo: {
+    size: [16, 16], title: 'CDO engine', bundle: 'com.humanfactor.bindery.engine.cdo.ui',
+    body: c => `<g fill="none" stroke="${c.ink}" stroke-linejoin="round">
+      <ellipse cx="7" cy="4" rx="5.5" ry="2"/>
+      <path d="M1.5 4v8.5c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4M1.5 8.25c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2"/></g>
+      <circle cx="13" cy="12.5" r="2.25" fill="${c.thread}"/>`,
+  },
+  // Commit: an arrow sending the changes up into the server's store. Offline engines will share it.
+  commit: {
+    size: [16, 16], title: 'Commit', bundle: 'com.humanfactor.bindery.engine.cdo.ui',
+    body: c => `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <g stroke="${c.ink}"><ellipse cx="8" cy="3" rx="5.5" ry="1.5"/>
+        <path d="M2.5 3v2.5c0 .8 2.5 1.5 5.5 1.5s5.5-.7 5.5-1.5V3"/></g>
+      <path d="M8 14.5V9M5.5 11.25L8 8.75l2.5 2.5" stroke="${c.thread}" stroke-width="1.5"/></g>`,
+  },
+  // Rollback: an arrow turning back over the server's store, discarding the uncommitted changes.
+  rollback: {
+    size: [16, 16], title: 'Rollback', bundle: 'com.humanfactor.bindery.engine.cdo.ui',
+    body: c => `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
+      ${store(c)}
+      <path d="M11.5 7.25V6a3 3 0 0 0-3-3H3.75M5.75 1.25L3.75 3l2 1.75" stroke="${c.thread}" stroke-width="1.5"/></g>`,
+  },
   // Document overlays, 7 x 8 px.
   ovr_unsaved: {
     size: [7, 8], title: 'Unsaved',
@@ -51,6 +76,18 @@ const ICONS = {
   ovr_upgrade: {
     size: [7, 8], title: 'Upgrade needed',
     body: c => `<path d="M3.5 7.25V1.25M0.75 4l2.75-2.75L6.25 4" fill="none" stroke="${c.thread}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+  },
+  // CDO's lock overlays: a key for a lock you hold, a padlock in the thread color for one someone else holds
+  // (Read-only's padlock is in ink).
+  ovr_locked_by_you: {
+    size: [7, 8], title: 'Locked by you',
+    body: c => `<g fill="none" stroke="${c.ink}" stroke-linecap="round"><circle cx="3.5" cy="2.25" r="1.6"/>
+      <path d="M3.5 3.85V7.5M3.5 5.75h1.75M3.5 7.25h1.25"/></g>`,
+  },
+  ovr_locked_by_others: {
+    size: [7, 8], title: 'Locked by someone else',
+    body: c => `<path d="M2 4V2.75a1.5 1.5 0 0 1 3 0V4" fill="none" stroke="${c.thread}"/>
+      <rect x="0.5" y="4" width="6" height="3.5" rx="0.5" fill="${c.thread}"/>`,
   },
   // Element overlays (SH-08), 7 x 8 px.
   ovr_new: {
@@ -86,9 +123,11 @@ function svg(name, theme) {
 }
 
 const svgDir = 'docs/brand/icons';
-const pngDir = 'com.humanfactor.bindery.ui/icons';
+const pngDir = name => join(ICONS[name].bundle ?? 'com.humanfactor.bindery.ui', 'icons');
 mkdirSync(svgDir, { recursive: true });
-mkdirSync(join(pngDir, 'dark'), { recursive: true });
+for (const name of Object.keys(ICONS)) {
+  mkdirSync(join(pngDir(name), 'dark'), { recursive: true });
+}
 
 const browser = await chromium.launch();
 for (const scale of [1, 2]) {
@@ -102,11 +141,11 @@ for (const scale of [1, 2]) {
       const [w, h] = ICONS[name].size;
       await page.setViewportSize({ width: w, height: h });
       await page.setContent(`<html><body style="margin:0;background:transparent">${text}</body></html>`);
-      const file = join(pngDir, theme === 'dark' ? 'dark' : '', `${name}${scale === 2 ? '@2x' : ''}.png`);
+      const file = join(pngDir(name), theme === 'dark' ? 'dark' : '', `${name}${scale === 2 ? '@2x' : ''}.png`);
       await page.locator('svg').screenshot({ path: file, omitBackground: true });
     }
   }
   await page.close();
 }
 await browser.close();
-console.log(`Wrote ${Object.keys(ICONS).length * 2} SVGs to ${svgDir} and PNGs to ${pngDir}`);
+console.log(`Wrote ${Object.keys(ICONS).length * 2} SVGs to ${svgDir} and their PNGs to each bundle's icons folder`);

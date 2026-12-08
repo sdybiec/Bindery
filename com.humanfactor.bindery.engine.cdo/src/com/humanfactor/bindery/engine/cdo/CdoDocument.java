@@ -18,8 +18,10 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.eclipse.emf.cdo.CDOObject;
+import org.eclipse.emf.cdo.common.id.CDOID;
 import org.eclipse.emf.cdo.common.lock.CDOLockOwner;
 import org.eclipse.emf.cdo.common.lock.CDOLockState;
 import org.eclipse.emf.cdo.eresource.CDOResource;
@@ -37,6 +39,7 @@ import org.eclipse.emf.cdo.util.OptimisticLockingException;
 import org.eclipse.emf.cdo.util.StaleRevisionLockException;
 import org.eclipse.emf.cdo.view.CDOView;
 import org.eclipse.emf.cdo.view.CDOViewInvalidationEvent;
+import org.eclipse.emf.cdo.view.CDOViewLocksChangedEvent;
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
 import org.eclipse.emf.common.util.Monitor;
@@ -100,6 +103,8 @@ public final class CdoDocument implements EDocument {
 	private boolean open;
 	/** The user who made the last commit this session heard of from elsewhere, for EDOC-701. */
 	private volatile String lastCommitter;
+	/** The newest lock state CDO reported for each element, from this view's lock events (04-icons.md). */
+	private final Map<CDOID, CDOLockState> lockStates = new ConcurrentHashMap<>();
 
 	private final IListener viewListener = this::viewEvent;
 	private final IListener sessionListener = this::sessionEvent;
@@ -677,6 +682,52 @@ public final class CdoDocument implements EDocument {
 		if (open && (event instanceof CDOViewInvalidationEvent || event instanceof CDOTransactionConflictEvent)) {
 			listeners.fire(l -> l.updated(this));
 		}
+		if (event instanceof CDOViewLocksChangedEvent locks) {
+			if (locks.isInvalidateAll()) {
+				lockStates.clear();
+			}
+			for (CDOLockState state : locks.getLockStates()) {
+				if (state.getID() != null) {
+					lockStates.put(state.getID(), state);
+				}
+			}
+		}
+	}
+
+	/**
+	 * The Locked by you overlay (04-icons.md): whether this user's session holds a lock on an element of the
+	 * document that it has seen locked since Open. Bindery takes no locks; the application takes them through CDO.
+	 */
+	public boolean isLockedByYou() {
+		return open && hasLock(true);
+	}
+
+	/**
+	 * The Locked by someone else overlay (04-icons.md): whether another user holds a lock on an element of the
+	 * document that CDO reported since Open, which would refuse a commit of changes to it (EDOC-704). Answers from
+	 * CDO's lock notifications, without asking the server.
+	 */
+	public boolean isLockedByOthers() {
+		return open && hasLock(false);
+	}
+
+	private boolean hasLock(boolean mine) {
+		int me = session.getSessionID();
+		for (CDOLockState state : lockStates.values()) {
+			List<CDOLockOwner> owners = new ArrayList<>(state.getReadLockOwners());
+			if (state.getWriteLockOwner() != null) {
+				owners.add(state.getWriteLockOwner());
+			}
+			if (state.getWriteOptionOwner() != null) {
+				owners.add(state.getWriteOptionOwner());
+			}
+			for (CDOLockOwner owner : owners) {
+				if ((owner.getSessionID() == me) == mine) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	private void sessionEvent(IEvent event) {

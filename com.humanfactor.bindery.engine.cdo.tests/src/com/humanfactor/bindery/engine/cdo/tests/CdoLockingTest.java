@@ -29,6 +29,7 @@ import com.humanfactor.bindery.core.EDocumentCredentialProvider;
 import com.humanfactor.bindery.core.EDocumentEngines;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.engine.cdo.CdoDocument;
 import com.humanfactor.bindery.engine.cdo.CdoDocumentEngine;
 
 /**
@@ -107,6 +108,33 @@ class CdoLockingTest {
 		mine.save(null, null);
 
 		assertFalse(mine.isSaveNeeded());
+	}
+
+	@Test
+	void lockOverlaysFollowTheLocksCdoReports() throws Exception {
+		EDocument[] docs = lockedByDana();
+		CdoDocument mine = (CdoDocument) docs[0];
+		CdoDocument theirs = (CdoDocument) docs[1];
+
+		assertTrue(await(mine::isLockedByOthers), "Sam sees Dana's lock");
+		assertFalse(mine.isLockedByYou());
+		assertTrue(theirs.isLockedByYou(), "Dana sees her own lock");
+		assertFalse(theirs.isLockedByOthers());
+
+		CDOUtil.getCDOObject(Tracker.issues(theirs.getRoot()).get(0)).cdoWriteLock().unlock();
+
+		assertTrue(await(() -> !mine.isLockedByOthers()));
+		assertFalse(theirs.isLockedByYou());
+		mine.close(EDocument.UnsavedChanges.DISCARD, null, null);
+		assertFalse(mine.isLockedByOthers(), "closed");
+	}
+
+	/** @return whether {@code condition} held within 5 seconds: CDO tells other sessions of locks after it takes them */
+	static boolean await(java.util.function.BooleanSupplier condition) throws InterruptedException {
+		for (int i = 0; i < 100 && !condition.getAsBoolean(); i++) {
+			Thread.sleep(50);
+		}
+		return condition.getAsBoolean();
 	}
 
 	@Test

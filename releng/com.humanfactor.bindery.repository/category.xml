@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- A p2 repository of Bindery's bundles, for applications that build against Bindery from source. -->
 <site>
+   <!-- Installs the core, UI, and XMI engine (00-overview.md, Bundles and build artifacts). -->
+   <feature id="com.humanfactor.bindery.feature"/>
    <bundle id="com.humanfactor.bindery.core"/>
    <bundle id="com.humanfactor.bindery.engine.xmi"/>
    <bundle id="com.humanfactor.bindery.ui"/>

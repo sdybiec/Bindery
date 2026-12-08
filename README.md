@@ -82,7 +82,7 @@ The UI tests open dialogs, so they need a display. On Linux without one, run the
 xvfb-run -a mvn clean verify
 ```
 
-The build also writes a p2 repository of Bindery's bundles to `releng/com.humanfactor.bindery.repository/target/repository`, for applications that build against Bindery from source.
+The build also writes a p2 repository of Bindery's bundles to `releng/com.humanfactor.bindery.repository/target/repository`, for applications that build against Bindery from source. Its feature, `com.humanfactor.bindery.feature`, installs the core, the UI and the XMI engine.
 
 To work in Eclipse, import the bundles with File > Import > General > Existing Projects into Workspace, then open `releng/bindery.target` and click "Set as Active Target Platform". Each project's `.classpath` and `.settings` pin it to Java 21 and UTF-8 source; Tycho compiles with the same settings.
 

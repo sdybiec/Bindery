@@ -82,6 +82,8 @@ The UI tests open dialogs, so they need a display. On Linux without one, run the
 xvfb-run -a mvn clean verify
 ```
 
+The build also writes a p2 repository of Bindery's bundles to `releng/com.humanfactor.bindery.repository/target/repository`, for applications that build against Bindery from source.
+
 After changing the error catalog in `docs/spec/03-errors.md`, regenerate `errors.json`, then the `EDocumentError` enum and its messages, as [tools/README.md](tools/README.md) describes.
 
 ## License

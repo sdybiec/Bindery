@@ -147,6 +147,23 @@ class EDocumentImagesTest {
 	}
 
 	@Test
+	void spi05_anUnsavedUpgradeShowsUpgradeNeeded() {
+		// A stub document: open, saved, writable, with an upgrade Open made and no save has written yet.
+		EDocument upgraded = (EDocument) java.lang.reflect.Proxy.newProxyInstance(EDocument.class.getClassLoader(),
+				new Class<?>[] { EDocument.class }, (proxy, method, args) -> switch (method.getName()) {
+				case "isOpen", "isUpgradeNeeded" -> true;
+				case "isSaveNeeded", "isReadOnly" -> false;
+				default -> throw new UnsupportedOperationException(method.getName());
+				});
+		ImageDescriptor base = light.get(EDocumentImages.XMI);
+
+		ImageDescriptor decorated = light.decorate(base, upgraded);
+
+		assertNotEquals(pixels(base), pixels(decorated));
+		assertEquals(pixels(light.decorate(base, DocumentOverlay.UPGRADE_NEEDED)), pixels(decorated));
+	}
+
+	@Test
 	void sh08_elementOverlaysMarkEveryStateButClean() {
 		ImageDescriptor base = light.get(EDocumentImages.XMI);
 		assertSame(base, light.decorate(base, EDocumentObjectState.CLEAN));

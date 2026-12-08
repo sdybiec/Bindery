@@ -111,6 +111,19 @@ public interface EDocument {
 	boolean isReadOnly();
 
 	/**
+	 * Upgrade needed (SPI-05): whether the document as stored uses an older version of its metamodel than
+	 * the upgraded model in memory. True after Open upgraded it with Cambium, until Save, Save As... or Close
+	 * with {@link UnsavedChanges#SAVE} writes it at the new version; a document opened read-only stays so,
+	 * because Save cannot write it. Editors show the Upgrade needed overlay while it is true (04-icons.md).
+	 *
+	 * @return whether the stored document still needs the upgrade written; false for engines that don't
+	 *         upgrade on Open
+	 */
+	default boolean isUpgradeNeeded() {
+		return false;
+	}
+
+	/**
 	 * @return the document's attachments (FS-04), which create attachment values and read their content
 	 */
 	EDocumentAttachments getAttachments();

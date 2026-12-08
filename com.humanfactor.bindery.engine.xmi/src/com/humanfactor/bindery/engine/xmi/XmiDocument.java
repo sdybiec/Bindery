@@ -98,6 +98,8 @@ final class XmiDocument implements EDocument {
 	private PendingUpgrade pendingUpgrade;
 	/** Whether the document is read-only ({@link EDocument#OPTION_READ_ONLY}) until Save As.... */
 	private boolean readOnly;
+	/** Open upgraded the document and no save has written it at the new version yet (SPI-05). */
+	private boolean upgradeNeeded;
 	/** The document's attachment content (FS-04). */
 	private final XmiAttachments attachments;
 	/** Whether the save in progress writes attachment values in the {@code data:} form (FS-04, Export). */
@@ -508,6 +510,12 @@ final class XmiDocument implements EDocument {
 		return readOnly;
 	}
 
+	/** True from an upgrading Open until a save writes the document at the new version (SPI-05). */
+	@Override
+	public boolean isUpgradeNeeded() {
+		return open && upgradeNeeded;
+	}
+
 	/** The document's attachments (FS-04, XMI storage). */
 	@Override
 	public EDocumentAttachments getAttachments() {
@@ -751,6 +759,7 @@ final class XmiDocument implements EDocument {
 	 * document needs saving, unless it is read-only.
 	 */
 	private void upgraded() {
+		upgradeNeeded = true;
 		if (!readOnly) {
 			stack().markSaveNeeded();
 		}
@@ -763,6 +772,7 @@ final class XmiDocument implements EDocument {
 
 	private void saveIsDone() {
 		stack().saveIsDone();
+		upgradeNeeded = false;
 		attachments.saved();
 		inlineResources.clear();
 	}

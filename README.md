@@ -9,7 +9,7 @@
 
 <!-- Badges: replace the placeholders once CI and releases exist -->
 ![Build](https://img.shields.io/badge/build-pending-lightgrey)
-![License](https://img.shields.io/badge/license-TBD-lightgrey)
+![License](https://img.shields.io/badge/license-EPL--2.0-blue)
 ![Eclipse](https://img.shields.io/badge/Eclipse-2025--09-blue)
 ![Java](https://img.shields.io/badge/Java-21-blue)
 
@@ -86,4 +86,4 @@ After changing the error catalog in `docs/spec/03-errors.md`, regenerate `errors
 
 ## License
 
-To be decided.
+Bindery is made available under the [Eclipse Public License 2.0](LICENSE) (`SPDX-License-Identifier: EPL-2.0`).

@@ -45,6 +45,10 @@ Bindery targets Eclipse 2025-09 and Java 21. Every bundle declares `Bundle-Requi
 
 The target platform, `releng/bindery.target`, takes Cambium 1.2.1 (`com.humanfactor.emf:emodel` and its out-of-core driver, `com.humanfactor.emf:emodel-partitioning`) and Tessera 2.0.0 (`com.humanfactor.emf:partitioning`) from Maven Central through one Maven location pinned to those versions, because Cambium's private 4.2.x releases sort higher. Cambium's one required dependency, the SLF4J API, comes from the Eclipse release, not from Maven; its GenModel and OSGi framework imports are optional, and the target leaves codegen out. The same location has Cambium's evolution builder (`com.humanfactor.emf.emodel.evolutionbuilder`), which only the tests use; they require Cambium 1.2.1, whose evolution builder scans model folders on the file system inside OSGi. Bundles require `com.humanfactor.emf.emodel` and `com.humanfactor.emf.emodel.partitioning` with the range `[1.2.0,2.0.0)`: 1.1 keeps references to other documents, names the failing step, and classifies content types, and 1.2 ships the out-of-core driver as an OSGi bundle on Tessera 2.0. When Cambium's p2 site is hosted, the target can take Cambium from there instead.
 
+## License
+
+Bindery is made available under the Eclipse Public License 2.0 (`LICENSE`). Every source file starts with the EPL-2.0 header and its `SPDX-License-Identifier`, generated files included, and every bundle declares `Bundle-License: EPL-2.0`. Before porting a file from EDocument, check its license: some carry third-party headers (CDO, EMFStore, IBM, BestSolution, Nuxeo), and a file whose license isn't compatible with EPL-2.0 isn't ported.
+
 ## Prior work
 
 Bindery starts from the earlier EDocument framework ([sdybiec/EDocument](https://github.com/sdybiec/EDocument)). Bindery is a new codebase laid out as this specification describes. Code is ported from EDocument one piece at a time, and each piece is checked against the spec and given tests as it comes in. Nothing is carried over wholesale.

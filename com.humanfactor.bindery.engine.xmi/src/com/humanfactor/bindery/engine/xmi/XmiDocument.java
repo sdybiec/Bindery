@@ -63,7 +63,6 @@ import com.humanfactor.emf.partitioning.core.PartitionReadException;
 import com.humanfactor.emf.partitioning.eviction.DefaultEvictionManager;
 import com.humanfactor.emf.upgrade.MigrationCancelledException;
 import com.humanfactor.emf.upgrade.ModelEvolutionException;
-import com.humanfactor.emf.upgrade.ModelValidationException;
 import com.humanfactor.emf.upgrade.NewerVersionException;
 
 /**
@@ -1186,12 +1185,7 @@ final class XmiDocument implements EDocument {
 	 * found.
 	 */
 	private static String upgradeDetail(Throwable cause) {
-		if (cause instanceof ModelValidationException invalid && invalid.getDiagnostic() != null) {
-			int count = Math.max(1, invalid.getDiagnostic().getChildren().size());
-			return "the upgraded model has " + count + (count == 1 ? " validation problem" : " validation problems");
-		}
-		String message = cause == null ? null : cause.getMessage();
-		return message == null || message.isBlank() ? "Cambium gave no reason" : message;
+		return XmiUpgrading.failureDetail(cause);
 	}
 
 	private EDocumentException saveFailure(Exception e) {

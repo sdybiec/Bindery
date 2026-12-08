@@ -48,6 +48,7 @@ import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentNamespace;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.bindery.core.types.BinderyTypes;
+import com.humanfactor.bindery.engine.xmi.XmiUpgrading;
 
 /**
  * The CDO engine (02-engines.md, CDO engine): documents are resources in CDO repositories, reached with CDO's
@@ -82,6 +83,7 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 
 	private final Supplier<EDocumentEngines> engines;
 	private final Connector connector;
+	private final Supplier<XmiUpgrading> upgrading;
 	private IManagedContainer container;
 	private final Map<String, Session> sessions = new HashMap<>();
 	private final Map<URI, CdoDocument> openDocuments = new HashMap<>();
@@ -102,8 +104,20 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	 * @param connector how to reach servers
 	 */
 	public CdoDocumentEngine(Supplier<EDocumentEngines> engines, Connector connector) {
+		this(engines, connector, XmiUpgrading::getDefault);
+	}
+
+	/**
+	 * @param engines   the registry Save On... uses to find the target engine
+	 * @param connector how to reach servers
+	 * @param upgrading the Cambium upgraders Open asks whether a document needs an upgrade (SPI-05); the XMI
+	 *                  engine's, by default
+	 */
+	public CdoDocumentEngine(Supplier<EDocumentEngines> engines, Connector connector,
+			Supplier<XmiUpgrading> upgrading) {
 		this.engines = engines;
 		this.connector = connector;
+		this.upgrading = upgrading;
 	}
 
 	@Override
@@ -181,9 +195,17 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	 * Open (SPI-03): opens a transaction, or a view with {@link EDocument#OPTION_READ_ONLY}, and loads the
 	 * resource. Objects load from the server as they are reached (ON-04). If the document is already open, returns
 	 * the open document (EDOC-105).
+	 * <p>
+	 * If the document is stored under an older version of its metamodel that a Cambium upgrader knows (SPI-05), the
+	 * warning handler is asked first (EDOC-202). Cambium upgrades an XMI copy in memory, and the upgraded objects
+	 * replace the old ones in the transaction: the document needs a save and reports
+	 * {@link EDocument#isUpgradeNeeded()}. With {@link EDocument#OPTION_READ_ONLY}, the document is upgraded without
+	 * asking and shows the upgraded copy, replacing nothing.
 	 *
 	 * @throws EDocumentException EDOC-101 if there is no resource at {@code uri}; EDOC-302 if it is empty;
-	 *                            EDOC-102, EDOC-501, EDOC-601 or EDOC-603
+	 *                            EDOC-202 if the upgrade was declined; EDOC-203 if Cambium failed; EDOC-204 if
+	 *                            the document is newer than every version Cambium knows; EDOC-102, EDOC-501,
+	 *                            EDOC-601 or EDOC-603
 	 */
 	@Override
 	public synchronized EDocument open(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
@@ -226,6 +248,10 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 
 	EDocumentEngines getEngines() {
 		return engines.get();
+	}
+
+	XmiUpgrading upgrading() {
+		return upgrading.get();
 	}
 
 	synchronized void moved(URI from, URI to, CdoDocument document) {

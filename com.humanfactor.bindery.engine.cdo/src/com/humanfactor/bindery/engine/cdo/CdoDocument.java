@@ -11,6 +11,10 @@ package com.humanfactor.bindery.engine.cdo;
 
 import static com.humanfactor.bindery.core.EDocumentAttachments.valuesIn;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +42,8 @@ import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.net4j.util.event.IEvent;
@@ -56,6 +62,9 @@ import com.humanfactor.bindery.core.EDocumentListener;
 import com.humanfactor.bindery.core.EDocumentListeners;
 import com.humanfactor.bindery.core.EDocumentObjectState;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
+import com.humanfactor.bindery.engine.xmi.XmiUpgrading;
+import com.humanfactor.emf.upgrade.MigrationCancelledException;
+import com.humanfactor.emf.upgrade.NewerVersionException;
 
 /**
  * A document in a CDO repository (02-engines.md, CDO engine): a CDO resource, open in its own transaction (ON-01),
@@ -78,6 +87,10 @@ public final class CdoDocument implements EDocument {
 	private final CdoAttachments attachments;
 	private final EDocumentListeners<EDocumentListener> listeners = new EDocumentListeners<>();
 	private CDOResource rootResource;
+	/** A read-only document's upgraded copy (SPI-05), shown in place of the stored resource; else {@code null}. */
+	private Resource upgradedCopy;
+	/** Open upgraded the document and no commit has stored the new version yet (SPI-05). */
+	private boolean upgradeNeeded;
 	private boolean open;
 	/** The user who made the last commit this session heard of from elsewhere, for EDOC-701. */
 	private volatile String lastCommitter;
@@ -163,7 +176,83 @@ public final class CdoDocument implements EDocument {
 		} finally {
 			monitor.done();
 		}
+		upgradeIfOlder(monitor);
 		open = true;
+	}
+
+	// --- Upgrading (SPI-05) ---
+
+	/**
+	 * If the stored model is an older version of its metamodel that a Cambium upgrader knows, asks first (EDOC-202,
+	 * unless read-only), upgrades an XMI copy, and puts the upgraded objects in the transaction in place of the old
+	 * ones; a read-only document shows the upgraded copy instead.
+	 */
+	private void upgradeIfOlder(Monitor monitor) throws EDocumentException {
+		XmiUpgrading upgrading = engine.upgrading();
+		if (upgrading == null || upgrading.isEmpty()) {
+			return;
+		}
+		String contentType = getContentType();
+		String newer = upgrading.newerVersion(contentType);
+		if (newer != null) {
+			throw engine.diagnostic(EDocumentError.NEWER_VERSION, uri).value("version", newer).toException();
+		}
+		XmiUpgrading.Upgrade upgrade = upgrading.find(contentType);
+		if (upgrade == null) {
+			return;
+		}
+		if (!readOnly) {
+			EDocumentWarningHandler.confirm(options, upgradeNeededWarning(upgrade).build());
+		}
+		Resource upgraded = upgradedCopy(upgrade, monitor);
+		if (readOnly) {
+			upgradedCopy = upgraded;
+		} else {
+			// The upgraded objects are new to the repository: they get new IDs, and Save commits them (EDOC-303 for
+			// references into the old ones from other documents).
+			List<EObject> contents = new ArrayList<>(upgraded.getContents());
+			rootResource.getContents().clear();
+			rootResource.getContents().addAll(contents);
+			stack().markSaveNeeded();
+		}
+		upgradeNeeded = true;
+	}
+
+	/** @return an XMI resource holding the model upgraded by Cambium, under the document's URI */
+	private Resource upgradedCopy(XmiUpgrading.Upgrade upgrade, Monitor monitor) throws EDocumentException {
+		try {
+			XMIResource copy = new XMIResourceImpl(uri);
+			copy.getContents().addAll(EcoreUtil.copyAll(rootResource.getContents()));
+			ByteArrayOutputStream xmi = new ByteArrayOutputStream();
+			copy.save(xmi, null);
+			InputStream upgradedXmi = upgrade.upgrader().upgradeModel(new ByteArrayInputStream(xmi.toByteArray()), uri,
+					upgrade.from(), upgrade.to(), monitor);
+			Resource upgraded = new XMIResourceImpl(uri);
+			new ResourceSetImpl().getResources().add(upgraded);
+			try (InputStream in = upgradedXmi) {
+				upgraded.load(in, null);
+			}
+			if (upgraded.getContents().isEmpty()) {
+				throw new IOException("the upgraded model has no root element");
+			}
+			return upgraded;
+		} catch (MigrationCancelledException e) {
+			// Cancelling the upgrade's progress is declining it, as Cancel at the question is.
+			throw upgradeNeededWarning(upgrade).cause(e).toException();
+		} catch (NewerVersionException e) {
+			throw engine.diagnostic(EDocumentError.NEWER_VERSION, uri)
+					.value("version", XmiUpgrading.version(e.getContentType())).cause(e).toException();
+		} catch (Exception e) {
+			throw engine.diagnostic(EDocumentError.UPGRADE_FAILED, uri).value("from", upgrade.fromVersion())
+					.value("to", upgrade.toVersion()).value("detail", XmiUpgrading.failureDetail(e)).cause(e)
+					.toException();
+		}
+	}
+
+	private com.humanfactor.bindery.core.EDocumentDiagnostic.Builder upgradeNeededWarning(
+			XmiUpgrading.Upgrade upgrade) {
+		return engine.diagnostic(EDocumentError.UPGRADE_NEEDED, uri).value("from", upgrade.fromVersion()).value("to",
+				upgrade.toVersion());
 	}
 
 	/** @return the node at {@code path} in {@code view}, or {@code null} if there is none */
@@ -201,12 +290,13 @@ public final class CdoDocument implements EDocument {
 
 	@Override
 	public Resource getRootResource() {
-		return rootResource;
+		return upgradedCopy != null ? upgradedCopy : rootResource;
 	}
 
 	@Override
 	public EObject getRoot() {
-		return rootResource == null || rootResource.getContents().isEmpty() ? null : rootResource.getContents().get(0);
+		Resource resource = getRootResource();
+		return resource == null || resource.getContents().isEmpty() ? null : resource.getContents().get(0);
 	}
 
 	@Override
@@ -228,6 +318,12 @@ public final class CdoDocument implements EDocument {
 	@Override
 	public boolean isReadOnly() {
 		return readOnly;
+	}
+
+	/** True from an upgrading Open until a commit stores the new version (SPI-05); a read-only document stays so. */
+	@Override
+	public boolean isUpgradeNeeded() {
+		return open && upgradeNeeded;
 	}
 
 	@Override
@@ -266,6 +362,7 @@ public final class CdoDocument implements EDocument {
 		if (!readOnly) {
 			transaction().rollback();
 			stack().flush();
+			upgradeNeeded = false; // the stored version again
 		}
 	}
 
@@ -314,6 +411,8 @@ public final class CdoDocument implements EDocument {
 			transaction().rollback();
 		}
 		rootResource = (CDOResource) view.getResource(target.path());
+		upgradedCopy = null;
+		upgradeNeeded = false;
 		address = target;
 		uri = target.toURI();
 		stack().flush();
@@ -444,6 +543,7 @@ public final class CdoDocument implements EDocument {
 		}
 		if (transaction == view) {
 			stack().saveIsDone();
+			upgradeNeeded = false;
 		}
 		attachments.saved();
 	}

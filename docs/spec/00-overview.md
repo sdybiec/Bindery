@@ -50,6 +50,7 @@ The target platform, `releng/bindery.target`, takes Cambium 1.2.1 (`com.humanfac
 Bindery starts from the earlier EDocument framework ([sdybiec/EDocument](https://github.com/sdybiec/EDocument)). Bindery is a new codebase laid out as this specification describes. Code is ported from EDocument one piece at a time, and each piece is checked against the spec and given tests as it comes in. Nothing is carried over wholesale.
 
 - Model migration comes from Cambium. EDocument's `com.humanfactor.emf.upgrade` bundle is not ported; Cambium replaces it.
+- EDocument's autosave is not ported. A preference that saves documents automatically may be specified later as a requirement of its own.
 - EDocument behavior that this specification does not describe is listed in [open-questions.md](open-questions.md) until it is added here or dropped.
 
 ## Naming conventions

@@ -3,6 +3,7 @@ package com.humanfactor.bindery.engine.xmi.tests;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -35,6 +36,8 @@ import org.junit.jupiter.api.io.TempDir;
 import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocument.UnsavedChanges;
 import com.humanfactor.bindery.core.EDocumentEngines;
+import com.humanfactor.bindery.core.EDocumentEnginesListener;
+import com.humanfactor.bindery.core.EDocumentListener;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.bindery.core.EDocumentException;
@@ -471,5 +474,101 @@ class XmiDocumentEngineTest {
 				answering(Decision.CONTINUE, new ArrayList<>()), null);
 		first.close(UnsavedChanges.DISCARD, Map.of(), null);
 		assertSame(second, engine.open(uri("Orders.xmi"), Map.of(), null));
+	}
+
+	/** Records SPI-11 events as "event name" strings. */
+	static final class Heard implements EDocumentListener, EDocumentEnginesListener {
+		final List<String> events = new ArrayList<>();
+
+		@Override
+		public void saved(EDocument document) {
+			events.add("saved " + document.getDisplayName());
+		}
+
+		@Override
+		public void closed(EDocument document) {
+			events.add("closed " + document.getDisplayName());
+		}
+
+		@Override
+		public void created(EDocument document) {
+			events.add("created " + document.getDisplayName());
+		}
+
+		@Override
+		public void opened(EDocument document) {
+			events.add("opened " + document.getDisplayName());
+		}
+	}
+
+	@Test
+	void spi11_documentListenersHearSaveSaveAsAndClose() throws Exception {
+		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
+		Heard heard = new Heard();
+		doc.addListener(heard);
+		doc.addListener(heard);
+
+		rename(doc, "Renamed");
+		doc.save(Map.of(), null);
+		doc.saveAs(uri("Copy.xmi"), Map.of(), null);
+		rename(doc, "Again");
+		doc.close(UnsavedChanges.SAVE, Map.of(), null);
+
+		assertEquals(List.of("saved Orders", "saved Copy", "saved Copy", "closed Copy"), heard.events);
+	}
+
+	@Test
+	void spi11_aRemovedListenerAndARefusedSaveTellNothing() throws Exception {
+		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
+		Heard heard = new Heard();
+		doc.addListener(heard);
+		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
+		assertThrows(IllegalStateException.class, () -> doc.save(Map.of(), null));
+		assertEquals(List.of("closed Orders"), heard.events);
+
+		EDocument other = engine.open(uri("Orders.xmi"), Map.of(), null);
+		Heard removed = new Heard();
+		other.addListener(removed);
+		other.removeListener(removed);
+		other.close(UnsavedChanges.DISCARD, Map.of(), null);
+		assertEquals(List.of(), removed.events);
+	}
+
+	@Test
+	void spi11_aListenerThatThrowsDoesNotStopTheOthers() throws Exception {
+		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
+		doc.addListener(new EDocumentListener() {
+			@Override
+			public void closed(EDocument document) {
+				throw new IllegalStateException("listener failure");
+			}
+		});
+		Heard heard = new Heard();
+		doc.addListener(heard);
+		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
+		assertFalse(doc.isOpen());
+		assertEquals(List.of("closed Orders"), heard.events);
+	}
+
+	@Test
+	void spi11_registryListenersHearNewOpenSaveOnAndClose() throws Exception {
+		Heard heard = new Heard();
+		engines.addListener(heard);
+
+		EDocument doc = engines.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
+		EDocument moved = doc.saveOn(uri("Moved.xmi"), Map.of(), null);
+		moved.close(UnsavedChanges.DISCARD, Map.of(), null);
+		EDocument reopened = engines.open(uri("Moved.xmi"), Map.of(), null);
+		engines.removeListener(heard);
+		reopened.close(UnsavedChanges.DISCARD, Map.of(), null);
+
+		assertEquals(List.of("created Orders", "created Moved", "closed Orders", "closed Moved", "opened Moved"),
+				heard.events);
+	}
+
+	@Test
+	void sh08_xmiTracksNoElementState() throws Exception {
+		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
+		assertNull(doc.getObjectState(doc.getRoot()));
 	}
 }

@@ -29,6 +29,15 @@ public final class EDocumentEngines {
 
 	private final Map<String, Supplier<EDocumentEngine>> suppliers = new LinkedHashMap<>();
 	private final Map<String, EDocumentEngine> engines = new LinkedHashMap<>();
+	private final EDocumentListeners<EDocumentEnginesListener> listeners = new EDocumentListeners<>();
+	/** Tells this registry's listeners when one of its documents closes (SPI-11). */
+	private final EDocumentListener closeReporter = new EDocumentListener() {
+		@Override
+		public void closed(EDocument document) {
+			document.removeListener(this);
+			listeners.fire(l -> l.closed(document));
+		}
+	};
 
 	/** Creates an empty registry; most code uses {@link #getDefault()}. */
 	public EDocumentEngines() {
@@ -138,9 +147,34 @@ public final class EDocumentEngines {
 		return engine;
 	}
 
+	/**
+	 * Adds a listener told about every document created or opened through this registry, and when it
+	 * closes (SPI-11). Adding one already added does nothing.
+	 */
+	public void addListener(EDocumentEnginesListener listener) {
+		listeners.add(listener);
+	}
+
+	/** Removes a listener added with {@link #addListener}, if it is there. */
+	public void removeListener(EDocumentEnginesListener listener) {
+		listeners.remove(listener);
+	}
+
 	/** Open From... (SPI-10): opens the document at {@code uri} on whichever engine owns it. */
 	public EDocument open(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
-		return getEngine(uri).open(uri, options, monitor);
+		return opened(getEngine(uri).open(uri, options, monitor));
+	}
+
+	private EDocument opened(EDocument document) {
+		document.addListener(closeReporter);
+		listeners.fire(l -> l.opened(document));
+		return document;
+	}
+
+	private EDocument created(EDocument document) {
+		document.addListener(closeReporter);
+		listeners.fire(l -> l.created(document));
+		return document;
 	}
 
 	/**
@@ -163,7 +197,7 @@ public final class EDocumentEngines {
 		createOptions.put(EDocumentAttachments.OPTION_CONTENT_SOURCE, source.getAttachments());
 		EDocument created;
 		try {
-			created = engine.create(target, copy, createOptions, monitor);
+			created = created(engine.create(target, copy, createOptions, monitor));
 		} catch (RuntimeException e) {
 			throw EDocumentDiagnostic.of(EDocumentError.MOVE_FAILED)
 					.document(source.getURI(), source.getDisplayName()).engine(engine.getId())
@@ -181,7 +215,7 @@ public final class EDocumentEngines {
 	/** New (SPI-03) on whichever engine owns {@code uri}. */
 	public EDocument create(URI uri, EObject root, Map<String, ?> options, Monitor monitor)
 			throws EDocumentException {
-		return getEngine(uri).create(uri, root, options, monitor);
+		return created(getEngine(uri).create(uri, root, options, monitor));
 	}
 
 	private static String normalize(String scheme) {

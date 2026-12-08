@@ -1,0 +1,430 @@
+/*
+ * Copyright (c) 2026 Bindery contributors.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package com.humanfactor.bindery.engine.cdo;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
+
+import org.eclipse.emf.cdo.common.util.TransportException;
+import org.eclipse.emf.cdo.net4j.CDONet4jSession;
+import org.eclipse.emf.cdo.net4j.CDONet4jSessionConfiguration;
+import org.eclipse.emf.cdo.net4j.CDONet4jUtil;
+import org.eclipse.emf.common.util.BasicMonitor;
+import org.eclipse.emf.common.util.Monitor;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.net4j.Net4jUtil;
+import org.eclipse.net4j.channel.ChannelException;
+import org.eclipse.net4j.connector.ConnectorException;
+import org.eclipse.net4j.connector.IConnector;
+import org.eclipse.net4j.tcp.TCPUtil;
+import org.eclipse.net4j.util.concurrent.TimeoutRuntimeException;
+import org.eclipse.net4j.util.container.ContainerUtil;
+import org.eclipse.net4j.util.container.IManagedContainer;
+import org.eclipse.net4j.util.lifecycle.LifecycleUtil;
+import org.eclipse.net4j.util.security.IPasswordCredentials;
+import org.eclipse.net4j.util.security.IPasswordCredentialsProvider;
+import org.eclipse.net4j.util.security.PasswordCredentials;
+
+import com.humanfactor.bindery.core.EDocument;
+import com.humanfactor.bindery.core.EDocumentCredentialProvider;
+import com.humanfactor.bindery.core.EDocumentDiagnostic;
+import com.humanfactor.bindery.core.EDocumentEngine;
+import com.humanfactor.bindery.core.EDocumentEngines;
+import com.humanfactor.bindery.core.EDocumentError;
+import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.core.EDocumentNamespace;
+import com.humanfactor.bindery.core.EDocumentWarningHandler;
+import com.humanfactor.bindery.core.types.BinderyTypes;
+
+/**
+ * The CDO engine (02-engines.md, CDO engine): documents are resources in CDO repositories, reached with CDO's
+ * Net4j client. A document's URI is {@code cdo://<server>/<repository>/<path>} (SPI-02).
+ * <p>
+ * The engine keeps one session per server and repository, opened by the first document that needs it and closed
+ * with the last (ON-07). Each open document has its own transaction (ON-01), and Save commits it (ON-09).
+ */
+public final class CdoDocumentEngine implements EDocumentEngine {
+
+	/** The engine's short ID. */
+	public static final String ID = "cdo";
+
+	/**
+	 * Connects to a CDO server. The default uses Net4j's TCP transport, with CDO's default port when the URI names
+	 * none; an application can connect another way, such as over SSL, and tests reach an in-memory server.
+	 */
+	@FunctionalInterface
+	public interface Connector {
+
+		/**
+		 * @param container the engine's Net4j container, prepared for Net4j, TCP and CDO's client
+		 * @param server    the URI's authority: a host and an optional port
+		 * @return an active connector to the server
+		 * @throws RuntimeException if the server can't be reached (EDOC-601)
+		 */
+		IConnector connect(IManagedContainer container, String server);
+	}
+
+	/** Net4j's TCP transport; {@code TCPUtil} takes {@code host[:port]} and uses CDO's port 2036 by default. */
+	public static final Connector TCP = (container, server) -> TCPUtil.getConnector(container, server);
+
+	private final Supplier<EDocumentEngines> engines;
+	private final Connector connector;
+	private IManagedContainer container;
+	private final Map<String, Session> sessions = new HashMap<>();
+	private final Map<URI, CdoDocument> openDocuments = new HashMap<>();
+	private final Set<URI> repositories = new LinkedHashSet<>();
+	/** The user name last used on each server (SH-07), to offer when it asks again. */
+	private final Map<String, String> lastUsers = new HashMap<>();
+	/** The credential provider New or Open last gave, for the namespace, whose calls take no options. */
+	private EDocumentCredentialProvider lastProvider;
+	private final CdoNamespace namespace = new CdoNamespace(this);
+
+	/** Creates the engine for the shared registry, connecting over TCP; this is what the extension point does. */
+	public CdoDocumentEngine() {
+		this(EDocumentEngines::getDefault, TCP);
+	}
+
+	/**
+	 * @param engines   the registry Save On... uses to find the target engine
+	 * @param connector how to reach servers
+	 */
+	public CdoDocumentEngine(Supplier<EDocumentEngines> engines, Connector connector) {
+		this.engines = engines;
+		this.connector = connector;
+	}
+
+	@Override
+	public String getId() {
+		return ID;
+	}
+
+	@Override
+	public String getName() {
+		return "CDO";
+	}
+
+	/** Accepts {@code cdo://<server>/<repository>/...} URIs (SPI-02). */
+	@Override
+	public boolean canHandle(URI uri) {
+		return CdoAddress.parse(uri) != null;
+	}
+
+	@Override
+	public EDocumentNamespace getNamespace() {
+		return namespace;
+	}
+
+	/**
+	 * Names a repository, {@code cdo://<server>/<repository>}, as a root of the namespace (SPI-01). Repositories
+	 * that a document was created or opened in are roots too.
+	 *
+	 * @throws IllegalArgumentException if {@code uri} is not a CDO address
+	 */
+	public synchronized void addRepository(URI uri) {
+		CdoAddress address = CdoAddress.parse(uri);
+		if (address == null) {
+			throw new IllegalArgumentException("Not a CDO address: " + uri);
+		}
+		repositories.add(new CdoAddress(address.server(), address.repository(), List.of()).toURI());
+	}
+
+	synchronized List<URI> repositories() {
+		return new ArrayList<>(repositories);
+	}
+
+	/**
+	 * New (SPI-03): creates the resource in a new transaction, adds {@code root}, stores the content of its
+	 * attachment values (SH-05), and commits. If a resource already exists at {@code uri}, the warning handler is
+	 * asked whether to replace it (EDOC-103).
+	 *
+	 * @throws EDocumentException EDOC-102 if {@code uri} is not a CDO document address; EDOC-103 if replacing was
+	 *                            cancelled; EDOC-404 if attachment content is not at hand; EDOC-501, EDOC-601 or
+	 *                            EDOC-603 if the server can't be used; EDOC-401 if the commit fails
+	 */
+	@Override
+	public synchronized EDocument create(URI uri, EObject root, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
+		if (root == null) {
+			throw new IllegalArgumentException("A new document needs a root element");
+		}
+		CdoAddress address = checkAddress(uri);
+		Session session = acquire(address, options);
+		CdoDocument document = new CdoDocument(this, address, session.cdo, options, false);
+		try {
+			if (document.exists()) {
+				EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
+			}
+			document.create(root, monitor(monitor));
+		} catch (EDocumentException | RuntimeException e) {
+			document.dispose();
+			release(address);
+			throw e;
+		}
+		openDocuments.put(document.getURI(), document);
+		return document;
+	}
+
+	/**
+	 * Open (SPI-03): opens a transaction, or a view with {@link EDocument#OPTION_READ_ONLY}, and loads the
+	 * resource. Objects load from the server as they are reached (ON-04). If the document is already open, returns
+	 * the open document (EDOC-105).
+	 *
+	 * @throws EDocumentException EDOC-101 if there is no resource at {@code uri}; EDOC-302 if it is empty;
+	 *                            EDOC-102, EDOC-501, EDOC-601 or EDOC-603
+	 */
+	@Override
+	public synchronized EDocument open(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		CdoAddress address = checkAddress(uri);
+		CdoDocument open = openDocuments.get(address.toURI());
+		if (open != null) {
+			return open;
+		}
+		Session session = acquire(address, options);
+		boolean readOnly = options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
+		CdoDocument document = new CdoDocument(this, address, session.cdo, options, readOnly);
+		try {
+			document.load(monitor(monitor));
+		} catch (EDocumentException | RuntimeException e) {
+			document.dispose();
+			release(address);
+			throw e;
+		}
+		openDocuments.put(document.getURI(), document);
+		return document;
+	}
+
+	/** Closes every session this engine opened. Open documents can no longer be used. */
+	public synchronized void dispose() {
+		for (CdoDocument document : new ArrayList<>(openDocuments.values())) {
+			document.dispose();
+		}
+		openDocuments.clear();
+		for (Session session : sessions.values()) {
+			LifecycleUtil.deactivate(session.cdo);
+		}
+		sessions.clear();
+		if (container != null) {
+			LifecycleUtil.deactivate(container);
+			container = null;
+		}
+	}
+
+	// --- For documents and the namespace ---
+
+	EDocumentEngines getEngines() {
+		return engines.get();
+	}
+
+	synchronized void moved(URI from, URI to, CdoDocument document) {
+		openDocuments.remove(from, document);
+		openDocuments.put(to, document);
+	}
+
+	synchronized void closed(CdoDocument document, CdoAddress address) {
+		openDocuments.remove(document.getURI(), document);
+		release(address);
+	}
+
+	CdoAddress checkAddress(URI uri) throws EDocumentException {
+		CdoAddress address = CdoAddress.parse(uri);
+		if (address == null || address.isRepository()) {
+			throw diagnostic(EDocumentError.INVALID_URI, uri).value("engine", getName()).toException();
+		}
+		return address;
+	}
+
+	EDocumentDiagnostic.Builder diagnostic(EDocumentError error, URI uri) {
+		return EDocumentDiagnostic.of(error).document(uri, getDisplayName(uri)).engine(ID);
+	}
+
+	/** One session per server and repository, counted by its users: open documents and namespace calls. */
+	private static final class Session {
+		final CDONet4jSession cdo;
+		int users;
+
+		Session(CDONet4jSession cdo) {
+			this.cdo = cdo;
+		}
+	}
+
+	/** @return the session for {@code address}, opening it if needed; {@link #release} it when done */
+	synchronized CDONet4jSession session(CdoAddress address, Map<String, ?> options) throws EDocumentException {
+		return acquire(address, options).cdo;
+	}
+
+	private Session acquire(CdoAddress address, Map<String, ?> options) throws EDocumentException {
+		EDocumentCredentialProvider provider = EDocumentCredentialProvider.from(options);
+		if (provider != null) {
+			lastProvider = provider;
+		}
+		Session session = sessions.get(address.sessionKey());
+		if (session == null || session.cdo.isClosed()) {
+			session = new Session(openSession(address, provider != null ? provider : lastProvider));
+			sessions.put(address.sessionKey(), session);
+			repositories.add(new CdoAddress(address.server(), address.repository(), List.of()).toURI());
+		}
+		session.users++;
+		return session;
+	}
+
+	synchronized void release(CdoAddress address) {
+		Session session = sessions.get(address.sessionKey());
+		if (session != null && --session.users <= 0) {
+			sessions.remove(address.sessionKey());
+			LifecycleUtil.deactivate(session.cdo);
+		}
+	}
+
+	/**
+	 * Opens a session, asking the credential provider when the server asks for a sign-in (SH-07, ON-08). A
+	 * refused password is reported to the provider, which is asked again, up to three times.
+	 */
+	private CDONet4jSession openSession(CdoAddress address, EDocumentCredentialProvider provider)
+			throws EDocumentException {
+		URI uri = address.toURI();
+		IConnector net4j;
+		try {
+			net4j = connector.connect(container(), address.server());
+		} catch (RuntimeException e) {
+			// Whatever the transport says, failing to connect is failing to reach the server, unless it timed out.
+			EDocumentException failure = failure(e, uri, address.server());
+			throw failure.getError() == EDocumentError.TIMED_OUT ? failure
+					: diagnostic(EDocumentError.SERVER_UNREACHABLE, uri).value("server", address.server()).cause(e)
+							.toException();
+		}
+		EDocumentDiagnostic reason = diagnostic(EDocumentError.SIGN_IN_NEEDED, uri).value("server", address.server())
+				.build();
+		for (int attempt = 1;; attempt++) {
+			EDocumentCredentialProvider.Request request = new EDocumentCredentialProvider.Request(ID, address.server(),
+					lastUser(address.server()), reason);
+			Asker asker = new Asker(provider, request);
+			CDONet4jSessionConfiguration configuration = CDONet4jUtil.createNet4jSessionConfiguration();
+			configuration.setConnector(net4j);
+			configuration.setRepositoryName(address.repository());
+			configuration.setCredentialsProvider(asker);
+			try {
+				CDONet4jSession session = configuration.openNet4jSession();
+				session.options().setPassiveUpdateEnabled(true); // ON-03
+				// Attachment values convert with Bindery's factory (02-engines.md, The Bindery types package).
+				session.getPackageRegistry().putEPackage(BinderyTypes.eINSTANCE);
+				if (asker.given != null) {
+					rememberUser(address.server(), asker.given.getUserName());
+					provider.accepted(request, asker.given);
+				}
+				return session;
+			} catch (RuntimeException e) {
+				if (asker.given != null && isSignInFailure(e)) {
+					provider.rejected(request, asker.given);
+					if (attempt < 3) {
+						continue;
+					}
+				}
+				if (asker.asked || isSignInFailure(e)) {
+					throw new EDocumentException(reason);
+				}
+				throw failure(e, uri, address.server());
+			} finally {
+				if (asker.given != null) {
+					asker.given.clear();
+				}
+			}
+		}
+	}
+
+	private synchronized String lastUser(String server) {
+		return lastUsers.get(server);
+	}
+
+	private synchronized void rememberUser(String server, String user) {
+		lastUsers.put(server, user);
+	}
+
+	/** Answers CDO's sign-in challenge with the credential provider (SH-07). */
+	private static final class Asker implements IPasswordCredentialsProvider {
+		private final EDocumentCredentialProvider provider;
+		private final EDocumentCredentialProvider.Request request;
+		volatile boolean asked;
+		volatile EDocumentCredentialProvider.Credentials given;
+
+		Asker(EDocumentCredentialProvider provider, EDocumentCredentialProvider.Request request) {
+			this.provider = provider;
+			this.request = request;
+		}
+
+		@Override
+		public boolean isInteractive() {
+			return true;
+		}
+
+		@Override
+		public IPasswordCredentials getCredentials() {
+			asked = true;
+			given = provider == null ? null : provider.ask(request);
+			if (given == null) {
+				return null;
+			}
+			// CDO keeps and clears its own copy; ours is cleared once the session is open or refused.
+			return new PasswordCredentials(given.getUserName(), given.getSecret().clone());
+		}
+	}
+
+	private static boolean isSignInFailure(Throwable e) {
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof SecurityException || t instanceof org.eclipse.net4j.util.security.NotAuthenticatedException
+					|| t instanceof org.eclipse.emf.cdo.common.util.NotAuthenticatedException) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Maps a failure to reach or use a server: a refused sign-in (EDOC-501), a server that doesn't answer (EDOC-603),
+	 * one that can't be reached (EDOC-601), or, failing those, a document that could not be read (EDOC-301).
+	 */
+	EDocumentException failure(Throwable e, URI uri, String server) {
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (isSignInFailure(t)) {
+				return diagnostic(EDocumentError.SIGN_IN_NEEDED, uri).value("server", server).cause(e).toException();
+			}
+			if (t instanceof TimeoutRuntimeException || t instanceof org.eclipse.net4j.util.io.IOTimeoutException) {
+				return diagnostic(EDocumentError.TIMED_OUT, uri).value("server", server).value("seconds", 30).cause(e)
+						.toException();
+			}
+			if (t instanceof ConnectorException || t instanceof ChannelException || t instanceof TransportException
+					|| t instanceof java.net.ConnectException) {
+				return diagnostic(EDocumentError.SERVER_UNREACHABLE, uri).value("server", server).cause(e).toException();
+			}
+		}
+		String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+		return diagnostic(EDocumentError.UNREADABLE, uri).value("detail", detail).cause(e).toException();
+	}
+
+	private synchronized IManagedContainer container() {
+		if (container == null) {
+			container = ContainerUtil.createContainer();
+			Net4jUtil.prepareContainer(container);
+			TCPUtil.prepareContainer(container);
+			CDONet4jUtil.prepareContainer(container);
+			LifecycleUtil.activate(container);
+		}
+		return container;
+	}
+
+	static Monitor monitor(Monitor monitor) {
+		return monitor != null ? monitor : new BasicMonitor();
+	}
+}

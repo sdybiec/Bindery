@@ -176,9 +176,9 @@ ON-05 (queries run on the server) and ON-06 (past commits and branches) are with
 
 ### CDO engine
 
-`CdoDocumentEngine` uses CDO's Net4j client (`org.eclipse.emf.cdo.net4j`), from CDO 4.28 in the Eclipse 2025-09 release, which the target platform takes from the release repository.
+`CdoDocumentEngine` uses CDO's Net4j client (`org.eclipse.emf.cdo.net4j`), from CDO 4.28 in the Eclipse 2025-09 release, which the target platform takes from the release repository. It reaches servers over Net4j's TCP transport, on CDO's port 2036 unless the URI names another; an application can give the engine a `CdoDocumentEngine.Connector` to connect another way, such as over SSL. A server that can't be reached fails with EDOC-601.
 
-**URIs (SPI-02).** A CDO document's URI is `cdo://<server>/<repository>/<path>`: the server's host, and port if not the default, then the repository name and the resource's path in the repository's resource tree, each segment percent-encoded. The namespace (SPI-01, SH-04) is that tree: CDO folders are folders, and CDO resources are documents. The display name is the resource's name.
+**URIs (SPI-02).** A CDO document's URI is `cdo://<server>/<repository>/<path>`: the server's host, and port if not the default, then the repository name and the resource's path in the repository's resource tree, each segment percent-encoded. The namespace (SPI-01, SH-04) is that tree: CDO folders are folders, and CDO resources are documents. Its roots are the repositories, `cdo://<server>/<repository>`, that the application names with `CdoDocumentEngine.addRepository` or that a document was created or opened in. The namespace's calls take no options, so a server that asks for a sign-in is answered by the credential provider that New or Open was last given. The display name is the resource's name.
 
 **Sessions and transactions (ON-01, ON-07).** The engine keeps one session per server, repository and user, opened by the first document that needs it and closed with the last. Each open document has its own transaction, so its edits commit or roll back as one unit. Objects load from the server as they are reached (ON-04), so a large CDO document needs no partitioning.
 
@@ -187,7 +187,7 @@ ON-05 (queries run on the server) and ON-06 (past commits and branches) are with
 | New | Creates the resource in a new transaction, adds the root element, and commits |
 | Open | Opens a transaction and loads the resource |
 | Save | Commits the transaction (ON-09) |
-| Save As... | Copies the model into a new resource in the same repository, in the document's transaction, and commits; the copies get new object IDs |
+| Save As... | Copies the model, with its uncommitted changes, into a new resource in the same repository and commits it; the copies get new object IDs. The document then shows the copy, and its uncommitted changes to the original are discarded. Another repository's URI fails with EDOC-102: that is Save On... |
 | Commit | The same as Save |
 | Rollback | Rolls back the transaction: every uncommitted change is discarded |
 | Close | As in [Closing with unsaved changes](#closing-with-unsaved-changes): Save commits, Discard rolls back; then the transaction closes |

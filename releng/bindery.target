@@ -19,6 +19,14 @@
       <unit id="org.eclipse.ui.ide" version="0.0.0"/>
       <!-- Cambium needs the SLF4J API (SPI-05). Its GenModel import is optional since 1.1.0. -->
       <unit id="slf4j.api" version="0.0.0"/>
+      <!-- The CDO engine (02-engines.md, CDO engine): CDO 4.28's Net4j client over TCP. The tests run a CDO server
+           in memory and reach it over Net4j's in-process (JVM) transport. -->
+      <unit id="org.eclipse.emf.cdo" version="0.0.0"/>
+      <unit id="org.eclipse.emf.cdo.net4j" version="0.0.0"/>
+      <unit id="org.eclipse.net4j.tcp" version="0.0.0"/>
+      <unit id="org.eclipse.emf.cdo.server" version="0.0.0"/>
+      <unit id="org.eclipse.emf.cdo.server.net4j" version="0.0.0"/>
+      <unit id="org.eclipse.net4j.jvm" version="0.0.0"/>
       <unit id="org.eclipse.equinox.launcher" version="0.0.0"/>
       <unit id="com.google.gson" version="0.0.0"/>
       <unit id="junit-jupiter-api" version="0.0.0"/>

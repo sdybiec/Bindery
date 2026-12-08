@@ -1,0 +1,17 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: %pluginName
+Bundle-Vendor: %providerName
+Bundle-SymbolicName: com.humanfactor.bindery.ui;singleton:=true
+Bundle-Version: 0.1.0.qualifier
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-Localization: plugin
+Require-Bundle: com.humanfactor.bindery.core;visibility:=reexport,
+ org.eclipse.jface;visibility:=reexport,
+ org.eclipse.equinox.common,
+ org.eclipse.ui;visibility:=reexport,
+ org.eclipse.core.runtime
+Export-Package: com.humanfactor.bindery.ui,
+ com.humanfactor.bindery.ui.dialogs,
+ com.humanfactor.bindery.ui.internal;x-friends:="com.humanfactor.bindery.ui.tests"
+Automatic-Module-Name: com.humanfactor.bindery.ui

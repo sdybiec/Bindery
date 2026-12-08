@@ -299,13 +299,27 @@ class XmiDocumentEngineTest {
 	}
 
 	@Test
-	void spi09_saveOnCopiesToTheTargetAndLeavesTheOriginal() throws Exception {
+	void spi09_saveOnCopiesToTheTargetAndClosesTheOriginal() throws Exception {
 		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
+		rename(doc, "Unsaved");
 		EDocument moved = doc.saveOn(uri("Moved.xmi"), Map.of(), null);
 		assertNotSame(doc, moved);
-		assertEquals("Main", moved.getRoot().eGet(name));
-		assertTrue(doc.isOpen());
+		assertEquals("Unsaved", moved.getRoot().eGet(name), "the target has the unsaved changes");
+		assertFalse(doc.isOpen(), "the original closes, as after Save As...");
 		assertTrue(Files.exists(dir.resolve("Moved.xmi")));
+		assertTrue(Files.readString(dir.resolve("Orders.xmi")).contains("name=\"Main\""),
+				"the original's file is left as it was");
+		assertNotSame(doc, engine.open(uri("Orders.xmi"), Map.of(), null), "it opens anew");
+	}
+
+	@Test
+	void spi09_aFailedSaveOnLeavesTheOriginalOpen() throws Exception {
+		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
+		engine.create(uri("Taken.xmi"), newLibrary("Other"), Map.of(), null);
+		rename(doc, "Unsaved");
+		assertThrows(EDocumentException.class, () -> doc.saveOn(uri("Taken.xmi"), Map.of(), null)); // EDOC-103
+		assertTrue(doc.isOpen());
+		assertTrue(doc.isSaveNeeded());
 	}
 
 	@Test

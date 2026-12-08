@@ -60,6 +60,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code != 'false') }}
     runs-on: ${{ matrix.os }}
+    # A clean build takes a few minutes; stop a hung one before it burns Actions minutes.
+    timeout-minutes: 25
     defaults:
       run:
         shell: bash
@@ -76,8 +78,14 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      # The UI tests open dialogs (com.humanfactor.bindery.ui.tests): on Linux they need a virtual display.
       - name: Build and test
-        run: mvn -B -ntp clean verify
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a mvn -B -ntp clean verify
+          else
+            mvn -B -ntp clean verify
+          fi
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v4

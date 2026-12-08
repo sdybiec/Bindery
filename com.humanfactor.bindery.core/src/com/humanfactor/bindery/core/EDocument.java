@@ -104,8 +104,9 @@ public interface EDocument {
 
 	/**
 	 * Save On... (SPI-09): stores the document on the engine that owns {@code uri}'s scheme, under that
-	 * URI, and returns the document there. What happens to this document afterward is an open question
-	 * (open-questions.md, Save On... and the original).
+	 * URI, and returns the document there. Then this document closes, discarding its changes, which the
+	 * new document has; as after Save As..., an editor goes on with the new document. If Save On... fails,
+	 * this document stays open as it was. If it succeeds but this document cannot close, it stays open.
 	 */
 	EDocument saveOn(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException;
 

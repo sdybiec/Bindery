@@ -26,6 +26,8 @@
     <module>com.humanfactor.bindery.core.tests</module>
     <module>com.humanfactor.bindery.engine.xmi</module>
     <module>com.humanfactor.bindery.engine.xmi.tests</module>
+    <module>com.humanfactor.bindery.ui</module>
+    <module>com.humanfactor.bindery.ui.tests</module>
   </modules>
 
   <build>
@@ -59,6 +61,9 @@
           <artifactId>tycho-surefire-plugin</artifactId>
           <version>${tycho.version}</version>
           <configuration>
+            <!-- Kill a test JVM that hangs (for example on a modal dialog) instead of
+                 letting it run until the CI job's own limit. -->
+            <forkedProcessTimeoutInSeconds>600</forkedProcessTimeoutInSeconds>
             <systemProperties>
               <!-- Tests check the code against the spec's machine-readable files. -->
               <bindery.spec.dir>${bindery.spec.dir}</bindery.spec.dir>

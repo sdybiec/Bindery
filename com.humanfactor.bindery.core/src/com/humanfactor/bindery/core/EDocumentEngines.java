@@ -146,7 +146,9 @@ public final class EDocumentEngines {
 	/**
 	 * Save On... (SPI-09): copies {@code source}'s root element to a new document at {@code target} on
 	 * whichever engine owns that URI, with the content of its attachments
-	 * ({@link EDocumentAttachments#OPTION_CONTENT_SOURCE}, FS-04). The source document is left as it was.
+	 * ({@link EDocumentAttachments#OPTION_CONTENT_SOURCE}, FS-04). Then {@code source} closes, discarding its
+	 * changes, which the new document has; its stored document is left as it was. If closing fails,
+	 * {@code source} stays open and the new document is still returned: the copy is made.
 	 *
 	 * @throws EDocumentException the target engine's own error, such as EDOC-103 if a document already
 	 *                            exists at {@code target}, EDOC-404 if it cannot store an
@@ -159,14 +161,21 @@ public final class EDocumentEngines {
 		// The target stores the content of every attachment value from the original's (FS-04).
 		Map<String, Object> createOptions = options == null ? new HashMap<>() : new HashMap<>(options);
 		createOptions.put(EDocumentAttachments.OPTION_CONTENT_SOURCE, source.getAttachments());
+		EDocument created;
 		try {
-			return engine.create(target, copy, createOptions, monitor);
+			created = engine.create(target, copy, createOptions, monitor);
 		} catch (RuntimeException e) {
 			throw EDocumentDiagnostic.of(EDocumentError.MOVE_FAILED)
 					.document(source.getURI(), source.getDisplayName()).engine(engine.getId())
 					.value("target", engine.getName()).value("detail", "the target engine stopped unexpectedly")
 					.cause(e).toException();
 		}
+		try {
+			source.close(EDocument.UnsavedChanges.DISCARD, options, monitor);
+		} catch (EDocumentException | RuntimeException e) {
+			// The original stays open, as isOpen() shows; the new document holds the model either way.
+		}
+		return created;
 	}
 
 	/** New (SPI-03) on whichever engine owns {@code uri}. */

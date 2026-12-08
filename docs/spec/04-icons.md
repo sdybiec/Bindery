@@ -29,7 +29,7 @@ Shown in the Save On... and Open From... dialogs, the namespace browser, and edi
 | Sync | Offline | Each offline engine's UI bundle |
 | Rollback | CDO | `com.humanfactor.bindery.engine.cdo.ui` |
 
-The offline engines share one drawing per action, so Commit looks the same on Vellum and EMFStore.
+The offline engines share one drawing per action, so Commit looks the same on Vellum and EMFStore. Until the Save On... and Open From... icons are drawn, both commands show the Bindery product mark.
 
 ## State overlays
 

@@ -23,10 +23,21 @@ Every persistence engine meets the ten requirements below. Code that depends onl
 - **SPI-05:** Open asks before upgrading (EDOC-202). Cancel fails Open, and the caller may then open the document read-only, which upgrades it in memory without asking again and never writes it over the original. A document newer than every version Cambium knows fails with EDOC-204. Upgrade failures are EDOC-203, and cancelling the upgrade's progress monitor is declining it (EDOC-202).
 - **SPI-06:** `EDocumentCommandStack`, in `com.humanfactor.bindery.core`, is a `CommandStack` that reports `isSaveNeeded()` and tells listeners when it changes, such as for an editor's dirty marker. Engines extend `BasicEDocumentCommandStack`, EMF's `BasicCommandStack` with those listeners; a partitioned document's stack also runs each command, Undo and Redo in a Tessera operation (FS-03). Changes no command made, such as an upgrade on Open (SPI-05), make a save needed through `markSaveNeeded()`. `EDocument.getCommandStack()` returns the stack. Editing domains are `AdapterFactoryEditingDomain`s; Bindery does not use EMF Transaction.
 - **SPI-08:** For documents that mix metamodels, the content type is the nsURI of the root element's EPackage.
-- **SPI-09:** Save On... carries the document's attachments (FS-04, SH-05) to the target engine as well as its model.
+- **SPI-09:** Save On... carries the document's attachments (FS-04, SH-05) to the target engine as well as its model. Once the target document exists, the original closes, discarding its changes, which the target has, and an editor goes on with the target document, as after Save As.... The original's stored document is left as it was. If Save On... fails, the original stays open with its changes; if the original cannot close, it stays open too, and Save On... still returns the target.
 
 ## Edit and editor code generation
 
-The framework extends EMF code generation for the edit and editor plug-ins. The generated components contribute New, Open, Save, Save As..., and Close actions to menus and toolbars, wired to the base SPI.
+The framework extends EMF code generation for the edit and editor plug-ins. The generated components contribute New, Open, Save, Save As..., Save On..., Open From..., and Close actions to menus and toolbars, wired to the base SPI (SPI-03, SPI-09, SPI-10).
 
 Because the generated actions call only the base SPI, the same generated editor works with any engine. Engine-specific actions, such as Vellum's Checkout or Commit, are contributed separately by that engine's client library.
+
+**Prompts.** `com.humanfactor.bindery.ui` asks the user through two small interfaces, so the actions run without dialogs in tests and headless code:
+
+- `EDocumentLocationChooser` chooses a document URI for New, Open, Save As..., Save On... and Open From..., by default with the namespace browser of the engines (SPI-01). It returns no URI when the user cancels.
+- `EDocumentCloseConfirmer` asks what to do with a document's unsaved changes on Close: Save, Discard, or Cancel ([Closing with unsaved changes](02-engines.md#closing-with-unsaved-changes)).
+
+Warnings partway through an action are answered by a warning handler ([03-errors.md](03-errors.md#rules-for-every-error)); the dialog version names the button that goes on after the action, such as Replace for EDOC-103 or Upgrade for EDOC-202. The actions show errors in a message that follows the Message voice rules, with the URI, code, and cause under Details.
+
+**Editors.** A generated editor implements `EDocumentEditor`: `getDocument()`, and `setDocument(document)`, which Save On... calls so the editor goes on with the new document. Its input is an `EDocumentEditorInput`, which holds the document's URI and, after Open From..., the open document. Two inputs with the same URI are equal, so the workbench reuses an editor that already shows the document. An editor registers the content types (SPI-08) it opens with the extension point `com.humanfactor.bindery.ui.editors`. Open From... opens the document, then the editor registered for its content type; if there is none, it closes the document again and says so.
+
+**Commands.** `com.humanfactor.bindery.ui` contributes the commands Save On... (`com.humanfactor.bindery.ui.saveOn`) and Open From... (`com.humanfactor.bindery.ui.openFrom`) to the File menu, after Save As... and after Open, and to the main toolbar. Save On... is enabled when the active editor is an `EDocumentEditor`.

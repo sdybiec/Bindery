@@ -20,16 +20,20 @@ import java.util.List;
 import java.util.Map;
 
 import org.eclipse.emf.cdo.CDOObject;
+import org.eclipse.emf.cdo.common.lock.CDOLockOwner;
+import org.eclipse.emf.cdo.common.lock.CDOLockState;
 import org.eclipse.emf.cdo.eresource.CDOResource;
 import org.eclipse.emf.cdo.eresource.CDOResourceNode;
 import org.eclipse.emf.cdo.net4j.CDONet4jSession;
 import org.eclipse.emf.cdo.session.CDOSessionInvalidationEvent;
+import org.eclipse.emf.cdo.session.remote.CDORemoteSession;
 import org.eclipse.emf.cdo.transaction.CDOTransaction;
 import org.eclipse.emf.cdo.transaction.CDOTransactionConflictEvent;
 import org.eclipse.emf.cdo.util.CDOUtil;
 import org.eclipse.emf.cdo.util.CommitConflictException;
 import org.eclipse.emf.cdo.util.CommitException;
 import org.eclipse.emf.cdo.util.LockTimeoutException;
+import org.eclipse.emf.cdo.util.OptimisticLockingException;
 import org.eclipse.emf.cdo.util.StaleRevisionLockException;
 import org.eclipse.emf.cdo.view.CDOView;
 import org.eclipse.emf.cdo.view.CDOViewInvalidationEvent;
@@ -46,6 +50,8 @@ import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
+import org.eclipse.emf.edit.provider.IItemLabelProvider;
+import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
 import org.eclipse.net4j.util.event.IEvent;
 import org.eclipse.net4j.util.event.IListener;
 
@@ -129,6 +135,8 @@ public final class CdoDocument implements EDocument {
 		this.attachments = new CdoAttachments(this, engine);
 		this.view = readOnly ? session.openView(resourceSet) : session.openTransaction(resourceSet);
 		view.addListener(viewListener);
+		// Other users' locks and unlocks reach the view's lock states (EDOC-704, the lock overlays of 04-icons.md).
+		view.options().setLockNotificationEnabled(true);
 		session.addListener(sessionListener);
 	}
 
@@ -406,6 +414,8 @@ public final class CdoDocument implements EDocument {
 			view.close();
 			view = session.openTransaction(resourceSet);
 			view.addListener(viewListener);
+		// Other users' locks and unlocks reach the view's lock states (EDOC-704, the lock overlays of 04-icons.md).
+		view.options().setLockNotificationEnabled(true);
 			readOnly = false;
 		} else {
 			transaction().rollback();
@@ -529,6 +539,10 @@ public final class CdoDocument implements EDocument {
 	private void commitTransaction(CDOTransaction transaction, Monitor monitor) throws EDocumentException {
 		// Only new and changed objects can hold values whose content the repository doesn't have yet; reading
 		// them all would load the whole model (ON-04).
+		EDocumentException locked = lockedByOthers(transaction);
+		if (locked != null) {
+			throw locked;
+		}
 		List<EObject> changed = new ArrayList<>();
 		transaction.getNewObjects().values().forEach(changed::add);
 		transaction.getDirtyObjects().values().forEach(changed::add);
@@ -539,7 +553,7 @@ public final class CdoDocument implements EDocument {
 			for (CDOResourceNode node : stored) {
 				EcoreUtil.remove(node);
 			}
-			throw commitFailure(e);
+			throw commitFailure(e, transaction);
 		}
 		if (transaction == view) {
 			stack().saveIsDone();
@@ -548,16 +562,81 @@ public final class CdoDocument implements EDocument {
 		attachments.saved();
 	}
 
-	private EDocumentException commitFailure(Exception e) {
+	/**
+	 * EDOC-704 (ON-02): a changed element that another user holds a lock on, which would make the commit wait for
+	 * the lock and then fail. The element is named by its item label, as the editor shows it, and the user by the
+	 * user ID their session signed in with.
+	 *
+	 * @return the failure to report, or {@code null} if no changed element is locked by another user
+	 */
+	private EDocumentException lockedByOthers(CDOTransaction transaction) {
+		for (CDOObject object : transaction.getDirtyObjects().values()) {
+			if (object.cdoWriteLock().isLockedByOthers() || object.cdoWriteOption().isLockedByOthers()
+					|| object.cdoReadLock().isLockedByOthers()) {
+				return engine.diagnostic(EDocumentError.LOCKED, uri).value("element", label(object))
+						.value("user", lockOwner(object.cdoLockState())).toException();
+			}
+		}
+		return null;
+	}
+
+	/** Labels elements whose model has no item providers, as EMF's reflective editor does. */
+	private static final AdapterFactory REFLECTIVE = new ReflectiveItemProviderAdapterFactory();
+
+	/** @return the element's item label, as the editor shows it, or "An element" if it has none */
+	private String label(EObject object) {
+		Object provider = adapterFactory.adapt(object, IItemLabelProvider.class);
+		if (!(provider instanceof IItemLabelProvider)) {
+			provider = REFLECTIVE.adapt(object, IItemLabelProvider.class);
+		}
+		String text = provider instanceof IItemLabelProvider p ? p.getText(object) : null;
+		return text == null || text.isBlank() ? "An element" : text;
+	}
+
+	/** @return the user ID of the session that holds a lock in {@code state}, or "another user" */
+	private String lockOwner(CDOLockState state) {
+		List<CDOLockOwner> owners = new ArrayList<>();
+		if (state != null) {
+			if (state.getWriteLockOwner() != null) {
+				owners.add(state.getWriteLockOwner());
+			}
+			if (state.getWriteOptionOwner() != null) {
+				owners.add(state.getWriteOptionOwner());
+			}
+			owners.addAll(state.getReadLockOwners());
+		}
+		for (CDOLockOwner owner : owners) {
+			if (owner.getSessionID() == session.getSessionID()) {
+				continue;
+			}
+			try {
+				for (CDORemoteSession remote : session.getRemoteSessionManager().getRemoteSessions()) {
+					if (remote.getSessionID() == owner.getSessionID() && remote.getUserID() != null
+							&& !remote.getUserID().isEmpty()) {
+						return remote.getUserID();
+					}
+				}
+			} catch (RuntimeException e) {
+				// The lock is the news; who holds it is a courtesy.
+			}
+		}
+		return "another user";
+	}
+
+	private EDocumentException commitFailure(Exception e, CDOTransaction transaction) {
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof CommitConflictException) {
 				String user = lastCommitter;
 				return engine.diagnostic(EDocumentError.COMMIT_REFUSED, uri)
 						.value("user", user == null || user.isEmpty() ? "another user" : user).cause(e).toException();
 			}
-			if (t instanceof LockTimeoutException || t instanceof StaleRevisionLockException) {
-				return engine.diagnostic(EDocumentError.LOCKED, uri).value("element", "An element")
-						.value("user", "another user").cause(e).toException();
+			if (t instanceof LockTimeoutException || t instanceof StaleRevisionLockException
+					|| t instanceof OptimisticLockingException) {
+				// Another user locked a changed element after the check before the commit.
+				EDocumentException locked = lockedByOthers(transaction);
+				return locked != null ? locked
+						: engine.diagnostic(EDocumentError.LOCKED, uri).value("element", "An element")
+								.value("user", "another user").cause(e).toException();
 			}
 		}
 		if (e instanceof RuntimeException runtime) {

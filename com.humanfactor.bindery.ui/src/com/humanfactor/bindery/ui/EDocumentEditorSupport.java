@@ -27,6 +27,7 @@ import com.humanfactor.bindery.core.EDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocumentCommandStack.SaveNeededListener;
 import com.humanfactor.bindery.core.EDocumentEngines;
 import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.core.EDocumentListener;
 import com.humanfactor.bindery.ui.EDocumentCloseConfirmer.Answer;
 import com.humanfactor.bindery.ui.dialogs.EDocumentDialogs;
 
@@ -52,14 +53,25 @@ public class EDocumentEditorSupport {
 	private CommandStackListener commandStackListener;
 	private Runnable dirtyChanged;
 	private final SaveNeededListener saveNeededListener = (stack, saveNeeded) -> fireDirtyChanged();
+	private EDocumentRecentDocuments recentDocuments;
+	/** Save and Save As... put the document first on the recent list (SPI-11). */
+	private final EDocumentListener documentListener = new EDocumentListener() {
+		@Override
+		public void saved(EDocument saved) {
+			if (recentDocuments != null) {
+				recentDocuments.add(saved);
+			}
+		}
+	};
 
 	/**
 	 * @param engines          the engines that open the editor's input
 	 * @param chooser          chooses the URI for Save As...
 	 * @param confirmer        asks about unsaved changes on Close
 	 * @param options          the options every action passes to the SPI, such as
-	 *                         {@link EDocument#OPTION_WARNING_HANDLER} and
-	 *                         {@link EDocument#OPTION_ADAPTER_FACTORY_PROVIDER}; may be empty
+	 *                         {@link EDocument#OPTION_WARNING_HANDLER},
+	 *                         {@link EDocument#OPTION_ADAPTER_FACTORY_PROVIDER} and
+	 *                         {@link EDocument#OPTION_CREDENTIAL_PROVIDER}; may be empty
 	 * @param errors           reports failures to the user
 	 * @param workbenchClosing whether the workbench is shutting down, when Close leaves the prompt to the
 	 *                         workbench's one list of unsaved documents (02-engines.md, Application shutdown)
@@ -76,19 +88,34 @@ public class EDocumentEditorSupport {
 	}
 
 	/**
-	 * The support a generated editor uses: the default engine registry, dialogs on the editor's shell, and
-	 * the editor's adapter factory for the document's editing domain (SPI-06).
+	 * The support a generated editor uses: the default engine registry, dialogs on the editor's shell, the
+	 * workbench's sign-in (SH-07) and recent documents, and the editor's adapter factory for the document's
+	 * editing domain (SPI-06).
 	 */
 	public static EDocumentEditorSupport forEditor(IEditorPart editor, AdapterFactoryProvider adapterFactories) {
 		Supplier<Shell> shell = () -> editor.getSite() == null ? null : editor.getSite().getShell();
 		Map<String, Object> options = new HashMap<>();
 		options.put(EDocument.OPTION_WARNING_HANDLER, EDocumentDialogs.warningHandler(shell));
+		options.put(EDocument.OPTION_CREDENTIAL_PROVIDER, EDocumentDialogs.credentialProvider(shell));
 		if (adapterFactories != null) {
 			options.put(EDocument.OPTION_ADAPTER_FACTORY_PROVIDER, adapterFactories);
 		}
-		return new EDocumentEditorSupport(EDocumentEngines.getDefault(), EDocumentDialogs.locationChooser(shell),
-				EDocumentDialogs.closeConfirmer(shell), options, e -> EDocumentDialogs.showError(shell.get(), e),
+		EDocumentEditorSupport support = new EDocumentEditorSupport(EDocumentEngines.getDefault(),
+				EDocumentDialogs.locationChooser(shell), EDocumentDialogs.closeConfirmer(shell), options, e -> EDocumentDialogs.showError(shell.get(), e),
 				() -> PlatformUI.isWorkbenchRunning() && PlatformUI.getWorkbench().isClosing());
+		support.setRecentDocuments(EDocumentRecentDocuments.getDefault());
+		return support;
+	}
+
+	/**
+	 * Keeps the documents this editor opens and saves on the File menu's recent list (01-base-spi.md, Recent
+	 * documents); {@code null}, the default for the constructor, keeps none.
+	 */
+	public void setRecentDocuments(EDocumentRecentDocuments recentDocuments) {
+		this.recentDocuments = recentDocuments;
+		if (recentDocuments != null && document != null && document.isOpen()) {
+			recentDocuments.add(document);
+		}
 	}
 
 	/**
@@ -271,6 +298,9 @@ public class EDocumentEditorSupport {
 		detach();
 		document = next;
 		attach();
+		if (recentDocuments != null && document != null && document.isOpen()) {
+			recentDocuments.add(document);
+		}
 	}
 
 	private void attach() {
@@ -282,6 +312,7 @@ public class EDocumentEditorSupport {
 			stack.addCommandStackListener(commandStackListener);
 		}
 		stack.addSaveNeededListener(saveNeededListener);
+		document.addListener(documentListener);
 	}
 
 	private void detach() {
@@ -293,6 +324,7 @@ public class EDocumentEditorSupport {
 			stack.removeCommandStackListener(commandStackListener);
 		}
 		stack.removeSaveNeededListener(saveNeededListener);
+		document.removeListener(documentListener);
 	}
 
 	private void fireDirtyChanged() {

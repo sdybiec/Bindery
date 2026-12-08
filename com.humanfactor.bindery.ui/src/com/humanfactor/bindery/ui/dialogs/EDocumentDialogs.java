@@ -20,6 +20,7 @@ import com.humanfactor.bindery.core.EDocumentWarningHandler.Decision;
 import com.humanfactor.bindery.ui.EDocumentCloseConfirmer;
 import com.humanfactor.bindery.ui.EDocumentCloseConfirmer.Answer;
 import com.humanfactor.bindery.ui.EDocumentLocationChooser;
+import com.humanfactor.bindery.ui.EDocumentSignIn;
 
 /**
  * The dialog versions of the prompts {@link com.humanfactor.bindery.ui.EDocumentActions} uses (01-base-spi.md,
@@ -69,6 +70,36 @@ public final class EDocumentDialogs {
 		String verb = CONTINUE_VERBS.getOrDefault(warning.getError(), "Continue");
 		return new MessageDialog(shell, warning.getError().getCatalogName(), null, warning.getMessage(),
 				MessageDialog.WARNING, 0, verb, "Cancel");
+	}
+
+	/**
+	 * @return a sign-in prompt (SH-07) that asks in an {@link EDocumentSignInDialog}. It may be called from any
+	 *         thread: it asks on the display's thread.
+	 */
+	public static EDocumentSignIn.Prompt signIn(Supplier<Shell> shell) {
+		return request -> {
+			EDocumentSignIn.Answer[] answer = { null };
+			Display display = Display.getDefault();
+			Runnable ask = () -> {
+				EDocumentSignInDialog dialog = new EDocumentSignInDialog(shell.get(), request);
+				dialog.open();
+				answer[0] = dialog.getAnswer();
+			};
+			if (Display.getCurrent() == display) {
+				ask.run();
+			} else {
+				display.syncExec(ask);
+			}
+			return answer[0];
+		};
+	}
+
+	/**
+	 * @return the workbench's credential provider (SH-07): remembered passwords from Eclipse secure storage,
+	 *         else the sign-in dialog
+	 */
+	public static EDocumentSignIn credentialProvider(Supplier<Shell> shell) {
+		return new EDocumentSignIn(signIn(shell), EDocumentSignIn.PasswordStore.secureStorage());
 	}
 
 	/** @return a chooser that asks in an {@link EDocumentLocationDialog} over the shell {@code shell} gives */

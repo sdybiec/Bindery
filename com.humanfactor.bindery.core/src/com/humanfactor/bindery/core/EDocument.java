@@ -38,6 +38,12 @@ public interface EDocument {
 	 */
 	String OPTION_READ_ONLY = "com.humanfactor.bindery.core.readOnly";
 
+	/**
+	 * Option for New, Open and Save On... on shared engines (SH-07): the {@link EDocumentCredentialProvider}
+	 * to ask when the server needs a sign-in.
+	 */
+	String OPTION_CREDENTIAL_PROVIDER = "com.humanfactor.bindery.core.credentialProvider";
+
 	/** @return the document's URI (SPI-02); its scheme names the owning engine */
 	URI getURI();
 

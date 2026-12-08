@@ -64,6 +64,17 @@ public class OpenFromHandler extends AbstractHandler {
 		if (document == null) {
 			return null;
 		}
+		return showInEditor(document, editors, opener, noEditor);
+	}
+
+	/**
+	 * Opens the editor registered for {@code document}'s content type on it. If there is none, the document
+	 * closes again and {@code noEditor} is told.
+	 *
+	 * @return the document, or {@code null} if no editor could show it
+	 */
+	public static EDocument showInEditor(EDocument document, EDocumentEditors editors, EditorOpener opener,
+			java.util.function.Consumer<EDocument> noEditor) throws EDocumentException, PartInitException {
 		String editorId = editors.getEditorId(document.getContentType());
 		if (editorId == null) {
 			document.close(EDocument.UnsavedChanges.DISCARD, java.util.Map.of(), null);

@@ -36,6 +36,12 @@ public final class WorkbenchActions {
 		}
 		return new EDocumentActions(engines, local, EDocumentDialogs.locationChooser(shell),
 				EDocumentDialogs.closeConfirmer(shell),
-				Map.of(EDocument.OPTION_WARNING_HANDLER, EDocumentDialogs.warningHandler(shell)));
+				options(shell));
+	}
+
+	/** @return the options the workbench's actions pass to the SPI: its warning dialogs and sign-in (SH-07) */
+	public static Map<String, ?> options(Supplier<Shell> shell) {
+		return Map.of(EDocument.OPTION_WARNING_HANDLER, EDocumentDialogs.warningHandler(shell),
+				EDocument.OPTION_CREDENTIAL_PROVIDER, EDocumentDialogs.credentialProvider(shell));
 	}
 }

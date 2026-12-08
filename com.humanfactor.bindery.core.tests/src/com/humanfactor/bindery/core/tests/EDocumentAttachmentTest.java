@@ -11,6 +11,7 @@ package com.humanfactor.bindery.core.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -19,7 +20,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
+import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.impl.EPackageImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.junit.jupiter.api.Test;
 
@@ -90,6 +93,17 @@ class EDocumentAttachmentTest {
 		String text = EcoreUtil.convertToString(BinderyTypes.ATTACHMENT, value);
 		assertEquals(value.toString(), text);
 		assertEquals(value, EcoreUtil.createFromString(BinderyTypes.ATTACHMENT, text));
+	}
+
+	/**
+	 * SH-05: the types package looks like installed code, not a dynamic model, to frameworks that store models.
+	 * CDO replaces the factory of every package whose class is exactly {@link EPackageImpl}, which would lose
+	 * the text form, and needs a package to be in a resource to send it to the server.
+	 */
+	@Test
+	void sh05_typesPackageIsNotADynamicPackage() {
+		assertNotSame(EPackageImpl.class, BinderyTypes.eINSTANCE.getClass());
+		assertEquals(URI.createURI(BinderyTypes.NS_URI), BinderyTypes.eINSTANCE.eResource().getURI());
 	}
 
 	@Test

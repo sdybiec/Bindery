@@ -15,6 +15,7 @@ import org.eclipse.emf.ecore.EDataType;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.impl.EFactoryImpl;
+import org.eclipse.emf.ecore.impl.EPackageImpl;
 
 import com.humanfactor.bindery.core.EDocumentAttachment;
 
@@ -42,7 +43,7 @@ public final class BinderyTypes {
 
 	static {
 		EcoreFactory ecore = EcoreFactory.eINSTANCE;
-		EPackage pkg = ecore.createEPackage();
+		Package pkg = new Package();
 		pkg.setName("types");
 		pkg.setNsPrefix("bindery");
 		pkg.setNsURI(NS_URI);
@@ -52,6 +53,7 @@ public final class BinderyTypes {
 		attachment.setInstanceClass(EDocumentAttachment.class);
 		attachment.setSerializable(true);
 		pkg.getEClassifiers().add(attachment);
+		pkg.createResource(NS_URI);
 		ATTACHMENT = attachment;
 		eINSTANCE = pkg;
 		EPackage.Registry.INSTANCE.putIfAbsent(NS_URI, pkg);
@@ -82,6 +84,20 @@ public final class BinderyTypes {
 			} else {
 				INLINE.set(outer);
 			}
+		}
+	}
+
+	/**
+	 * The package's own class, as a generated package has, and in a resource under its namespace URI. Other
+	 * frameworks treat it as installed code rather than a dynamic model: CDO replaces the factory of a package
+	 * whose class is exactly {@link EPackageImpl}, which would drop the text form below, and saves a package's
+	 * resource with every model that uses it.
+	 */
+	private static final class Package extends EPackageImpl {
+
+		@Override
+		protected org.eclipse.emf.ecore.resource.Resource createResource(String uri) {
+			return super.createResource(uri);
 		}
 	}
 

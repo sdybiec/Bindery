@@ -81,7 +81,7 @@ Engines write references. A value read in the `data:` form is held like content 
 - **Save On... (SPI-09)** gives the target engine the content of every attachment value in the model. Content the target cannot store fails Save On... with EDOC-404 on the target, and the original is unchanged.
 - **Export.** The option `XmiDocumentEngine.OPTION_INLINE_ATTACHMENTS`, on Save As... and Save On... to XMI, writes every value in the `data:` form instead, for a single self-contained file to hand to another tool. It applies when the result is one file; a partitioned result keeps references. The document keeps the content apart, and its next Save without the option writes the folder and references. Base64 makes such a file about a third larger than its content, and it is written in memory, so it suits small attachments.
 
-**Shared engines (SH-05).** Each shared engine keeps attachment content in a store keyed by the same digest, so identical content is stored once per repository, and keeps a local cache of the content it has read. Vellum's content-addressed `BlobStore` (EMFStore-NG specification, §14.6) uses the same digest. How the engines keep content that only model attributes refer to, and how CDO stores it, are open ([open-questions.md](open-questions.md)).
+**Shared engines (SH-05).** Each shared engine keeps attachment content in a store keyed by the same digest, so identical content is stored once per repository, and keeps a local cache of the content it has read. Vellum's content-addressed `BlobStore` (EMFStore-NG specification, §14.6) uses the same digest. Vellum and CDO keep content that only model attributes refer to under a reserved folder of the namespace (Vellum engine, CDO engine).
 
 **Files in the namespace.** Attachments belong to objects. A file kept beside documents in a shared engine's namespace (SH-04), such as Vellum's `File` nodes, is a different thing, and is not an attachment in this sense.
 
@@ -165,26 +165,56 @@ An online sharable engine assumes a reliable connection to its server and gives 
 | ID | Requirement |
 | --- | --- |
 | ON-01 | Groups each user's edits into a transaction that commits or rolls back as one unit. |
-| ON-02 | Locks objects, optimistically or pessimistically, and refuses conflicting commits. |
+| ON-02 | Refuses commits that conflict with changes already committed, and reports locks other users hold. |
 | ON-03 | Pushes each committed change to every connected client in near real time. |
 | ON-04 | Loads objects from the server only when they are needed, so large models need no partitioning. |
-| ON-05 | Runs queries on the server, so clients can find elements without loading the whole model. |
-| ON-06 | Lets users read a document as it stood at any past commit, and work on branches. |
 | ON-07 | Implements Open and Close by opening and closing server sessions and views. |
 | ON-08 | Authenticates users and controls their access to documents. |
 | ON-09 | Adds Commit and Rollback beyond NOSSC. Save also commits the current transaction. |
 
-ON-01 through ON-07 reflect what CDO typically provides. Requirements the framework does not plan to expose should be removed.
+ON-05 (queries run on the server) and ON-06 (past commits and branches) are withdrawn: CDO provides them, but Bindery does not expose them until an application needs them. Their IDs are not reused.
+
+### CDO engine
+
+`CdoDocumentEngine` uses CDO's Net4j client (`org.eclipse.emf.cdo.net4j`), from CDO 4.28 in the Eclipse 2025-09 release, which the target platform takes from the release repository.
+
+**URIs (SPI-02).** A CDO document's URI is `cdo://<server>/<repository>/<path>`: the server's host, and port if not the default, then the repository name and the resource's path in the repository's resource tree, each segment percent-encoded. The namespace (SPI-01, SH-04) is that tree: CDO folders are folders, and CDO resources are documents. The display name is the resource's name.
+
+**Sessions and transactions (ON-01, ON-07).** The engine keeps one session per server, repository and user, opened by the first document that needs it and closed with the last. Each open document has its own transaction, so its edits commit or roll back as one unit. Objects load from the server as they are reached (ON-04), so a large CDO document needs no partitioning.
+
+| Action | CDO |
+| --- | --- |
+| New | Creates the resource in a new transaction, adds the root element, and commits |
+| Open | Opens a transaction and loads the resource |
+| Save | Commits the transaction (ON-09) |
+| Save As... | Copies the model into a new resource in the same repository, in the document's transaction, and commits; the copies get new object IDs |
+| Commit | The same as Save |
+| Rollback | Rolls back the transaction: every uncommitted change is discarded |
+| Close | As in [Closing with unsaved changes](#closing-with-unsaved-changes): Save commits, Discard rolls back; then the transaction closes |
+
+**Conflicts and locks (ON-02, SH-02).** The engine uses CDO's optimistic control. A commit that conflicts with changes another user committed first is refused with EDOC-701, and the transaction keeps its changes, so the user can Rollback, or reload and reapply them. Bindery takes no locks itself. A commit refused because another user, through another application, holds a write lock fails with EDOC-704, and the Locked by someone else overlay shows locks that others hold; Locked by you shows locks the application took through CDO.
+
+**Changes from other users (ON-03, SH-06).** Sessions receive each commit as it happens (CDO passive updates). The document's listeners hear `updated` (SPI-11), and an element whose incoming change conflicts with an uncommitted change is `CONFLICT` (SH-08).
+
+**Element state (SH-08).** `NEW` and `CHANGED` are CDO's new and dirty states, `CONFLICT` is its conflict state, and `NOT_LOADED` is a proxy the transaction has not fetched; other loaded objects are `CLEAN`.
+
+**Sign-in (ON-08, SH-07).** The session's credentials come from the credential provider; a refused sign-in is EDOC-501.
+
+**Upgrading (SPI-05).** CDO keeps each object under the package version it was committed with, and the repository keeps every version's package. When Open finds a document under an older version of its metamodel, the engine asks first (EDOC-202), as the XMI engine does. Cambium then upgrades an XMI copy of the document in memory, and the upgraded objects replace the old ones in the document's transaction, so the document needs a save and reports `isUpgradeNeeded()`. Save commits the upgrade; Close with Discard rolls it back and leaves the document as it was. Read-only (`OPTION_READ_ONLY`) shows the upgraded objects without replacing anything. The upgraded objects have new object IDs, so references from other documents into the old ones report EDOC-303, as after the XMI engine's whole upgrade.
+
+**Attachments (SH-05).** The engine keeps each attachment's content as a CDO binary resource named by its SHA-256 digest in the reserved folder `.bindery/attachments` of the repository, which the namespace hides. CDO stores identical content once. The attribute holds the value's reference text (FS-04, Text form), so models need nothing CDO-specific and move between engines with Save On.... CDO deletes no stored content, even when no binary resource refers to it any more; removing content no value refers to is the open question on unreferenced attachment content.
+
+**The Bindery types package.** The engine registers the Bindery types package in each session, so attachment values convert with Bindery's factory. The package has its own class and resource, as a generated package does, because CDO replaces the factory of a dynamic package with its own.
 
 ## Closing with unsaved changes
 
-Close never discards changes silently. When a document has unsaved changes, Close asks the user to Save, Discard, or Cancel, and each engine carries out the choice as below. These behaviors are proposed and need confirmation.
+Close never discards changes silently. When a document has unsaved changes, Close asks the user to Save, Discard, or Cancel, and each engine carries out the choice as below. The CDO row is confirmed; the others are proposed and need confirmation.
 
 | Engine | Unsaved means | Save, then close | Discard, then close | Locks | If saving fails |
 | --- | --- | --- | --- | --- | --- |
 | Filesystem (XMI) | Edits not yet written to disk, in any Tessera partition or attachment | Writes every changed partition and attachment, then unloads | Unloads; files on disk are unchanged | None held | Close is cancelled; the document stays open with its changes |
 | Offline (Vellum, EMFStore) | Edits not yet saved to the local workspace | Saves to the local workspace; does not commit to the server | Reverts to the last local save | None held; conflicts are merged later | Close is cancelled; the document stays open with its changes |
-| Online (CDO) | Edits in the open transaction | Commits the transaction, releases its locks, and closes the view | Rolls back the transaction, releases its locks, and closes the view | Released by the commit or rollback | Close is cancelled; the user can retry, resolve the conflict, or use Save On... to keep the edits in a local file |
+| Online (CDO) | Edits in the open transaction | Commits the transaction, releases any locks it holds, and closes it | Rolls back the transaction, releases any locks it holds, and closes it | Bindery takes none; any the application took are released by the commit or rollback | Close is cancelled; the user can retry, resolve the conflict, or use Save On... to keep the edits in a local file |
 
 - **Offline local saves.** Changes saved locally but not yet committed stay in the workspace after Close and show as pending the next time the document opens. Close never commits to the server.
 - **CDO without a connection.** If the connection drops, the open transaction cannot commit. Save On... (SPI-09) to a local XMI file keeps the edits.

@@ -74,13 +74,11 @@
 
     <text x="528" y="456" font-size="13" font-weight="600">Online sharable (CDO)</text>
     <text x="528" y="472">ON-01 Transactions</text>
-    <text x="528" y="488">ON-02 Locking</text>
+    <text x="528" y="488">ON-02 Conflicting commits refused</text>
     <text x="528" y="504">ON-03 Live change notification</text>
     <text x="528" y="520">ON-04 On-demand loading</text>
-    <text x="528" y="536">ON-05 Server-side query</text>
-    <text x="528" y="552">ON-06 Audit views, branches</text>
-    <text x="528" y="568">ON-07 Sessions and views</text>
-    <text x="528" y="584">ON-08 Auth and access control</text>
-    <text x="528" y="600">ON-09 Commit and Rollback</text>
+    <text x="528" y="536">ON-07 Sessions and views</text>
+    <text x="528" y="552">ON-08 Auth and access control</text>
+    <text x="528" y="568">ON-09 Commit and Rollback</text>
   </g>
 </svg>

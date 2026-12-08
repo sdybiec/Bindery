@@ -121,7 +121,7 @@ Test bundles add `.tests` to the bundle they test. Java packages start with the 
 | XMI | `file:` and `platform:/resource` |
 | Vellum | `vellum://<server>/<project>/<model>` |
 | EMFStore | `emfstore:` |
-| CDO | `cdo:` |
+| CDO | `cdo://<server>/<repository>/<path>` |
 
 ### Identifiers in documents
 

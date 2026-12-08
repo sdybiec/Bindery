@@ -2,7 +2,9 @@
 
 Bindery draws only the icons Eclipse lacks. New, Open, Save, Save As..., and Close use the Eclipse platform's shared images, so generated editors look native.
 
-Every Bindery icon is drawn as SVG and exported at 16 px and 32 px (for high-resolution screens), with light and dark theme variants. State overlays are 7 × 8 px and sit in the standard Eclipse decorator corners. The product mark and the 16 px icon already exist in [docs/brand](../brand/USAGE.md).
+Every Bindery icon is drawn as SVG and exported at 16 px and 32 px (for high-resolution screens), with light and dark theme variants. State overlays are 7 × 8 px and sit in the standard Eclipse decorator corners. The product mark and the 16 px icon already exist in [docs/brand](../brand/USAGE.md). Icons follow the brand's colors and its one-orange-element rule.
+
+The drawings are in `docs/brand/icons` (`<name>.svg` and `<name>-dark.svg`), written with the PNGs by `tools/brand/export_icons.mjs`. A bundle ships them in its `icons` folder as `<name>.png` and `<name>@2x.png`, with the dark variants in `icons/dark`. `EDocumentImages` in `com.humanfactor.bindery.ui` gives them to code; it uses the dark variants when the list background is dark, and an engine's UI bundle registers its engine icon with it. Engines without an icon show the product mark.
 
 ## Engine icons
 
@@ -29,7 +31,7 @@ Shown in the Save On... and Open From... dialogs, the namespace browser, and edi
 | Sync | Offline | Each offline engine's UI bundle |
 | Rollback | CDO | `com.humanfactor.bindery.engine.cdo.ui` |
 
-The offline engines share one drawing per action, so Commit looks the same on Vellum and EMFStore. Until the Save On... and Open From... icons are drawn, both commands show the Bindery product mark.
+The offline engines share one drawing per action, so Commit looks the same on Vellum and EMFStore. Save On... draws an arrow carrying the document down into a store, and Open From... one bringing it up out of a store.
 
 ## State overlays
 

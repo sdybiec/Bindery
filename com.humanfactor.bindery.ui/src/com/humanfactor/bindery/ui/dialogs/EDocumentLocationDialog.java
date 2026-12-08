@@ -16,23 +16,29 @@ import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.TitleAreaDialog;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
+import org.eclipse.jface.resource.JFaceResources;
+import org.eclipse.jface.resource.LocalResourceManager;
 import org.eclipse.jface.viewers.IElementComparer;
 import org.eclipse.jface.viewers.ITreeContentProvider;
 import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
+import org.eclipse.ui.ISharedImages;
+import org.eclipse.ui.PlatformUI;
 
 import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocumentEngine;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentNamespace;
+import com.humanfactor.bindery.ui.EDocumentImages;
 import com.humanfactor.bindery.ui.EDocumentLocationChooser.Purpose;
 import com.humanfactor.bindery.ui.EDocumentLocationChooser.Request;
 
@@ -128,7 +134,20 @@ public class EDocumentLocationDialog extends TitleAreaDialog {
 		tree.getTree().setData(CONTROL_ID, TREE_ID);
 		tree.setComparer(new UriComparer());
 		tree.setContentProvider(new NamespaceContentProvider());
+		LocalResourceManager images = new LocalResourceManager(JFaceResources.getResources(), tree.getControl());
 		tree.setLabelProvider(new LabelProvider() {
+			@Override
+			public Image getImage(Object element) {
+				// Folders as the platform draws them; documents with their engine's icon (04-icons.md).
+				URI uri = (URI) element;
+				if (isContainer(uri)) {
+					return PlatformUI.isWorkbenchRunning()
+							? PlatformUI.getWorkbench().getSharedImages().getImage(ISharedImages.IMG_OBJ_FOLDER)
+							: null;
+				}
+				return engine == null ? null : images.create(EDocumentImages.getDefault().getEngineImage(engine.getId()));
+			}
+
 			@Override
 			public String getText(Object element) {
 				URI uri = (URI) element;

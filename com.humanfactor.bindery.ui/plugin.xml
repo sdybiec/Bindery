@@ -26,9 +26,9 @@
    </extension>
 
    <extension point="org.eclipse.ui.commandImages">
-      <!-- The product mark until the Save On... and Open From... icons are drawn (04-icons.md). -->
-      <image commandId="com.humanfactor.bindery.ui.saveOn" icon="icons/bindery_16.png"/>
-      <image commandId="com.humanfactor.bindery.ui.openFrom" icon="icons/bindery_16.png"/>
+      <!-- 04-icons.md, Action icons; drawn in docs/brand/icons. -->
+      <image commandId="com.humanfactor.bindery.ui.saveOn" icon="icons/save_on.png"/>
+      <image commandId="com.humanfactor.bindery.ui.openFrom" icon="icons/open_from.png"/>
    </extension>
 
    <extension point="org.eclipse.ui.menus">

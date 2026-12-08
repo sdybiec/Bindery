@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Installs Bindery's core, UI, and XMI engine (00-overview.md, Bundles and build artifacts).
+     The license is not chosen yet (open-questions.md, License), so the feature names none. -->
+<feature
+      id="com.humanfactor.bindery.feature"
+      label="%featureName"
+      version="0.1.0.qualifier"
+      provider-name="%providerName">
+
+   <description url="https://github.com/sdybiec/Bindery">
+      %description
+   </description>
+
+   <plugin
+         id="com.humanfactor.bindery.core"
+         version="0.0.0"/>
+
+   <plugin
+         id="com.humanfactor.bindery.ui"
+         version="0.0.0"/>
+
+   <plugin
+         id="com.humanfactor.bindery.engine.xmi"
+         version="0.0.0"/>
+
+</feature>

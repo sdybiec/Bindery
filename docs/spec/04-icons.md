@@ -8,7 +8,7 @@ The drawings are in `docs/brand/icons` (`<name>.svg` and `<name>-dark.svg`), wri
 
 ## Engine icons
 
-Shown in the Save On... and Open From... dialogs, the namespace browser, and editor tabs.
+Shown in the Save On... and Open From... dialogs, the namespace browser, and editor tabs. A generated editor's tab shows its document's engine icon with the document overlays below, through `EDocumentEditorSupport.setTitleImageListener`, and redraws it when they change.
 
 | Icon | Bundle |
 | --- | --- |
@@ -63,3 +63,5 @@ Shared engines report each element's state (SH-08); editors mark tree and table 
 | Not loaded | `NOT_LOADED` | Not yet fetched from the server | Bottom left |
 
 The New and Changed overlays share the Unsaved drawing's corner because an element is either new or changed. Conflict uses the document Conflict drawing.
+
+A generated editor draws them through `EDocumentEditorSupport.decorate(adapterFactory)`, which wraps the editor's adapter factory so every tree, table and property item's image gains its element's overlay; the editor's viewers use the wrapped factory. A state can change with no change to the element, such as when Save or Commit makes every element clean, Rollback discards changes, or another user's update arrives, so the editor redraws the items it marked after each command, Save, Commit, update and change of save-needed state. Engines that report no states, such as XMI, keep the item images as they are.

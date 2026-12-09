@@ -111,10 +111,17 @@ class CdoLockingTest {
 	}
 
 	@Test
-	void lockOverlaysFollowTheLocksCdoReports() throws Exception {
+	void spi11_lockOverlaysFollowTheLocksCdoReports() throws Exception {
 		EDocument[] docs = lockedByDana();
 		CdoDocument mine = (CdoDocument) docs[0];
 		CdoDocument theirs = (CdoDocument) docs[1];
+		java.util.concurrent.atomic.AtomicInteger heard = new java.util.concurrent.atomic.AtomicInteger();
+		mine.addListener(new com.humanfactor.bindery.core.EDocumentListener() {
+			@Override
+			public void locksChanged(EDocument document) {
+				heard.incrementAndGet();
+			}
+		});
 
 		assertTrue(await(mine::isLockedByOthers), "Sam sees Dana's lock");
 		assertFalse(mine.isLockedByYou());
@@ -125,6 +132,7 @@ class CdoLockingTest {
 
 		assertTrue(await(() -> !mine.isLockedByOthers()));
 		assertFalse(theirs.isLockedByYou());
+		assertTrue(heard.get() > 0, "SPI-11: the document's listeners heard locksChanged");
 		mine.close(EDocument.UnsavedChanges.DISCARD, null, null);
 		assertFalse(mine.isLockedByOthers(), "closed");
 	}

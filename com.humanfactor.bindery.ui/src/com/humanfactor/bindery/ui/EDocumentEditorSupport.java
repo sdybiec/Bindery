@@ -97,6 +97,11 @@ public class EDocumentEditorSupport {
 		public void updated(EDocument updated) {
 			stateChanged();
 		}
+
+		@Override
+		public void locksChanged(EDocument changed) {
+			stateChanged();
+		}
 	};
 
 	/**

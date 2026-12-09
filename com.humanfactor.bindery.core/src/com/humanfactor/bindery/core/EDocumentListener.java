@@ -11,8 +11,8 @@ package com.humanfactor.bindery.core;
 
 /**
  * Hears what happens to one open document (SPI-11). Every method does nothing by default. Methods are
- * called after the work is done, on the thread that did it, which for {@link #updated} may not be the
- * UI thread.
+ * called after the work is done, on the thread that did it, which for {@link #updated} and
+ * {@link #locksChanged} may not be the UI thread.
  *
  * @see EDocument#addListener(EDocumentListener)
  * @see EDocumentEnginesListener
@@ -33,5 +33,13 @@ public interface EDocumentListener {
 
 	/** After a shared engine committed the document's changes to its server. */
 	default void committed(EDocument document) {
+	}
+
+	/**
+	 * After a shared engine that reports locks learned that a lock on one of the document's elements was taken
+	 * or released, by this user or another, such as CDO's (ON-02). An editor redraws its Locked by you and
+	 * Locked by someone else overlays (04-icons.md) when it hears this.
+	 */
+	default void locksChanged(EDocument document) {
 	}
 }

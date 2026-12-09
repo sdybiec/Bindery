@@ -18,10 +18,14 @@ import java.util.function.Supplier;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.common.command.CommandStackListener;
+import org.eclipse.emf.common.notify.AdapterFactory;
 import org.eclipse.emf.common.util.BasicMonitor;
 import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.edit.ui.util.EditUIUtil;
+import org.eclipse.jface.resource.ImageDescriptor;
+import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IEditorInput;
@@ -47,7 +51,9 @@ import com.humanfactor.bindery.ui.dialogs.EDocumentDialogs;
  * {@link #setDocument}, and reopening the document after Revert or a change on disk.
  * <p>
  * It keeps the editor's listeners on whichever document the editor shows, and reports failures (SPI-07)
- * through the error reporter it was made with: by default, the error dialog.
+ * through the error reporter it was made with: by default, the error dialog. It also gives the editor its
+ * tab image, the engine's icon with the document overlays, and its items' element overlays (SH-08,
+ * 04-icons.md), and redraws both when the document's state changes.
  */
 public class EDocumentEditorSupport {
 
@@ -61,7 +67,16 @@ public class EDocumentEditorSupport {
 	private EDocument document;
 	private CommandStackListener commandStackListener;
 	private Runnable dirtyChanged;
-	private final SaveNeededListener saveNeededListener = (stack, saveNeeded) -> fireDirtyChanged();
+	private final SaveNeededListener saveNeededListener = (stack, saveNeeded) -> {
+		fireDirtyChanged();
+		stateChanged();
+	};
+	private final CommandStackListener stateListener = event -> stateChanged();
+	private Consumer<Image> titleImageListener;
+	private ImageDescriptor titleImageDescriptor;
+	private Image titleImage;
+	private ElementStateAdapterFactory elementStates;
+	private EDocumentImages images;
 	private EDocumentRecentDocuments recentDocuments;
 	/** Save and Save As... put the document first on the recent list (SPI-11). */
 	private final EDocumentListener documentListener = new EDocumentListener() {
@@ -70,6 +85,17 @@ public class EDocumentEditorSupport {
 			if (recentDocuments != null) {
 				recentDocuments.add(saved);
 			}
+			stateChanged();
+		}
+
+		@Override
+		public void committed(EDocument committed) {
+			stateChanged();
+		}
+
+		@Override
+		public void updated(EDocument updated) {
+			stateChanged();
 		}
 	};
 
@@ -174,6 +200,37 @@ public class EDocumentEditorSupport {
 	/** @return the document the editor shows, or {@code null} before it opens */
 	public EDocument getDocument() {
 		return document;
+	}
+
+	/**
+	 * The editor's adapter factory with the element overlays (SH-08, 04-icons.md, Element overlays): every
+	 * item's image gains the overlay of its element's state in the document the editor shows, and the items
+	 * are redrawn when the states change without a change to the element, such as after Save, Commit or
+	 * Rollback. The editor's viewers use what this returns in place of {@code adapterFactory}, and disposing
+	 * it disposes {@code adapterFactory} too. Engines that report no state, such as XMI, leave the images as
+	 * they are.
+	 */
+	public ComposedAdapterFactory decorate(AdapterFactory adapterFactory) {
+		Objects.requireNonNull(adapterFactory, "adapterFactory");
+		elementStates = new ElementStateAdapterFactory(adapterFactory, this::getDocument, images());
+		return elementStates;
+	}
+
+	/**
+	 * The editor's tab image (04-icons.md): the document's engine icon with the document overlays, such as
+	 * Unsaved, Read-only and the engine's own, given to {@code listener} on the display thread now and
+	 * whenever it changes. The images are disposed with this support, after the editor has let go of them.
+	 */
+	public void setTitleImageListener(Consumer<Image> listener) {
+		titleImageListener = listener;
+		stateChanged();
+	}
+
+	private EDocumentImages images() {
+		if (images == null) {
+			images = EDocumentImages.getDefault();
+		}
+		return images;
 	}
 
 	/**
@@ -298,6 +355,11 @@ public class EDocumentEditorSupport {
 			}
 		}
 		document = null;
+		if (titleImage != null) {
+			titleImage.dispose();
+			titleImage = null;
+		}
+		titleImageDescriptor = null;
 	}
 
 	private void show(EDocument next) {
@@ -310,6 +372,7 @@ public class EDocumentEditorSupport {
 		if (recentDocuments != null && document != null && document.isOpen()) {
 			recentDocuments.add(document);
 		}
+		stateChanged();
 	}
 
 	private void attach() {
@@ -320,6 +383,7 @@ public class EDocumentEditorSupport {
 		if (commandStackListener != null) {
 			stack.addCommandStackListener(commandStackListener);
 		}
+		stack.addCommandStackListener(stateListener);
 		stack.addSaveNeededListener(saveNeededListener);
 		document.addListener(documentListener);
 	}
@@ -332,20 +396,56 @@ public class EDocumentEditorSupport {
 		if (commandStackListener != null) {
 			stack.removeCommandStackListener(commandStackListener);
 		}
+		stack.removeCommandStackListener(stateListener);
 		stack.removeSaveNeededListener(saveNeededListener);
 		document.removeListener(documentListener);
 	}
 
 	private void fireDirtyChanged() {
 		Runnable callback = dirtyChanged;
-		if (callback == null) {
+		if (callback != null) {
+			onDisplay(callback);
+		}
+	}
+
+	/**
+	 * The document's state may have changed: Save, Commit, an update from another user, a command, or
+	 * another document. Redraws the tab image and the element overlays.
+	 */
+	private void stateChanged() {
+		if (titleImageListener != null || elementStates != null) {
+			onDisplay(this::redraw);
+		}
+	}
+
+	private void redraw() {
+		if (elementStates != null) {
+			elementStates.refreshLabels();
+		}
+		Consumer<Image> listener = titleImageListener;
+		if (listener == null || document == null || !document.isOpen()) {
 			return;
 		}
+		ImageDescriptor next = images().decorate(images().getEngineImage(document), document);
+		if (next == null || next.equals(titleImageDescriptor)) {
+			return;
+		}
+		Image previous = titleImage;
+		titleImage = next.createImage();
+		titleImageDescriptor = next;
+		listener.accept(titleImage);
+		if (previous != null) {
+			// The editor has let go of it for the new one.
+			previous.dispose();
+		}
+	}
+
+	private static void onDisplay(Runnable runnable) {
 		if (Display.getCurrent() == null && PlatformUI.isWorkbenchRunning()) {
-			PlatformUI.getWorkbench().getDisplay().asyncExec(callback);
+			PlatformUI.getWorkbench().getDisplay().asyncExec(runnable);
 		} else {
 			// On the display thread, or with no workbench whose thread to hop to, such as headless code.
-			callback.run();
+			runnable.run();
 		}
 	}
 

@@ -72,13 +72,16 @@ public class DocumentEditorTemplate {
 
 				import java.util.EventObject;
 				import java.util.Iterator;
+				import java.util.function.Consumer;
 
 				import org.eclipse.core.runtime.IProgressMonitor;
 				import org.eclipse.emf.common.command.Command;
 				import org.eclipse.emf.common.command.CommandStack;
 				import org.eclipse.emf.common.command.CommandStackListener;
 				import org.eclipse.emf.common.notify.AdapterFactory;
+				import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 				import org.eclipse.jface.viewers.StructuredSelection;
+				import org.eclipse.swt.graphics.Image;
 				import org.eclipse.swt.widgets.Composite;
 				import org.eclipse.ui.IEditorPart;
 				import org.eclipse.ui.ISaveablePart2;
@@ -153,6 +156,8 @@ public class DocumentEditorTemplate {
 
 					/**
 					 * Opens the document the editor input names through Bindery, in place of loading a resource.
+					 * The viewers then use an adapter factory that adds the element overlays (SH-08), and the tab
+					 * shows the engine's icon with the document overlays.
 					 * <!-- begin-user-doc -->
 					 * <!-- end-user-doc -->
 					 * @generated
@@ -160,6 +165,7 @@ public class DocumentEditorTemplate {
 					@Override
 					public void createModel()
 					{
+						final ComposedAdapterFactory documentAdapterFactory = adapterFactory;
 						documentSupport =
 							EDocumentEditorSupport.forEditor
 								(this,
@@ -168,7 +174,7 @@ public class DocumentEditorTemplate {
 									 @Override
 									 public AdapterFactory getAdapterFactory()
 									 {
-										 return adapterFactory;
+										 return documentAdapterFactory;
 									 }
 								 });
 						documentSupport.setListeners
@@ -189,6 +195,16 @@ public class DocumentEditorTemplate {
 						else
 						{
 							showDocument(document);
+							adapterFactory = documentSupport.decorate(documentAdapterFactory);
+							documentSupport.setTitleImageListener
+								(new Consumer<Image>()
+								 {
+									 @Override
+									 public void accept(Image image)
+									 {
+										 setTitleImage(image);
+									 }
+								 });
 						}
 					}
 

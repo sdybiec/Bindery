@@ -677,7 +677,10 @@ public final class CdoDocument implements EDocument {
 		return engine.diagnostic(EDocumentError.SAVE_FAILED, uri).value("detail", detail).cause(e).toException();
 	}
 
-	/** Changes another user committed reached this view (ON-03, SH-06): listeners hear {@code updated} (SPI-11). */
+	/**
+	 * Changes another user committed reached this view (ON-03, SH-06): listeners hear {@code updated}; CDO
+	 * reported locks taken or released on the view's objects: listeners hear {@code locksChanged} (SPI-11).
+	 */
 	private void viewEvent(IEvent event) {
 		if (open && (event instanceof CDOViewInvalidationEvent || event instanceof CDOTransactionConflictEvent)) {
 			listeners.fire(l -> l.updated(this));
@@ -690,6 +693,9 @@ public final class CdoDocument implements EDocument {
 				if (state.getID() != null) {
 					lockStates.put(state.getID(), state);
 				}
+			}
+			if (open) {
+				listeners.fire(l -> l.locksChanged(this));
 			}
 		}
 	}

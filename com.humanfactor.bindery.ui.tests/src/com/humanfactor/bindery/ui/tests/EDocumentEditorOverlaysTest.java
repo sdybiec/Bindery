@@ -42,6 +42,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocumentEngines;
+import com.humanfactor.bindery.core.EDocumentListener;
 import com.humanfactor.bindery.core.EDocumentObjectState;
 import com.humanfactor.bindery.engine.xmi.XmiDocumentEngine;
 import com.humanfactor.bindery.ui.EDocumentEditorSupport;
@@ -62,6 +63,10 @@ class EDocumentEditorOverlaysTest {
 	final Map<EObject, EDocumentObjectState> states = new HashMap<>();
 	final List<Image> titles = new ArrayList<>();
 	final EDocumentImages images = EDocumentImages.getDefault();
+	/** The listeners the support added to the document, which the test tells of lock changes. */
+	final List<EDocumentListener> listeners = new ArrayList<>();
+	/** What the XMI engine's overlay provider answers in {@link #spi11_theTabRedrawsWhenLocksChange}. */
+	final java.util.Set<DocumentOverlay> locks = new java.util.HashSet<>();
 
 	@BeforeEach
 	void setUp() throws Exception {
@@ -79,6 +84,7 @@ class EDocumentEditorOverlaysTest {
 
 	@AfterEach
 	void tearDown() {
+		images.registerOverlayProvider("xmi", null);
 		support.dispose();
 		decorated.dispose();
 	}
@@ -90,6 +96,11 @@ class EDocumentEditorOverlaysTest {
 		InvocationHandler handler = (proxy, method, args) -> {
 			if (method.getName().equals("getObjectState")) {
 				return states.get(args[0]);
+			}
+			if (method.getName().equals("addListener")) {
+				listeners.add((EDocumentListener) args[0]);
+			} else if (method.getName().equals("removeListener")) {
+				listeners.remove(args[0]);
 			}
 			try {
 				return method.invoke(real, args);
@@ -192,6 +203,26 @@ class EDocumentEditorOverlaysTest {
 
 		support.dispose();
 		assertTrue(titles.get(2).isDisposed());
+	}
+
+	@Test
+	void spi11_theTabRedrawsWhenLocksChange() throws Exception {
+		images.registerOverlayProvider("xmi", document -> java.util.Set.copyOf(locks));
+		EDocument document = sharedDocument("Hello");
+		support.setDocument(document);
+		support.setTitleImageListener(titles::add);
+		assertEquals(1, titles.size());
+
+		locks.add(DocumentOverlay.LOCKED_BY_OTHERS);
+		listeners.forEach(listener -> listener.locksChanged(document));
+		assertEquals(2, titles.size(), "another user's lock");
+		ImageDescriptor engine = images.getEngineImage(document);
+		assertTrue(samePixels(images.decorate(engine, DocumentOverlay.LOCKED_BY_OTHERS), titles.get(1)));
+
+		locks.clear();
+		listeners.forEach(listener -> listener.locksChanged(document));
+		assertEquals(3, titles.size(), "released");
+		assertTrue(samePixels(engine, titles.get(2)));
 	}
 
 	/** Whether {@code image} shows what {@code descriptor} draws. */

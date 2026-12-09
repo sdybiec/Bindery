@@ -1,0 +1,100 @@
+/*
+ * Copyright (c) 2026 Bindery contributors.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package com.humanfactor.bindery.engine.cdo.tests;
+
+import java.util.Collections;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.eclipse.emf.cdo.server.CDOServerUtil;
+import org.eclipse.emf.cdo.server.IRepository;
+import org.eclipse.emf.cdo.server.mem.MEMStoreUtil;
+import org.eclipse.emf.cdo.server.net4j.CDONet4jServerUtil;
+import org.eclipse.emf.cdo.spi.server.InternalSessionManager;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.net4j.Net4jUtil;
+import org.eclipse.net4j.jvm.JVMUtil;
+import org.eclipse.net4j.util.container.ContainerUtil;
+import org.eclipse.net4j.util.container.IManagedContainer;
+import org.eclipse.net4j.util.lifecycle.LifecycleUtil;
+import org.eclipse.net4j.util.security.UserManager;
+
+import com.humanfactor.bindery.core.EDocumentEngines;
+import com.humanfactor.bindery.engine.cdo.CdoDocumentEngine;
+
+/**
+ * A CDO server in memory for the tests: repositories in CDO's MEMStore, reached over Net4j's in-process (JVM)
+ * transport under a server name of its own, so tests don't share state. With users, it asks for a sign-in.
+ */
+final class CdoTestServer implements AutoCloseable {
+
+	private static final AtomicInteger COUNT = new AtomicInteger();
+	private static final Set<IManagedContainer> PREPARED = Collections.newSetFromMap(new WeakHashMap<>());
+
+	/** Connects engines to in-memory servers by name. */
+	static final CdoDocumentEngine.Connector JVM = (container, server) -> {
+		synchronized (PREPARED) {
+			if (PREPARED.add(container)) {
+				JVMUtil.prepareContainer(container);
+			}
+		}
+		return JVMUtil.getConnector(container, server);
+	};
+
+	final String name = "server" + COUNT.incrementAndGet();
+	private final IManagedContainer container = ContainerUtil.createContainer();
+
+	/**
+	 * @param users        user names and passwords the server accepts, or empty for no sign-in
+	 * @param repositories the repository names
+	 */
+	CdoTestServer(Map<String, String> users, String... repositories) {
+		Net4jUtil.prepareContainer(container);
+		JVMUtil.prepareContainer(container);
+		CDONet4jServerUtil.prepareContainer(container);
+		LifecycleUtil.activate(container);
+		for (String repository : repositories) {
+			IRepository repo = CDOServerUtil.createRepository(repository, MEMStoreUtil.createMEMStore(),
+					Map.of(IRepository.Props.OVERRIDE_UUID, repository));
+			CDOServerUtil.addRepository(container, repo);
+			if (!users.isEmpty()) {
+				// The session manager exists once the repository is active.
+				UserManager userManager = new UserManager();
+				users.forEach((user, password) -> userManager.addUser(user, password.toCharArray()));
+				LifecycleUtil.activate(userManager);
+				((InternalSessionManager) repo.getSessionManager()).setUserManager(userManager);
+			}
+		}
+		JVMUtil.getAcceptor(container, name);
+	}
+
+	CdoTestServer(String... repositories) {
+		this(Map.of(), repositories);
+	}
+
+	/** @return a URI on this server */
+	URI uri(String repositoryAndPath) {
+		return URI.createURI("cdo://" + name + "/" + repositoryAndPath);
+	}
+
+	/** @return a new engine, as another client would have, registered for cdo: in {@code engines} */
+	static CdoDocumentEngine engine(EDocumentEngines engines) {
+		CdoDocumentEngine engine = new CdoDocumentEngine(() -> engines, JVM);
+		engines.register(engine, "cdo");
+		return engine;
+	}
+
+	@Override
+	public void close() {
+		LifecycleUtil.deactivate(container);
+	}
+}

@@ -13,15 +13,18 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.eclipse.emf.common.command.BasicCommandStack;
+import org.eclipse.emf.common.command.Command;
 
 /**
  * The base {@link EDocumentCommandStack} (SPI-06): EMF's {@link BasicCommandStack}, which tells
  * {@link SaveNeededListener}s when {@link #isSaveNeeded()} changes. Execute, Undo, Redo, {@link #saveIsDone()},
- * {@link #markSaveNeeded()} and {@link #flush()} can each change it.
+ * {@link #markSaveNeeded()} and {@link #flush()} can each change it. It also tells {@link ExecutionListener}s
+ * when each Execute, Undo and Redo starts and ends.
  */
 public class BasicEDocumentCommandStack extends BasicCommandStack implements EDocumentCommandStack {
 
 	private final List<SaveNeededListener> saveNeededListeners = new CopyOnWriteArrayList<>();
+	private final List<ExecutionListener> executionListeners = new CopyOnWriteArrayList<>();
 	/** Whether {@link #markSaveNeeded()} was called since the last save or flush. */
 	private boolean marked;
 	/** {@link #isSaveNeeded()} as listeners last heard it. */
@@ -30,6 +33,38 @@ public class BasicEDocumentCommandStack extends BasicCommandStack implements EDo
 	public BasicEDocumentCommandStack() {
 		// Execute, Undo, Redo and flush notify command stack listeners.
 		addCommandStackListener(event -> saveNeededMayHaveChanged());
+	}
+
+	@Override
+	public void execute(Command command) {
+		started(Execution.EXECUTE, command);
+		try {
+			super.execute(command);
+		} finally {
+			ended(Execution.EXECUTE, command);
+		}
+	}
+
+	@Override
+	public void undo() {
+		Command command = getUndoCommand();
+		started(Execution.UNDO, command);
+		try {
+			super.undo();
+		} finally {
+			ended(Execution.UNDO, command);
+		}
+	}
+
+	@Override
+	public void redo() {
+		Command command = getRedoCommand();
+		started(Execution.REDO, command);
+		try {
+			super.redo();
+		} finally {
+			ended(Execution.REDO, command);
+		}
 	}
 
 	@Override
@@ -67,6 +102,38 @@ public class BasicEDocumentCommandStack extends BasicCommandStack implements EDo
 	@Override
 	public void removeSaveNeededListener(SaveNeededListener listener) {
 		saveNeededListeners.remove(listener);
+	}
+
+	@Override
+	public void addExecutionListener(ExecutionListener listener) {
+		if (!executionListeners.contains(listener)) {
+			executionListeners.add(listener);
+		}
+	}
+
+	@Override
+	public void removeExecutionListener(ExecutionListener listener) {
+		executionListeners.remove(listener);
+	}
+
+	private void started(Execution execution, Command command) {
+		for (ExecutionListener listener : executionListeners) {
+			try {
+				listener.started(this, execution, command);
+			} catch (RuntimeException e) {
+				handleError(e);
+			}
+		}
+	}
+
+	private void ended(Execution execution, Command command) {
+		for (ExecutionListener listener : executionListeners) {
+			try {
+				listener.ended(this, execution, command);
+			} catch (RuntimeException e) {
+				handleError(e);
+			}
+		}
 	}
 
 	/** Tells the listeners if {@link #isSaveNeeded()} differs from what they last heard. */

@@ -118,7 +118,7 @@ An offline sharable engine lets users keep working while disconnected and reconc
 | OFF-04 | Authenticates users and controls their access to documents. |
 | OFF-05 | Keeps every document's version history. |
 | OFF-06 | Provides a client library for building offline-first rich clients and thin clients. |
-| OFF-07 | Handles large models with its own mechanism rather than Tessera. Vellum's is defined in [EMFStore-NG](https://github.com/sdybiec/EMFStore-NG); EMFStore's is to be decided. |
+| OFF-07 | Handles large models with its own mechanism rather than Tessera. Vellum's is defined in [EMFStore-NG](https://github.com/sdybiec/EMFStore-NG). EMFStore keeps a whole project in memory, so its engine loads the whole document and fetches large updates in pages (EMFStore engine). |
 
 ### Extended actions
 
@@ -130,7 +130,7 @@ An offline sharable engine lets users keep working while disconnected and reconc
 | Update | Brings the server's newer changes into the local copy |
 | Sync | Runs Update, then Commit |
 
-Vellum's mapping is below (Vellum engine, Actions). The EMFStore descriptions are a first pass and should be checked against EMFStore.
+Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore engine.
 
 ### Vellum engine
 
@@ -157,6 +157,18 @@ Vellum's mapping is below (Vellum engine, Actions). The EMFStore descriptions ar
 **Attachments (SH-05).** The engine keeps each attachment's content as a Vellum blob, and also records it as a `File` node named by its SHA-256 digest in the reserved folder `.bindery/attachments` of the project's structure tree, so Vellum's blob garbage collection keeps it. Vellum names blobs by the same digest, so identical content is stored once. Removing content no value refers to is the open question on unreferenced attachment content.
 
 **Client library.** The engine requires EMFStore-NG's client bundles, which the target platform takes from Maven Central, pinned, as it does Cambium and Tessera (00-overview.md, Platform).
+
+### EMFStore engine
+
+`EmfStoreDocumentEngine` is not built yet; whether Bindery builds it on EMFStore 1.9.0, the last release (2017), is still open ([open-questions.md](open-questions.md)). These decisions hold for when it is.
+
+**Actions.** The extended actions map onto EMFStore 1.9's client API: Checkout is `ESRemoteProject.checkout`, Share is `ESLocalProject.shareProject`, Commit is `ESLocalProject.commit`, and Update is `ESLocalProject.update`, which merges conflicting changes through EMFStore's update callback. EMFStore refuses a commit from a copy that is behind the server, so Sync runs Update, then Commit, as the table says.
+
+**Large models (OFF-07).** EMFStore keeps a whole project in memory and cannot load part of one, so the engine loads the whole document, and Update and Checkout fetch large change sets in pages (`ESPagedUpdateConfig`). Documents too large for memory belong on Vellum or CDO.
+
+**Change notification.** EMFStore's server never pushes changes. While connected, the engine asks the server whether a newer version exists (`ESLocalProject.isUpdated`) at an interval an engine option sets, five minutes by default, and the document shows the Out of date overlay ([04-icons.md](04-icons.md)) when one does. It never updates on its own: the user runs Update or Sync, and listeners then hear `updated` (SPI-11).
+
+**Upgrading (SPI-05).** EMFStore's server upgrades every stored project when it starts, through a pluggable migrator. Bindery supplies a Cambium-based migrator for the server, so projects reach clients at the current version. A client does not upgrade and commit, because EMFStore would send the whole upgrade as change operations. If Open still finds an older version, the server has no migrator for it: the engine reports EDOC-202 and offers only the upgraded copy, read-only, as Vellum does until its server accepts upgraded commits.
 
 ## Online sharable engine (CDO)
 
@@ -231,7 +243,7 @@ Close never discards changes silently. When a document has unsaved changes, Clos
 | Base SPI (SPI-01 to SPI-11) | Yes | Yes | Yes | Yes |
 | Moving documents between engines (Save On..., Open From...) | Yes | Yes | Yes | Yes |
 | Generated NOSSC menus and toolbars | Yes | Yes | Yes | Yes |
-| Large-model strategy | Tessera partitioning | Its own mechanism (EMFStore-NG) | To be decided | On-demand loading |
+| Large-model strategy | Tessera partitioning | Its own mechanism (EMFStore-NG) | Whole model in memory; paged updates | On-demand loading |
 | Multi-user sharing | No | Yes | Yes | Yes |
 | Works disconnected | Yes | Yes | Yes | No |
 | Conflict handling | None | Merge after the fact | Merge after the fact | Refused at commit |
@@ -239,5 +251,5 @@ Close never discards changes silently. When a document has unsaved changes, Clos
 | Version history | No | Yes | Yes | Yes, through audit views |
 | Authentication and access control | File permissions only | Yes | Yes | Yes |
 | Element state (SH-08) | No | Yes | Yes | Yes |
-| Change notification | No | While connected | To be decided | Yes |
+| Change notification | No | While connected | Polls while connected; Out of date overlay | Yes |
 | Actions beyond NOSSC | No | Checkout, Share, Commit, Update, Sync | Checkout, Share, Commit, Update, Sync | Commit, Rollback |

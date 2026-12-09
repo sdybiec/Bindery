@@ -11,24 +11,35 @@ package com.humanfactor.bindery.engine.cdo;
 
 import static com.humanfactor.bindery.core.EDocumentAttachments.valuesIn;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.eclipse.emf.cdo.CDOObject;
+import org.eclipse.emf.cdo.common.id.CDOID;
+import org.eclipse.emf.cdo.common.lock.CDOLockOwner;
+import org.eclipse.emf.cdo.common.lock.CDOLockState;
 import org.eclipse.emf.cdo.eresource.CDOResource;
 import org.eclipse.emf.cdo.eresource.CDOResourceNode;
 import org.eclipse.emf.cdo.net4j.CDONet4jSession;
 import org.eclipse.emf.cdo.session.CDOSessionInvalidationEvent;
+import org.eclipse.emf.cdo.session.remote.CDORemoteSession;
 import org.eclipse.emf.cdo.transaction.CDOTransaction;
 import org.eclipse.emf.cdo.transaction.CDOTransactionConflictEvent;
 import org.eclipse.emf.cdo.util.CDOUtil;
 import org.eclipse.emf.cdo.util.CommitConflictException;
 import org.eclipse.emf.cdo.util.CommitException;
 import org.eclipse.emf.cdo.util.LockTimeoutException;
+import org.eclipse.emf.cdo.util.OptimisticLockingException;
 import org.eclipse.emf.cdo.util.StaleRevisionLockException;
 import org.eclipse.emf.cdo.view.CDOView;
 import org.eclipse.emf.cdo.view.CDOViewInvalidationEvent;
+import org.eclipse.emf.cdo.view.CDOViewLocksChangedEvent;
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
 import org.eclipse.emf.common.util.Monitor;
@@ -38,8 +49,12 @@ import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
+import org.eclipse.emf.edit.provider.IItemLabelProvider;
+import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
 import org.eclipse.net4j.util.event.IEvent;
 import org.eclipse.net4j.util.event.IListener;
 
@@ -56,6 +71,9 @@ import com.humanfactor.bindery.core.EDocumentListener;
 import com.humanfactor.bindery.core.EDocumentListeners;
 import com.humanfactor.bindery.core.EDocumentObjectState;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
+import com.humanfactor.bindery.engine.xmi.XmiUpgrading;
+import com.humanfactor.emf.upgrade.MigrationCancelledException;
+import com.humanfactor.emf.upgrade.NewerVersionException;
 
 /**
  * A document in a CDO repository (02-engines.md, CDO engine): a CDO resource, open in its own transaction (ON-01),
@@ -78,9 +96,15 @@ public final class CdoDocument implements EDocument {
 	private final CdoAttachments attachments;
 	private final EDocumentListeners<EDocumentListener> listeners = new EDocumentListeners<>();
 	private CDOResource rootResource;
+	/** A read-only document's upgraded copy (SPI-05), shown in place of the stored resource; else {@code null}. */
+	private Resource upgradedCopy;
+	/** Open upgraded the document and no commit has stored the new version yet (SPI-05). */
+	private boolean upgradeNeeded;
 	private boolean open;
 	/** The user who made the last commit this session heard of from elsewhere, for EDOC-701. */
 	private volatile String lastCommitter;
+	/** The newest lock state CDO reported for each element, from this view's lock events (04-icons.md). */
+	private final Map<CDOID, CDOLockState> lockStates = new ConcurrentHashMap<>();
 
 	private final IListener viewListener = this::viewEvent;
 	private final IListener sessionListener = this::sessionEvent;
@@ -116,6 +140,8 @@ public final class CdoDocument implements EDocument {
 		this.attachments = new CdoAttachments(this, engine);
 		this.view = readOnly ? session.openView(resourceSet) : session.openTransaction(resourceSet);
 		view.addListener(viewListener);
+		// Other users' locks and unlocks reach the view's lock states (EDOC-704, the lock overlays of 04-icons.md).
+		view.options().setLockNotificationEnabled(true);
 		session.addListener(sessionListener);
 	}
 
@@ -163,7 +189,83 @@ public final class CdoDocument implements EDocument {
 		} finally {
 			monitor.done();
 		}
+		upgradeIfOlder(monitor);
 		open = true;
+	}
+
+	// --- Upgrading (SPI-05) ---
+
+	/**
+	 * If the stored model is an older version of its metamodel that a Cambium upgrader knows, asks first (EDOC-202,
+	 * unless read-only), upgrades an XMI copy, and puts the upgraded objects in the transaction in place of the old
+	 * ones; a read-only document shows the upgraded copy instead.
+	 */
+	private void upgradeIfOlder(Monitor monitor) throws EDocumentException {
+		XmiUpgrading upgrading = engine.upgrading();
+		if (upgrading == null || upgrading.isEmpty()) {
+			return;
+		}
+		String contentType = getContentType();
+		String newer = upgrading.newerVersion(contentType);
+		if (newer != null) {
+			throw engine.diagnostic(EDocumentError.NEWER_VERSION, uri).value("version", newer).toException();
+		}
+		XmiUpgrading.Upgrade upgrade = upgrading.find(contentType);
+		if (upgrade == null) {
+			return;
+		}
+		if (!readOnly) {
+			EDocumentWarningHandler.confirm(options, upgradeNeededWarning(upgrade).build());
+		}
+		Resource upgraded = upgradedCopy(upgrade, monitor);
+		if (readOnly) {
+			upgradedCopy = upgraded;
+		} else {
+			// The upgraded objects are new to the repository: they get new IDs, and Save commits them (EDOC-303 for
+			// references into the old ones from other documents).
+			List<EObject> contents = new ArrayList<>(upgraded.getContents());
+			rootResource.getContents().clear();
+			rootResource.getContents().addAll(contents);
+			stack().markSaveNeeded();
+		}
+		upgradeNeeded = true;
+	}
+
+	/** @return an XMI resource holding the model upgraded by Cambium, under the document's URI */
+	private Resource upgradedCopy(XmiUpgrading.Upgrade upgrade, Monitor monitor) throws EDocumentException {
+		try {
+			XMIResource copy = new XMIResourceImpl(uri);
+			copy.getContents().addAll(EcoreUtil.copyAll(rootResource.getContents()));
+			ByteArrayOutputStream xmi = new ByteArrayOutputStream();
+			copy.save(xmi, null);
+			InputStream upgradedXmi = upgrade.upgrader().upgradeModel(new ByteArrayInputStream(xmi.toByteArray()), uri,
+					upgrade.from(), upgrade.to(), monitor);
+			Resource upgraded = new XMIResourceImpl(uri);
+			new ResourceSetImpl().getResources().add(upgraded);
+			try (InputStream in = upgradedXmi) {
+				upgraded.load(in, null);
+			}
+			if (upgraded.getContents().isEmpty()) {
+				throw new IOException("the upgraded model has no root element");
+			}
+			return upgraded;
+		} catch (MigrationCancelledException e) {
+			// Cancelling the upgrade's progress is declining it, as Cancel at the question is.
+			throw upgradeNeededWarning(upgrade).cause(e).toException();
+		} catch (NewerVersionException e) {
+			throw engine.diagnostic(EDocumentError.NEWER_VERSION, uri)
+					.value("version", XmiUpgrading.version(e.getContentType())).cause(e).toException();
+		} catch (Exception e) {
+			throw engine.diagnostic(EDocumentError.UPGRADE_FAILED, uri).value("from", upgrade.fromVersion())
+					.value("to", upgrade.toVersion()).value("detail", XmiUpgrading.failureDetail(e)).cause(e)
+					.toException();
+		}
+	}
+
+	private com.humanfactor.bindery.core.EDocumentDiagnostic.Builder upgradeNeededWarning(
+			XmiUpgrading.Upgrade upgrade) {
+		return engine.diagnostic(EDocumentError.UPGRADE_NEEDED, uri).value("from", upgrade.fromVersion()).value("to",
+				upgrade.toVersion());
 	}
 
 	/** @return the node at {@code path} in {@code view}, or {@code null} if there is none */
@@ -201,12 +303,13 @@ public final class CdoDocument implements EDocument {
 
 	@Override
 	public Resource getRootResource() {
-		return rootResource;
+		return upgradedCopy != null ? upgradedCopy : rootResource;
 	}
 
 	@Override
 	public EObject getRoot() {
-		return rootResource == null || rootResource.getContents().isEmpty() ? null : rootResource.getContents().get(0);
+		Resource resource = getRootResource();
+		return resource == null || resource.getContents().isEmpty() ? null : resource.getContents().get(0);
 	}
 
 	@Override
@@ -228,6 +331,12 @@ public final class CdoDocument implements EDocument {
 	@Override
 	public boolean isReadOnly() {
 		return readOnly;
+	}
+
+	/** True from an upgrading Open until a commit stores the new version (SPI-05); a read-only document stays so. */
+	@Override
+	public boolean isUpgradeNeeded() {
+		return open && upgradeNeeded;
 	}
 
 	@Override
@@ -264,8 +373,9 @@ public final class CdoDocument implements EDocument {
 	public void rollback() {
 		checkOpen();
 		if (!readOnly) {
-			transaction().rollback();
+			rollbackTransaction(transaction());
 			stack().flush();
+			upgradeNeeded = false; // the stored version again
 		}
 	}
 
@@ -309,11 +419,15 @@ public final class CdoDocument implements EDocument {
 			view.close();
 			view = session.openTransaction(resourceSet);
 			view.addListener(viewListener);
+		// Other users' locks and unlocks reach the view's lock states (EDOC-704, the lock overlays of 04-icons.md).
+		view.options().setLockNotificationEnabled(true);
 			readOnly = false;
 		} else {
-			transaction().rollback();
+			rollbackTransaction(transaction());
 		}
 		rootResource = (CDOResource) view.getResource(target.path());
+		upgradedCopy = null;
+		upgradeNeeded = false;
 		address = target;
 		uri = target.toURI();
 		stack().flush();
@@ -342,7 +456,7 @@ public final class CdoDocument implements EDocument {
 		if (unsavedChanges == UnsavedChanges.SAVE && isSaveNeeded()) {
 			save(options, monitor);
 		} else if (!readOnly) {
-			transaction().rollback();
+			rollbackTransaction(transaction());
 		}
 		dispose();
 		engine.closed(this, address);
@@ -430,6 +544,15 @@ public final class CdoDocument implements EDocument {
 	private void commitTransaction(CDOTransaction transaction, Monitor monitor) throws EDocumentException {
 		// Only new and changed objects can hold values whose content the repository doesn't have yet; reading
 		// them all would load the whole model (ON-04).
+		EDocumentException locked;
+		try {
+			locked = lockedByOthers(transaction);
+		} catch (RuntimeException e) {
+			throw commitFailure(e, transaction); // reading lock states needs the server too (EDOC-602)
+		}
+		if (locked != null) {
+			throw locked;
+		}
 		List<EObject> changed = new ArrayList<>();
 		transaction.getNewObjects().values().forEach(changed::add);
 		transaction.getDirtyObjects().values().forEach(changed::add);
@@ -440,24 +563,108 @@ public final class CdoDocument implements EDocument {
 			for (CDOResourceNode node : stored) {
 				EcoreUtil.remove(node);
 			}
-			throw commitFailure(e);
+			throw commitFailure(e, transaction);
 		}
 		if (transaction == view) {
 			stack().saveIsDone();
+			upgradeNeeded = false;
 		}
 		attachments.saved();
 	}
 
-	private EDocumentException commitFailure(Exception e) {
+	/**
+	 * EDOC-704 (ON-02): a changed element that another user holds a lock on, which would make the commit wait for
+	 * the lock and then fail. The element is named by its item label, as the editor shows it, and the user by the
+	 * user ID their session signed in with.
+	 *
+	 * @return the failure to report, or {@code null} if no changed element is locked by another user
+	 */
+	private EDocumentException lockedByOthers(CDOTransaction transaction) {
+		for (CDOObject object : transaction.getDirtyObjects().values()) {
+			if (object.cdoWriteLock().isLockedByOthers() || object.cdoWriteOption().isLockedByOthers()
+					|| object.cdoReadLock().isLockedByOthers()) {
+				return engine.diagnostic(EDocumentError.LOCKED, uri).value("element", label(object))
+						.value("user", lockOwner(object.cdoLockState())).toException();
+			}
+		}
+		return null;
+	}
+
+	/** Labels elements whose model has no item providers, as EMF's reflective editor does. */
+	private static final AdapterFactory REFLECTIVE = new ReflectiveItemProviderAdapterFactory();
+
+	/** @return the element's item label, as the editor shows it, or "An element" if it has none */
+	private String label(EObject object) {
+		Object provider = adapterFactory.adapt(object, IItemLabelProvider.class);
+		if (!(provider instanceof IItemLabelProvider)) {
+			provider = REFLECTIVE.adapt(object, IItemLabelProvider.class);
+		}
+		String text = provider instanceof IItemLabelProvider p ? p.getText(object) : null;
+		return text == null || text.isBlank() ? "An element" : text;
+	}
+
+	/** @return the user ID of the session that holds a lock in {@code state}, or "another user" */
+	private String lockOwner(CDOLockState state) {
+		List<CDOLockOwner> owners = new ArrayList<>();
+		if (state != null) {
+			if (state.getWriteLockOwner() != null) {
+				owners.add(state.getWriteLockOwner());
+			}
+			if (state.getWriteOptionOwner() != null) {
+				owners.add(state.getWriteOptionOwner());
+			}
+			owners.addAll(state.getReadLockOwners());
+		}
+		for (CDOLockOwner owner : owners) {
+			if (owner.getSessionID() == session.getSessionID()) {
+				continue;
+			}
+			try {
+				for (CDORemoteSession remote : session.getRemoteSessionManager().getRemoteSessions()) {
+					if (remote.getSessionID() == owner.getSessionID() && remote.getUserID() != null
+							&& !remote.getUserID().isEmpty()) {
+						return remote.getUserID();
+					}
+				}
+			} catch (RuntimeException e) {
+				// The lock is the news; who holds it is a courtesy.
+			}
+		}
+		return "another user";
+	}
+
+	/**
+	 * Rolls {@code transaction} back. After the connection dropped (EDOC-602), the server has already released the
+	 * old session's locks, so the rollback doesn't ask it to, and works without the server.
+	 */
+	private void rollbackTransaction(CDOTransaction transaction) {
+		if (session instanceof CdoSession s && !s.isConnected()) {
+			boolean release = transaction.options().isAutoReleaseLocksEnabled();
+			transaction.options().setAutoReleaseLocksEnabled(false);
+			try {
+				transaction.rollback();
+			} finally {
+				transaction.options().setAutoReleaseLocksEnabled(release);
+			}
+		} else {
+			transaction.rollback();
+		}
+	}
+
+	private EDocumentException commitFailure(Exception e, CDOTransaction transaction) {
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof CommitConflictException) {
 				String user = lastCommitter;
 				return engine.diagnostic(EDocumentError.COMMIT_REFUSED, uri)
 						.value("user", user == null || user.isEmpty() ? "another user" : user).cause(e).toException();
 			}
-			if (t instanceof LockTimeoutException || t instanceof StaleRevisionLockException) {
-				return engine.diagnostic(EDocumentError.LOCKED, uri).value("element", "An element")
-						.value("user", "another user").cause(e).toException();
+			if (t instanceof LockTimeoutException || t instanceof StaleRevisionLockException
+					|| t instanceof OptimisticLockingException) {
+				// Another user locked a changed element after the check before the commit.
+				EDocumentException locked = lockedByOthers(transaction);
+				return locked != null ? locked
+						: engine.diagnostic(EDocumentError.LOCKED, uri).value("element", "An element")
+								.value("user", "another user").cause(e).toException();
 			}
 		}
 		if (e instanceof RuntimeException runtime) {
@@ -475,6 +682,52 @@ public final class CdoDocument implements EDocument {
 		if (open && (event instanceof CDOViewInvalidationEvent || event instanceof CDOTransactionConflictEvent)) {
 			listeners.fire(l -> l.updated(this));
 		}
+		if (event instanceof CDOViewLocksChangedEvent locks) {
+			if (locks.isInvalidateAll()) {
+				lockStates.clear();
+			}
+			for (CDOLockState state : locks.getLockStates()) {
+				if (state.getID() != null) {
+					lockStates.put(state.getID(), state);
+				}
+			}
+		}
+	}
+
+	/**
+	 * The Locked by you overlay (04-icons.md): whether this user's session holds a lock on an element of the
+	 * document that it has seen locked since Open. Bindery takes no locks; the application takes them through CDO.
+	 */
+	public boolean isLockedByYou() {
+		return open && hasLock(true);
+	}
+
+	/**
+	 * The Locked by someone else overlay (04-icons.md): whether another user holds a lock on an element of the
+	 * document that CDO reported since Open, which would refuse a commit of changes to it (EDOC-704). Answers from
+	 * CDO's lock notifications, without asking the server.
+	 */
+	public boolean isLockedByOthers() {
+		return open && hasLock(false);
+	}
+
+	private boolean hasLock(boolean mine) {
+		int me = session.getSessionID();
+		for (CDOLockState state : lockStates.values()) {
+			List<CDOLockOwner> owners = new ArrayList<>(state.getReadLockOwners());
+			if (state.getWriteLockOwner() != null) {
+				owners.add(state.getWriteLockOwner());
+			}
+			if (state.getWriteOptionOwner() != null) {
+				owners.add(state.getWriteOptionOwner());
+			}
+			for (CDOLockOwner owner : owners) {
+				if ((owner.getSessionID() == me) == mine) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	private void sessionEvent(IEvent event) {

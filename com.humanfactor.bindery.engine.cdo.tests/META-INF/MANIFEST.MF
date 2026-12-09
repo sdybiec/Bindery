@@ -8,6 +8,7 @@ Bundle-Version: 0.1.0.qualifier
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Require-Bundle: com.humanfactor.bindery.engine.cdo,
  com.humanfactor.bindery.engine.xmi,
+ com.humanfactor.emf.emodel;bundle-version="[1.2.0,2.0.0)",
  org.eclipse.emf.cdo.server,
  org.eclipse.emf.cdo.server.net4j,
  org.eclipse.net4j.jvm

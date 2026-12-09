@@ -4,7 +4,7 @@ Bindery draws only the icons Eclipse lacks. New, Open, Save, Save As..., and Clo
 
 Every Bindery icon is drawn as SVG and exported at 16 px and 32 px (for high-resolution screens), with light and dark theme variants. State overlays are 7 × 8 px and sit in the standard Eclipse decorator corners. The product mark and the 16 px icon already exist in [docs/brand](../brand/USAGE.md). Icons follow the brand's colors and its one-orange-element rule.
 
-The drawings are in `docs/brand/icons` (`<name>.svg` and `<name>-dark.svg`), written with the PNGs by `tools/brand/export_icons.mjs`. A bundle ships them in its `icons` folder as `<name>.png` and `<name>@2x.png`, with the dark variants in `icons/dark`. `EDocumentImages` in `com.humanfactor.bindery.ui` gives them to code; it uses the dark variants when the list background is dark, and an engine's UI bundle registers its engine icon with it. Engines without an icon show the product mark.
+The drawings are in `docs/brand/icons` (`<name>.svg` and `<name>-dark.svg`), written with the PNGs by `tools/brand/export_icons.mjs`. A bundle ships them in its `icons` folder as `<name>.png` and `<name>@2x.png`, with the dark variants in `icons/dark`. `EDocumentImages` in `com.humanfactor.bindery.ui` gives them to code; it uses the dark variants when the list background is dark. An engine's UI bundle contributes its engine icon, and the document overlays only its engine can tell, in the `com.humanfactor.bindery.ui.engines` extension point: an `engine` element with the engine's short ID, the icon's 16 px PNG (the `@2x` file and the `dark` folder beside it are found by name), and an `EDocumentOverlayProvider`. Code can register both with `EDocumentImages` instead. Engines without an icon show the product mark. The drawings are written by `tools/brand/export_icons.mjs`, which puts each PNG in the bundle that ships it.
 
 ## Engine icons
 
@@ -47,7 +47,9 @@ The offline engines share one drawing per action, so Commit looks the same on Ve
 | Locked by you | You hold a lock | CDO | Bottom right |
 | Locked by someone else | Another user holds a lock | CDO | Bottom right |
 
-When two overlays compete for a corner, Conflict outranks Out of date, which outranks Upgrade needed.
+When two overlays compete for a corner, Conflict outranks Out of date, which outranks Upgrade needed, and Locked by someone else outranks Locked by you, because it is the lock that refuses a commit (EDOC-704). Locked by you is a key and Locked by someone else a padlock in the thread color, so neither reads as Read-only's ink padlock.
+
+`EDocumentImages.decorate(ImageDescriptor, EDocument)` adds Unsaved, Read-only and Upgrade needed, then the overlays the engine's `EDocumentOverlayProvider` gives. The provider answers from what the document already knows, without asking its server, since it is called whenever the image is drawn. The CDO engine's answers from the locks CDO reported to the document since it opened (`CdoDocument.isLockedByYou()` and `isLockedByOthers()`), through the lock notifications each view has on; "you" is the document's session, so a lock the application took through CDO in that session. No document event announces a change of lock, so an application that shows the lock overlays redraws them when it next draws the document's image.
 
 ## Element overlays
 

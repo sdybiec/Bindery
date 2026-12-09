@@ -21,6 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import org.eclipse.emf.common.util.URI;
@@ -45,7 +46,10 @@ class EDocumentImagesTest {
 
 	static final List<String> ICONS = List.of(EDocumentImages.XMI, EDocumentImages.SAVE_ON, EDocumentImages.OPEN_FROM);
 	static final List<String> OVERLAYS = List.of("ovr_unsaved", "ovr_read_only", "ovr_upgrade", "ovr_new",
-			"ovr_changed", "ovr_conflict", "ovr_not_loaded");
+			"ovr_changed", "ovr_conflict", "ovr_not_loaded", "ovr_locked_by_you", "ovr_locked_by_others");
+	/** Drawings an engine's UI bundle ships, by the bundle (04-icons.md, Engine icons and Action icons). */
+	static final Map<String, String> ENGINE_DRAWINGS = Map.of("cdo", "com.humanfactor.bindery.engine.cdo.ui", "commit",
+			"com.humanfactor.bindery.engine.cdo.ui", "rollback", "com.humanfactor.bindery.engine.cdo.ui");
 
 	@TempDir
 	Path dir;
@@ -103,12 +107,20 @@ class EDocumentImagesTest {
 		try (Stream<Path> files = Files.list(icons)) {
 			List<String> names = files.map(path -> path.getFileName().toString()).filter(n -> n.endsWith(".svg"))
 					.toList();
-			assertEquals(2 * (ICONS.size() + OVERLAYS.size()), names.size(), "light and dark drawings: " + names);
+			assertEquals(2 * (ICONS.size() + OVERLAYS.size() + ENGINE_DRAWINGS.size()), names.size(),
+					"light and dark drawings: " + names);
 			for (String svg : names) {
 				boolean isDark = svg.endsWith("-dark.svg");
 				String name = svg.substring(0, svg.length() - (isDark ? "-dark.svg" : ".svg").length());
 				String png = (isDark ? "icons/dark/" : "icons/") + name + ".png";
-				assertNotNull(bundle.getEntry(png), svg + " is exported to " + png);
+				String other = ENGINE_DRAWINGS.get(name);
+				if (other == null) {
+					assertNotNull(bundle.getEntry(png), svg + " is exported to " + png);
+				} else {
+					// Another bundle ships it; the checkout has it beside this one.
+					Path file = icons.resolve("../../..").resolve(other).resolve(png);
+					assertTrue(Files.isRegularFile(file), svg + " is exported to " + other + "/" + png);
+				}
 			}
 		}
 	}
@@ -153,6 +165,7 @@ class EDocumentImagesTest {
 				new Class<?>[] { EDocument.class }, (proxy, method, args) -> switch (method.getName()) {
 				case "isOpen", "isUpgradeNeeded" -> true;
 				case "isSaveNeeded", "isReadOnly" -> false;
+				case "getEngine" -> engine("xmi");
 				default -> throw new UnsupportedOperationException(method.getName());
 				});
 		ImageDescriptor base = light.get(EDocumentImages.XMI);
@@ -161,6 +174,36 @@ class EDocumentImagesTest {
 
 		assertNotEquals(pixels(base), pixels(decorated));
 		assertEquals(pixels(light.decorate(base, DocumentOverlay.UPGRADE_NEEDED)), pixels(decorated));
+	}
+
+	@Test
+	void anEnginesOverlayProviderAddsItsOverlays() {
+		EDocument locked = (EDocument) java.lang.reflect.Proxy.newProxyInstance(EDocument.class.getClassLoader(),
+				new Class<?>[] { EDocument.class }, (proxy, method, args) -> switch (method.getName()) {
+				case "isOpen" -> true;
+				case "isSaveNeeded", "isReadOnly", "isUpgradeNeeded" -> false;
+				case "getEngine" -> engine("locking");
+				default -> throw new UnsupportedOperationException(method.getName());
+				});
+		ImageDescriptor base = light.get(EDocumentImages.XMI);
+		assertEquals(pixels(base), pixels(light.decorate(base, locked)), "no provider, no overlay");
+
+		light.registerOverlayProvider("locking", document -> Set.of(DocumentOverlay.LOCKED_BY_YOU));
+		assertEquals(pixels(light.decorate(base, DocumentOverlay.LOCKED_BY_YOU)), pixels(light.decorate(base, locked)));
+
+		light.registerOverlayProvider("locking",
+				document -> Set.of(DocumentOverlay.LOCKED_BY_YOU, DocumentOverlay.LOCKED_BY_OTHERS));
+		assertEquals(pixels(light.decorate(base, DocumentOverlay.LOCKED_BY_OTHERS)), pixels(light.decorate(base, locked)),
+				"Locked by someone else outranks Locked by you");
+		assertNotEquals(pixels(light.decorate(base, DocumentOverlay.LOCKED_BY_YOU)),
+				pixels(light.decorate(base, DocumentOverlay.LOCKED_BY_OTHERS)));
+	}
+
+	/** @return an engine stub with short ID {@code id} */
+	static com.humanfactor.bindery.core.EDocumentEngine engine(String id) {
+		return (com.humanfactor.bindery.core.EDocumentEngine) java.lang.reflect.Proxy.newProxyInstance(
+				EDocument.class.getClassLoader(), new Class<?>[] { com.humanfactor.bindery.core.EDocumentEngine.class },
+				(proxy, method, args) -> "getId".equals(method.getName()) ? id : null);
 	}
 
 	@Test

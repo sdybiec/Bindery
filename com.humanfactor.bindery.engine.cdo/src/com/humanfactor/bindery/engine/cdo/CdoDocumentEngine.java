@@ -48,6 +48,7 @@ import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentNamespace;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.bindery.core.types.BinderyTypes;
+import com.humanfactor.bindery.engine.xmi.XmiUpgrading;
 
 /**
  * The CDO engine (02-engines.md, CDO engine): documents are resources in CDO repositories, reached with CDO's
@@ -82,6 +83,7 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 
 	private final Supplier<EDocumentEngines> engines;
 	private final Connector connector;
+	private final Supplier<XmiUpgrading> upgrading;
 	private IManagedContainer container;
 	private final Map<String, Session> sessions = new HashMap<>();
 	private final Map<URI, CdoDocument> openDocuments = new HashMap<>();
@@ -102,8 +104,20 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	 * @param connector how to reach servers
 	 */
 	public CdoDocumentEngine(Supplier<EDocumentEngines> engines, Connector connector) {
+		this(engines, connector, XmiUpgrading::getDefault);
+	}
+
+	/**
+	 * @param engines   the registry Save On... uses to find the target engine
+	 * @param connector how to reach servers
+	 * @param upgrading the Cambium upgraders Open asks whether a document needs an upgrade (SPI-05); the XMI
+	 *                  engine's, by default
+	 */
+	public CdoDocumentEngine(Supplier<EDocumentEngines> engines, Connector connector,
+			Supplier<XmiUpgrading> upgrading) {
 		this.engines = engines;
 		this.connector = connector;
+		this.upgrading = upgrading;
 	}
 
 	@Override
@@ -181,9 +195,17 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	 * Open (SPI-03): opens a transaction, or a view with {@link EDocument#OPTION_READ_ONLY}, and loads the
 	 * resource. Objects load from the server as they are reached (ON-04). If the document is already open, returns
 	 * the open document (EDOC-105).
+	 * <p>
+	 * If the document is stored under an older version of its metamodel that a Cambium upgrader knows (SPI-05), the
+	 * warning handler is asked first (EDOC-202). Cambium upgrades an XMI copy in memory, and the upgraded objects
+	 * replace the old ones in the transaction: the document needs a save and reports
+	 * {@link EDocument#isUpgradeNeeded()}. With {@link EDocument#OPTION_READ_ONLY}, the document is upgraded without
+	 * asking and shows the upgraded copy, replacing nothing.
 	 *
 	 * @throws EDocumentException EDOC-101 if there is no resource at {@code uri}; EDOC-302 if it is empty;
-	 *                            EDOC-102, EDOC-501, EDOC-601 or EDOC-603
+	 *                            EDOC-202 if the upgrade was declined; EDOC-203 if Cambium failed; EDOC-204 if
+	 *                            the document is newer than every version Cambium knows; EDOC-102, EDOC-501,
+	 *                            EDOC-601 or EDOC-603
 	 */
 	@Override
 	public synchronized EDocument open(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
@@ -226,6 +248,10 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 
 	EDocumentEngines getEngines() {
 		return engines.get();
+	}
+
+	XmiUpgrading upgrading() {
+		return upgrading.get();
 	}
 
 	synchronized void moved(URI from, URI to, CdoDocument document) {
@@ -310,8 +336,11 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		for (int attempt = 1;; attempt++) {
 			EDocumentCredentialProvider.Request request = new EDocumentCredentialProvider.Request(ID, address.server(),
 					lastUser(address.server()), reason);
-			Asker asker = new Asker(provider, request);
-			CDONet4jSessionConfiguration configuration = CDONet4jUtil.createNet4jSessionConfiguration();
+			Asker asker = new Asker(provider, request, () -> new EDocumentCredentialProvider.Request(ID,
+					address.server(), lastUser(address.server()), reason));
+			// The session outlives a dropped connection and connects again when next needed (EDOC-602).
+			CDONet4jSessionConfiguration configuration = CdoSession
+					.configuration(container(), () -> connector.connect(container(), address.server()));
 			configuration.setConnector(net4j);
 			configuration.setRepositoryName(address.repository());
 			configuration.setCredentialsProvider(asker);
@@ -324,6 +353,7 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 					rememberUser(address.server(), asker.given.getUserName());
 					provider.accepted(request, asker.given);
 				}
+				asker.signedIn = true;
 				return session;
 			} catch (RuntimeException e) {
 				if (asker.given != null && isSignInFailure(e)) {
@@ -356,12 +386,18 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	private static final class Asker implements IPasswordCredentialsProvider {
 		private final EDocumentCredentialProvider provider;
 		private final EDocumentCredentialProvider.Request request;
+		/** The request for signing in again after the connection dropped (EDOC-602), with the last user name. */
+		private final Supplier<EDocumentCredentialProvider.Request> again;
 		volatile boolean asked;
 		volatile EDocumentCredentialProvider.Credentials given;
+		/** The session is open: CDO asks again only to reconnect. */
+		volatile boolean signedIn;
 
-		Asker(EDocumentCredentialProvider provider, EDocumentCredentialProvider.Request request) {
+		Asker(EDocumentCredentialProvider provider, EDocumentCredentialProvider.Request request,
+				Supplier<EDocumentCredentialProvider.Request> again) {
 			this.provider = provider;
 			this.request = request;
+			this.again = again;
 		}
 
 		@Override
@@ -371,6 +407,18 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 
 		@Override
 		public IPasswordCredentials getCredentials() {
+			if (signedIn) {
+				// Reconnecting: nothing waits to report or clear these, so keep no copy.
+				EDocumentCredentialProvider.Credentials answer = provider == null ? null : provider.ask(again.get());
+				if (answer == null) {
+					return null;
+				}
+				try {
+					return new PasswordCredentials(answer.getUserName(), answer.getSecret().clone());
+				} finally {
+					answer.clear();
+				}
+			}
 			asked = true;
 			given = provider == null ? null : provider.ask(request);
 			if (given == null) {
@@ -392,11 +440,15 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	}
 
 	/**
-	 * Maps a failure to reach or use a server: a refused sign-in (EDOC-501), a server that doesn't answer (EDOC-603),
-	 * one that can't be reached (EDOC-601), or, failing those, a document that could not be read (EDOC-301).
+	 * Maps a failure to reach or use a server: a lost connection that could not be made again (EDOC-602), a refused
+	 * sign-in (EDOC-501), a server that doesn't answer (EDOC-603), one that can't be reached (EDOC-601), or, failing
+	 * those, a document that could not be read (EDOC-301).
 	 */
 	EDocumentException failure(Throwable e, URI uri, String server) {
 		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof CdoSession.ConnectionLostException) {
+				return diagnostic(EDocumentError.CONNECTION_LOST, uri).value("server", server).cause(e).toException();
+			}
 			if (isSignInFailure(t)) {
 				return diagnostic(EDocumentError.SIGN_IN_NEEDED, uri).value("server", server).cause(e).toException();
 			}

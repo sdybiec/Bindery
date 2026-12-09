@@ -1,0 +1,46 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<schema targetNamespace="com.humanfactor.bindery.ui" xmlns="http://www.w3.org/2001/XMLSchema">
+<annotation>
+   <appInfo>
+      <meta.schema plugin="com.humanfactor.bindery.ui" id="engines" name="Bindery engine images"/>
+   </appInfo>
+   <documentation>
+      An engine's icon and the document overlays only it can tell (04-icons.md), contributed by the engine's UI
+      bundle. EDocumentImages shows the icon in the Save On... and Open From... dialogs, the namespace browser
+      and editor tabs, and adds the overlays in decorate(ImageDescriptor, EDocument).
+   </documentation>
+</annotation>
+
+<element name="extension">
+   <complexType>
+      <sequence>
+         <element ref="engine" minOccurs="1" maxOccurs="unbounded"/>
+      </sequence>
+      <attribute name="point" type="string" use="required"/>
+      <attribute name="id" type="string"/>
+      <attribute name="name" type="string"/>
+   </complexType>
+</element>
+
+<element name="engine">
+   <complexType>
+      <attribute name="id" type="string" use="required">
+         <annotation><documentation>The engine's short ID, such as cdo.</documentation></annotation>
+      </attribute>
+      <attribute name="icon" type="string">
+         <annotation>
+            <documentation>The engine icon's 16 px PNG in the contributing bundle, such as icons/cdo.png. The
+            32 px file is found by the @2x naming, and the dark variant in the dark folder beside it, such as
+            icons/dark/cdo.png.</documentation>
+            <appInfo><meta.attribute kind="resource"/></appInfo>
+         </annotation>
+      </attribute>
+      <attribute name="overlays" type="string">
+         <annotation>
+            <documentation>Gives the engine's own document overlays.</documentation>
+            <appInfo><meta.attribute kind="java" basedOn=":com.humanfactor.bindery.ui.EDocumentOverlayProvider"/></appInfo>
+         </annotation>
+      </attribute>
+   </complexType>
+</element>
+</schema>

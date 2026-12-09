@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <!-- The CDO engine's icon and lock overlays (04-icons.md). -->
+   <extension point="com.humanfactor.bindery.ui.engines">
+      <engine id="cdo" icon="icons/cdo.png"
+            overlays="com.humanfactor.bindery.engine.cdo.ui.CdoOverlayProvider"/>
+   </extension>
+
+   <!-- Commit and Rollback (ON-09, 02-engines.md, CDO engine). -->
+   <extension point="org.eclipse.ui.commands">
+      <command id="com.humanfactor.bindery.engine.cdo.ui.commit" categoryId="com.humanfactor.bindery.ui.category"
+            name="%commitName" description="%commitDescription"/>
+      <command id="com.humanfactor.bindery.engine.cdo.ui.rollback" categoryId="com.humanfactor.bindery.ui.category"
+            name="%rollbackName" description="%rollbackDescription"/>
+   </extension>
+
+   <extension point="org.eclipse.ui.handlers">
+      <handler commandId="com.humanfactor.bindery.engine.cdo.ui.commit"
+            class="com.humanfactor.bindery.engine.cdo.ui.CdoCommandHandler$Commit"/>
+      <handler commandId="com.humanfactor.bindery.engine.cdo.ui.rollback"
+            class="com.humanfactor.bindery.engine.cdo.ui.CdoCommandHandler$Rollback"/>
+   </extension>
+
+   <extension point="org.eclipse.ui.commandImages">
+      <!-- 04-icons.md, Action icons; drawn in docs/brand/icons. -->
+      <image commandId="com.humanfactor.bindery.engine.cdo.ui.commit" icon="icons/commit.png"/>
+      <image commandId="com.humanfactor.bindery.engine.cdo.ui.rollback" icon="icons/rollback.png"/>
+   </extension>
+
+   <extension point="org.eclipse.ui.menus">
+      <menuContribution locationURI="menu:file?after=com.humanfactor.bindery.ui.saveOn">
+         <command commandId="com.humanfactor.bindery.engine.cdo.ui.commit" mnemonic="%commitMnemonic">
+            <visibleWhen checkEnabled="true"/>
+         </command>
+         <command commandId="com.humanfactor.bindery.engine.cdo.ui.rollback" mnemonic="%rollbackMnemonic">
+            <visibleWhen checkEnabled="true"/>
+         </command>
+      </menuContribution>
+      <menuContribution locationURI="toolbar:com.humanfactor.bindery.ui.toolbar?after=com.humanfactor.bindery.ui.saveOn">
+         <command commandId="com.humanfactor.bindery.engine.cdo.ui.commit" style="push">
+            <visibleWhen checkEnabled="true"/>
+         </command>
+         <command commandId="com.humanfactor.bindery.engine.cdo.ui.rollback" style="push">
+            <visibleWhen checkEnabled="true"/>
+         </command>
+      </menuContribution>
+   </extension>
+</plugin>

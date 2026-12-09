@@ -25,6 +25,7 @@ import com.humanfactor.emf.emodel.upgrade.copier.MigrationLocality.Locality;
 import com.humanfactor.emf.upgrade.ContentTypeStatus;
 import com.humanfactor.emf.upgrade.IModelUpgrader;
 import com.humanfactor.emf.upgrade.ModelEvolutionException;
+import com.humanfactor.emf.upgrade.ModelValidationException;
 import com.humanfactor.emf.upgrade.NewerVersionException;
 
 /**
@@ -34,6 +35,10 @@ import com.humanfactor.emf.upgrade.NewerVersionException;
  * global registry ({@link EModelEvolution.Registry#INSTANCE}), which in Eclipse Cambium fills from its
  * {@code emodel_evolution} and {@code emodel_migrator} extension points. Standalone, register evolutions
  * there, or register upgraders here with {@link #register}.
+ * <p>
+ * Engines that don't load documents from XMI files ask the same upgraders through {@link #find} and
+ * {@link #newerVersion}, and upgrade an XMI copy of the document with {@link Upgrade#upgrader()} (02-engines.md, CDO
+ * engine, Upgrading).
  */
 public final class XmiUpgrading {
 
@@ -101,15 +106,15 @@ public final class XmiUpgrading {
 	 * @param from     the document's content type, the nsURI of its metamodel version (SPI-08)
 	 * @param to       the content type of the newest version
 	 */
-	record Upgrade(IModelUpgrader upgrader, String from, String to) {
+	public record Upgrade(IModelUpgrader upgrader, String from, String to) {
 
 		/** @return the version part of {@link #from()} for messages, such as {@code 1.0.0} */
-		String fromVersion() {
+		public String fromVersion() {
 			return version(from);
 		}
 
 		/** @return the version part of {@link #to()} for messages */
-		String toVersion() {
+		public String toVersion() {
 			return version(to);
 		}
 
@@ -139,14 +144,14 @@ public final class XmiUpgrading {
 	}
 
 	/** @return the version segment of a versioned nsURI, such as {@code 1.0.0}, or the whole nsURI if it has none */
-	static String version(String nsUri) {
+	public static String version(String nsUri) {
 		int slash = nsUri.lastIndexOf('/');
 		String last = slash < 0 ? nsUri : nsUri.substring(slash + 1);
 		return last.matches("\\d+(\\.\\d+)*") ? last : nsUri;
 	}
 
 	/** @return whether no upgrader is known, so documents need not be checked */
-	boolean isEmpty() {
+	public boolean isEmpty() {
 		return upgraders().isEmpty();
 	}
 
@@ -154,7 +159,7 @@ public final class XmiUpgrading {
 	 * @return the upgrade a document of {@code contentType} needs, or {@code null} if it is current or no
 	 *         upgrader's evolution has it ({@link ContentTypeStatus#OLDER})
 	 */
-	Upgrade find(String contentType) {
+	public Upgrade find(String contentType) {
 		IModelUpgrader upgrader = classified(contentType, ContentTypeStatus.OLDER);
 		return upgrader == null ? null : new Upgrade(upgrader, contentType, upgrader.getMostRecentContentType());
 	}
@@ -165,8 +170,21 @@ public final class XmiUpgrading {
 	 *
 	 * @return the newer version, such as {@code 3.0.0}, or {@code null}
 	 */
-	String newerVersion(String contentType) {
+	public String newerVersion(String contentType) {
 		return classified(contentType, ContentTypeStatus.NEWER) == null ? null : version(contentType);
+	}
+
+	/**
+	 * EDOC-203's {@code detail}: Cambium's reason, which ends with the step that failed, or the number of
+	 * validation problems in the upgraded model.
+	 */
+	public static String failureDetail(Throwable cause) {
+		if (cause instanceof ModelValidationException invalid && invalid.getDiagnostic() != null) {
+			int count = Math.max(1, invalid.getDiagnostic().getChildren().size());
+			return "the upgraded model has " + count + (count == 1 ? " validation problem" : " validation problems");
+		}
+		String message = cause == null ? null : cause.getMessage();
+		return message == null || message.isBlank() ? "Cambium gave no reason" : message;
 	}
 
 	/** @return the first upgrader that classifies {@code contentType} as {@code status}, or {@code null} */

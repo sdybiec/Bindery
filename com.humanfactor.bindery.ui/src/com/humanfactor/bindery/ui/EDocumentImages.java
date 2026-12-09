@@ -12,10 +12,15 @@ package com.humanfactor.bindery.ui;
 import java.net.URL;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 
+import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.FileLocator;
+import org.eclipse.core.runtime.IConfigurationElement;
+import org.eclipse.core.runtime.IExtensionRegistry;
 import org.eclipse.core.runtime.Path;
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.viewers.DecorationOverlayIcon;
 import org.eclipse.jface.viewers.IDecoration;
@@ -33,7 +38,9 @@ import com.humanfactor.bindery.core.EDocumentObjectState;
  * {@code icons} folder at 16 px and 32 px, with light and dark variants. On a dark theme, judged by the
  * brightness of the list background, the dark variants are used.
  * <p>
- * Engine UI bundles register their engine icon with {@link #registerEngineImage}; the XMI engine's is built in.
+ * Engine UI bundles contribute their engine icon, and the document overlays only the engine can tell, in the
+ * {@code com.humanfactor.bindery.ui.engines} extension point, or register them with {@link #registerEngineImage} and
+ * {@link #registerOverlayProvider}; the XMI engine's icon is built in.
  */
 public final class EDocumentImages {
 
@@ -46,6 +53,8 @@ public final class EDocumentImages {
 	/** The Open From... command (SPI-10). */
 	public static final String OPEN_FROM = "open_from";
 
+	private static final String ENGINES_EXTENSION_POINT = "com.humanfactor.bindery.ui.engines";
+
 	/** Document overlays every engine uses (04-icons.md, State overlays), with their corners. */
 	public enum DocumentOverlay {
 		/** The document has changes not yet saved. */
@@ -53,7 +62,11 @@ public final class EDocumentImages {
 		/** The document can't be saved in place. */
 		READ_ONLY("ovr_read_only", IDecoration.BOTTOM_LEFT),
 		/** The document uses an older metamodel version. */
-		UPGRADE_NEEDED("ovr_upgrade", IDecoration.TOP_RIGHT);
+		UPGRADE_NEEDED("ovr_upgrade", IDecoration.TOP_RIGHT),
+		/** You hold a lock in the document (CDO). */
+		LOCKED_BY_YOU("ovr_locked_by_you", IDecoration.BOTTOM_RIGHT),
+		/** Another user holds a lock in the document (CDO); outranks {@link #LOCKED_BY_YOU}. */
+		LOCKED_BY_OTHERS("ovr_locked_by_others", IDecoration.BOTTOM_RIGHT);
 
 		final String image;
 		final int corner;
@@ -80,6 +93,10 @@ public final class EDocumentImages {
 
 	private final BooleanSupplier dark;
 	private final Map<String, ImageDescriptor> engineImages = new HashMap<>();
+	private final Map<String, EDocumentOverlayProvider> overlayProviders = new HashMap<>();
+	/** The engines extension point's icons: the contributing bundle and the icon's path in it. */
+	private final Map<String, String[]> extensionImages = new HashMap<>();
+	private boolean extensionsRead;
 
 	/** @param dark whether to use the dark variants */
 	public EDocumentImages(BooleanSupplier dark) {
@@ -118,13 +135,73 @@ public final class EDocumentImages {
 		engineImages.put(engineId, image);
 	}
 
+	/** Lets an engine UI bundle add the document overlays only its engine can tell, such as CDO's locks. */
+	public synchronized void registerOverlayProvider(String engineId, EDocumentOverlayProvider provider) {
+		overlayProviders.put(engineId, provider);
+	}
+
 	/** @return the icon of the engine with short ID {@code engineId}, or the product mark if it has none */
 	public synchronized ImageDescriptor getEngineImage(String engineId) {
 		ImageDescriptor registered = engineImages.get(engineId);
 		if (registered != null) {
 			return registered;
 		}
+		readExtensions();
+		String[] contributed = extensionImages.get(engineId);
+		if (contributed != null) {
+			return find(contributed[0], contributed[1]);
+		}
 		return get("xmi".equals(engineId) ? XMI : PRODUCT);
+	}
+
+	/** @return the icon at {@code path} in {@code bundleName}, from its {@code dark} folder on a dark theme */
+	private ImageDescriptor find(String bundleName, String path) {
+		Bundle bundle = Platform.getBundle(bundleName);
+		if (bundle == null) {
+			return get(PRODUCT);
+		}
+		if (dark.getAsBoolean()) {
+			int slash = path.lastIndexOf('/');
+			URL url = FileLocator.find(bundle, new Path(path.substring(0, slash + 1) + "dark/" + path.substring(slash + 1)));
+			if (url != null) {
+				return ImageDescriptor.createFromURL(url);
+			}
+		}
+		URL url = FileLocator.find(bundle, new Path(path));
+		return url == null ? get(PRODUCT) : ImageDescriptor.createFromURL(url);
+	}
+
+	/** Reads the engines extension point once, when running in Eclipse. */
+	private void readExtensions() {
+		if (extensionsRead) {
+			return;
+		}
+		extensionsRead = true;
+		IExtensionRegistry registry = Platform.getExtensionRegistry();
+		if (registry == null) {
+			return;
+		}
+		for (IConfigurationElement element : registry.getConfigurationElementsFor(ENGINES_EXTENSION_POINT)) {
+			String id = element.getAttribute("id");
+			if (!"engine".equals(element.getName()) || id == null) {
+				continue;
+			}
+			if (element.getAttribute("icon") != null) {
+				extensionImages.put(id, new String[] { element.getContributor().getName(), element.getAttribute("icon") });
+			}
+			if (element.getAttribute("overlays") != null && !overlayProviders.containsKey(id)) {
+				try {
+					overlayProviders.put(id, (EDocumentOverlayProvider) element.createExecutableExtension("overlays"));
+				} catch (CoreException | ClassCastException e) {
+					Platform.getLog(EDocumentImages.class).error("Engine " + id + " gave no usable overlay provider", e);
+				}
+			}
+		}
+	}
+
+	private synchronized EDocumentOverlayProvider overlayProvider(String engineId) {
+		readExtensions();
+		return overlayProviders.get(engineId);
 	}
 
 	/** @return the icon of {@code document}'s engine */
@@ -134,8 +211,8 @@ public final class EDocumentImages {
 
 	/**
 	 * @return {@code base} with the overlays {@code document} calls for: Unsaved while a save is needed and
-	 *         Read-only when it was opened read-only, and Upgrade needed until the upgrade Open made is
-	 *         saved (SPI-05)
+	 *         Read-only when it was opened read-only, Upgrade needed until the upgrade Open made is saved
+	 *         (SPI-05), and those its engine's {@link EDocumentOverlayProvider} gives, such as CDO's locks
 	 */
 	public ImageDescriptor decorate(ImageDescriptor base, EDocument document) {
 		if (document == null || !document.isOpen()) {
@@ -150,6 +227,16 @@ public final class EDocumentImages {
 		}
 		if (document.isUpgradeNeeded()) {
 			put(overlays, DocumentOverlay.UPGRADE_NEEDED);
+		}
+		EDocumentOverlayProvider provider = overlayProvider(document.getEngine().getId());
+		if (provider != null) {
+			Set<DocumentOverlay> given = provider.getOverlays(document);
+			for (DocumentOverlay overlay : given) {
+				// Locked by someone else outranks Locked by you: it is the lock that refuses a commit (EDOC-704).
+				if (overlay != DocumentOverlay.LOCKED_BY_YOU || !given.contains(DocumentOverlay.LOCKED_BY_OTHERS)) {
+					put(overlays, overlay);
+				}
+			}
 		}
 		return overlay(base, overlays);
 	}

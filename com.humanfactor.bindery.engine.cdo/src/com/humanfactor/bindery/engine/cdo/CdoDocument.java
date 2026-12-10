@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Objects;
@@ -1013,7 +1014,12 @@ public final class CdoDocument implements EDocument {
 				}
 				try {
 					reattach(internal, newObjects, created);
+					Map<CDOID, CDORevision> before = new HashMap<>();
+					for (CDORevisionKey key : changed) {
+						before.put(key.getID(), internal.getRevision(key.getID()));
+					}
 					internal.applyChangeSet(keep, internal, internal, null, false);
+					registerCleanRevisions(internal, before);
 					break;
 				} catch (ChangeSetOutdatedException e) {
 					if (attempt > 0) {
@@ -1027,6 +1033,22 @@ public final class CdoDocument implements EDocument {
 				}
 			}
 			stack().flush();
+		}
+
+		/**
+		 * Records the repository's revision of each element the user's changes were put back on.
+		 * CDO's {@code applyChangeSet} makes them dirty without one, and CDO needs it to tell
+		 * whether a later edit undoes the change: without it the next edit of the element fails.
+		 */
+		private void registerCleanRevisions(InternalCDOTransaction internal, Map<CDOID, CDORevision> before) {
+			Map<InternalCDOObject, InternalCDORevision> clean = internal.getCleanRevisions();
+			for (Map.Entry<CDOID, CDORevision> entry : before.entrySet()) {
+				InternalCDOObject object = (InternalCDOObject) internal.getObject(entry.getKey(), false);
+				if (object != null && object.cdoState() == CDOState.DIRTY && !clean.containsKey(object)
+						&& entry.getValue() != null) {
+					clean.put(object, (InternalCDORevision) entry.getValue());
+				}
+			}
 		}
 
 		/**

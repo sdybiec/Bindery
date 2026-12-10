@@ -256,6 +256,35 @@ class CdoSharingTest {
 	}
 
 	@Test
+	void sh09_anElementKeptAsMineCanBeEditedAndUndoneAgain() throws Exception {
+		editAfterResolving(Resolution.KEEP_MINE, "Mine");
+	}
+
+	@Test
+	void sh09_anElementKeptAsTheirsCanBeEditedAndUndoneAgain() throws Exception {
+		editAfterResolving(Resolution.KEEP_THEIRS, "Theirs");
+	}
+
+	private void editAfterResolving(Resolution resolution, String resolved) throws Exception {
+		EDocument[] docs = conflicting();
+		EDocument mine = docs[0];
+		EObject one = issue(mine, 0);
+		mine.getConflicts().resolve(Map.of(one, resolution), null);
+
+		set(mine, one, Tracker.TITLE, "Again");
+
+		assertEquals("Again", one.eGet(Tracker.TITLE));
+		assertTrue(mine.getEditingDomain().getCommandStack().canUndo(), "the edit is recorded");
+		mine.getEditingDomain().getCommandStack().undo();
+		assertEquals(resolved, one.eGet(Tracker.TITLE));
+		mine.getEditingDomain().getCommandStack().redo();
+		CountDownLatch arrived = updated(docs[1]);
+		mine.save(null, null);
+		assertTrue(arrived.await(10, TimeUnit.SECONDS));
+		assertEquals("Again", issue(docs[1], 0).eGet(Tracker.TITLE));
+	}
+
+	@Test
 	void sh09_newElementsAndLocksSurviveResolution() throws Exception {
 		EDocument[] docs = shared();
 		EDocument mine = docs[0];

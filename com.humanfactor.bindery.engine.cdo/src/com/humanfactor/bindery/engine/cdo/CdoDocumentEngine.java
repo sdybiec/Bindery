@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 
+import org.eclipse.emf.cdo.common.CDOCommonSession.Options.PassiveUpdateMode;
 import org.eclipse.emf.cdo.common.util.TransportException;
 import org.eclipse.emf.cdo.net4j.CDONet4jSession;
 import org.eclipse.emf.cdo.net4j.CDONet4jSessionConfiguration;
@@ -347,6 +348,8 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 			try {
 				CDONet4jSession session = configuration.openNet4jSession();
 				session.options().setPassiveUpdateEnabled(true); // ON-03
+				// ON-03: changes, not only invalidations, so adapters hear each feature another user changed
+				session.options().setPassiveUpdateMode(PassiveUpdateMode.CHANGES);
 				// Attachment values convert with Bindery's factory (02-engines.md, The Bindery types package).
 				session.getPackageRegistry().putEPackage(BinderyTypes.eINSTANCE);
 				if (asker.given != null) {

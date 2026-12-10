@@ -16,6 +16,28 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Objects;
+import java.util.Set;
+import org.eclipse.emf.cdo.CDOState;
+import org.eclipse.emf.cdo.common.commit.CDOChangeSetData;
+import org.eclipse.emf.cdo.common.revision.CDOIDAndVersion;
+import org.eclipse.emf.cdo.common.revision.CDORevision;
+import org.eclipse.emf.cdo.common.revision.CDORevisionKey;
+import org.eclipse.emf.cdo.common.revision.CDORevisionUtil;
+import org.eclipse.emf.cdo.common.revision.delta.CDOFeatureDelta;
+import org.eclipse.emf.cdo.common.revision.delta.CDORevisionDelta;
+import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevision;
+import org.eclipse.emf.spi.cdo.InternalCDOTransaction.ChangeSetOutdatedException;
+import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.spi.cdo.InternalCDOObject;
+import org.eclipse.emf.spi.cdo.InternalCDOTransaction;
+import org.eclipse.net4j.util.concurrent.IRWLockManager.LockType;
+import com.humanfactor.bindery.core.EDocumentConflict;
+import com.humanfactor.bindery.core.EDocumentConflicts;
+import com.humanfactor.bindery.core.EDocumentLocks;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,7 +52,6 @@ import org.eclipse.emf.cdo.net4j.CDONet4jSession;
 import org.eclipse.emf.cdo.session.CDOSessionInvalidationEvent;
 import org.eclipse.emf.cdo.session.remote.CDORemoteSession;
 import org.eclipse.emf.cdo.transaction.CDOTransaction;
-import org.eclipse.emf.cdo.transaction.CDOTransactionConflictEvent;
 import org.eclipse.emf.cdo.util.CDOUtil;
 import org.eclipse.emf.cdo.util.CommitConflictException;
 import org.eclipse.emf.cdo.util.CommitException;
@@ -38,6 +59,7 @@ import org.eclipse.emf.cdo.util.LockTimeoutException;
 import org.eclipse.emf.cdo.util.OptimisticLockingException;
 import org.eclipse.emf.cdo.util.StaleRevisionLockException;
 import org.eclipse.emf.cdo.view.CDOView;
+import org.eclipse.emf.cdo.view.CDOViewAdaptersNotifiedEvent;
 import org.eclipse.emf.cdo.view.CDOViewInvalidationEvent;
 import org.eclipse.emf.cdo.view.CDOViewLocksChangedEvent;
 import org.eclipse.emf.common.command.CommandStack;
@@ -106,6 +128,10 @@ public final class CdoDocument implements EDocument {
 	private volatile String lastCommitter;
 	/** The newest lock state CDO reported for each element, from this view's lock events (04-icons.md). */
 	private final Map<CDOID, CDOLockState> lockStates = new ConcurrentHashMap<>();
+	/** Between CDO's invalidation of the view and its adapters-notified event: listeners heard updating (SPI-11). */
+	private volatile boolean incoming;
+	private final Locks locks = new Locks();
+	private final Conflicts conflicts = new Conflicts();
 
 	private final IListener viewListener = this::viewEvent;
 	private final IListener sessionListener = this::sessionEvent;
@@ -145,8 +171,7 @@ public final class CdoDocument implements EDocument {
 		this.attachments = new CdoAttachments(this, engine);
 		this.view = readOnly ? session.openView(resourceSet) : session.openTransaction(resourceSet);
 		view.addListener(viewListener);
-		// Other users' locks and unlocks reach the view's lock states (EDOC-704, the lock overlays of 04-icons.md).
-		view.options().setLockNotificationEnabled(true);
+		configureView();
 		session.addListener(sessionListener);
 	}
 
@@ -424,8 +449,7 @@ public final class CdoDocument implements EDocument {
 			view.close();
 			view = session.openTransaction(resourceSet);
 			view.addListener(viewListener);
-		// Other users' locks and unlocks reach the view's lock states (EDOC-704, the lock overlays of 04-icons.md).
-		view.options().setLockNotificationEnabled(true);
+		configureView();
 			readOnly = false;
 		} else {
 			rollbackTransaction(transaction());
@@ -503,6 +527,18 @@ public final class CdoDocument implements EDocument {
 		};
 	}
 
+	/** Element locks (ON-10). */
+	@Override
+	public EDocumentLocks getLocks() {
+		return locks;
+	}
+
+	/** Conflicts (SH-09). */
+	@Override
+	public EDocumentConflicts getConflicts() {
+		return conflicts;
+	}
+
 	// --- For attachments and the engine ---
 
 	CDOView view() {
@@ -524,6 +560,15 @@ public final class CdoDocument implements EDocument {
 		if (ownsAdapterFactory && adapterFactory instanceof ComposedAdapterFactory composed) {
 			composed.dispose();
 		}
+	}
+
+	/**
+	 * Other users' locks and unlocks reach the view's lock states (EDOC-704, ON-10, the lock overlays of
+	 * 04-icons.md), and elements other users deleted notify their adapters (ON-03).
+	 */
+	private void configureView() {
+		view.options().setLockNotificationEnabled(true);
+		view.options().setDetachmentNotificationEnabled(true);
 	}
 
 	// --- Internals ---
@@ -687,8 +732,17 @@ public final class CdoDocument implements EDocument {
 	 * reported locks taken or released on the view's objects: listeners hear {@code locksChanged} (SPI-11).
 	 */
 	private void viewEvent(IEvent event) {
-		if (open && (event instanceof CDOViewInvalidationEvent || event instanceof CDOTransactionConflictEvent)) {
-			listeners.fire(l -> l.updated(this));
+		// CDO invalidates the view, then notifies the adapters of each changed element, then says it has: listeners
+		// hear updating before the notifications and updated after (SPI-11).
+		if (open && event instanceof CDOViewInvalidationEvent) {
+			incoming = true;
+			listeners.fire(l -> l.updating(this));
+		}
+		if (event instanceof CDOViewAdaptersNotifiedEvent && incoming) {
+			incoming = false;
+			if (open) {
+				listeners.fire(l -> l.updated(this));
+			}
 		}
 		if (event instanceof CDOViewLocksChangedEvent locks) {
 			if (locks.isInvalidateAll()) {
@@ -744,6 +798,294 @@ public final class CdoDocument implements EDocument {
 	private void sessionEvent(IEvent event) {
 		if (event instanceof CDOSessionInvalidationEvent invalidation && invalidation.getLocalTransaction() == null) {
 			lastCommitter = invalidation.getUserID();
+		}
+	}
+
+	/** @return the CDO object of {@code element} in this document's view, or null */
+	private CDOObject inView(EObject element) {
+		CDOObject cdo = element == null ? null : CDOUtil.getCDOObject(element);
+		return cdo != null && cdo.cdoView() == view ? cdo : null;
+	}
+
+	/** Element locks (ON-10), answered from the lock states CDO reported to the view since Open. */
+	private final class Locks implements EDocumentLocks {
+
+		/** How long {@link #lock} waits for a lock another user holds (02-engines.md, Locks). */
+		private static final long TIMEOUT = 5000;
+
+		@Override
+		public LockState getLockState(EObject element) {
+			CDOObject cdo = open ? inView(element) : null;
+			CDOLockState state = cdo == null ? null : lockStates.get(cdo.cdoID());
+			if (state == null) {
+				return LockState.NONE;
+			}
+			boolean yours = false;
+			for (CDOLockOwner owner : owners(state)) {
+				if (owner.getSessionID() != session.getSessionID()) {
+					return LockState.OTHERS;
+				}
+				yours = true;
+			}
+			return yours ? LockState.YOURS : LockState.NONE;
+		}
+
+		@Override
+		public String getLockHolder(EObject element) {
+			if (getLockState(element) != LockState.OTHERS) {
+				return null;
+			}
+			return lockOwner(lockStates.get(inView(element).cdoID()));
+		}
+
+		@Override
+		public void lock(Collection<? extends EObject> elements, Monitor monitor) throws EDocumentException {
+			checkOpen();
+			if (readOnly) {
+				throw new IllegalStateException("A read-only document takes no locks: " + uri);
+			}
+			List<CDOObject> objects = new ArrayList<>();
+			for (EObject element : elements) {
+				CDOObject cdo = inView(element);
+				if (cdo == null) {
+					throw new IllegalArgumentException("Not an element of " + uri + ": " + element);
+				}
+				if (getLockState(element) == LockState.OTHERS) {
+					throw locked(cdo);
+				}
+				objects.add(cdo);
+			}
+			if (objects.isEmpty()) {
+				return;
+			}
+			try {
+				view.lockObjects(objects, LockType.WRITE, TIMEOUT);
+			} catch (LockTimeoutException | StaleRevisionLockException e) {
+				for (CDOObject cdo : objects) {
+					if (cdo.cdoWriteLock().isLockedByOthers()) {
+						throw locked(cdo);
+					}
+				}
+				throw engine.diagnostic(EDocumentError.LOCKED, uri).value("element", label(objects.get(0)))
+						.value("user", "another user").cause(e).toException();
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw engine.diagnostic(EDocumentError.LOCKED, uri).value("element", label(objects.get(0)))
+						.value("user", "another user").cause(e).toException();
+			} catch (RuntimeException e) {
+				throw engine.failure(e, uri, address.server());
+			}
+		}
+
+		@Override
+		public void unlock(Collection<? extends EObject> elements) {
+			checkOpen();
+			List<CDOObject> objects = new ArrayList<>();
+			for (EObject element : elements) {
+				CDOObject cdo = inView(element);
+				if (cdo != null && getLockState(element) == LockState.YOURS) {
+					objects.add(cdo);
+				}
+			}
+			if (!objects.isEmpty()) {
+				view.unlockObjects(objects, LockType.WRITE);
+			}
+		}
+
+		private EDocumentException locked(CDOObject cdo) {
+			return engine.diagnostic(EDocumentError.LOCKED, uri).value("element", label(cdo))
+					.value("user", lockOwner(cdo.cdoLockState())).toException();
+		}
+	}
+
+	/** @return everyone who holds a lock in {@code state} */
+	private static List<CDOLockOwner> owners(CDOLockState state) {
+		List<CDOLockOwner> owners = new ArrayList<>(state.getReadLockOwners());
+		if (state.getWriteLockOwner() != null) {
+			owners.add(state.getWriteLockOwner());
+		}
+		if (state.getWriteOptionOwner() != null) {
+			owners.add(state.getWriteOptionOwner());
+		}
+		return owners;
+	}
+
+	/**
+	 * Conflicts (SH-09): resolved by keeping the transaction's change set, rolling back to the repository's current
+	 * state, and applying the change set again without the changes to elements kept as theirs.
+	 */
+	private final class Conflicts implements EDocumentConflicts {
+
+		@Override
+		public List<EDocumentConflict> getConflicts() {
+			if (!open || readOnly) {
+				return List.of();
+			}
+			CDOTransaction transaction = transaction();
+			Set<CDOObject> objects = transaction.getConflicts();
+			if (objects.isEmpty()) {
+				return List.of();
+			}
+			Map<CDOID, CDORevisionDelta> mine = transaction.getRevisionDeltas();
+			Map<InternalCDOObject, InternalCDORevision> clean = ((InternalCDOTransaction) transaction).getCleanRevisions();
+			List<EDocumentConflict> result = new ArrayList<>();
+			// Their values, read as EMF values from a view of the repository's current state.
+			CDOView head = session.openView();
+			try {
+				for (CDOObject object : objects) {
+					boolean deleted = object.cdoState() == CDOState.INVALID_CONFLICT;
+					List<EDocumentConflict.FeatureConflict> features = new ArrayList<>();
+					CDORevisionDelta delta = mine.get(object.cdoID());
+					InternalCDORevision base = clean.get(object);
+					if (!deleted && delta != null && base != null) {
+						CDORevision current = session.getRevisionManager().getRevision(object.cdoID(),
+								view.getBranch().getHead(), CDORevision.UNCHUNKED, CDORevision.DEPTH_NONE, true);
+						EObject theirs = head.getObject(object.cdoID());
+						for (CDOFeatureDelta change : delta.getFeatureDeltas()) {
+							EStructuralFeature feature = change.getFeature();
+							if (current == null || Objects.equals(value(base, feature),
+									value((InternalCDORevision) current, feature))) {
+								continue; // only I changed it
+							}
+							features.add(new EDocumentConflict.FeatureConflict(feature, emfValue(object, feature),
+									inThisView(emfValue(theirs, feature))));
+						}
+					}
+					result.add(new EDocumentConflict(object, deleted, features));
+				}
+			} finally {
+				head.close();
+			}
+			return result;
+		}
+
+		@Override
+		public void resolve(Map<? extends EObject, EDocumentConflict.Resolution> choices, Monitor monitor)
+				throws EDocumentException {
+			checkOpen();
+			if (readOnly) {
+				return;
+			}
+			CDOTransaction transaction = transaction();
+			Set<CDOID> theirs = new HashSet<>();
+			for (CDOObject object : transaction.getConflicts()) {
+				EDocumentConflict.Resolution choice = choices.get(object);
+				if (choice == null) {
+					choice = choices.get(CDOUtil.getEObject(object));
+				}
+				boolean deleted = object.cdoState() == CDOState.INVALID_CONFLICT;
+				if (deleted && choice == EDocumentConflict.Resolution.KEEP_MINE) {
+					throw new IllegalArgumentException("Another user deleted " + label(object) + "; only theirs can be kept");
+				}
+				if (deleted || choice == EDocumentConflict.Resolution.KEEP_THEIRS) {
+					theirs.add(object.cdoID());
+				}
+			}
+			InternalCDOTransaction internal = (InternalCDOTransaction) transaction;
+			CDOChangeSetData local = transaction.getChangeSetData();
+			List<CDORevisionKey> changed = new ArrayList<>();
+			for (CDORevisionKey key : local.getChangedObjects()) {
+				if (!theirs.contains(key.getID())) {
+					changed.add(key);
+				}
+			}
+			List<CDOIDAndVersion> detached = new ArrayList<>();
+			for (CDOIDAndVersion key : local.getDetachedObjects()) {
+				if (!theirs.contains(key.getID())) {
+					detached.add(key);
+				}
+			}
+			// New elements come back as the same objects, so the user's references and adapters stay valid.
+			Map<CDOID, InternalCDOObject> created = new LinkedHashMap<>();
+			for (CDOObject object : transaction.getNewObjects().values()) {
+				created.put(object.cdoID(), (InternalCDOObject) object);
+			}
+			List<CDOIDAndVersion> newObjects = local.getNewObjects();
+			CDOChangeSetData keep = CDORevisionUtil.createChangeSetData(List.of(), changed, detached);
+			for (int attempt = 0;; attempt++) {
+				// The user's locks outlast the rollback: it only takes the repository's state again.
+				boolean release = transaction.options().isAutoReleaseLocksEnabled();
+				transaction.options().setAutoReleaseLocksEnabled(false);
+				try {
+					transaction.rollback();
+				} finally {
+					transaction.options().setAutoReleaseLocksEnabled(release);
+				}
+				try {
+					reattach(internal, newObjects, created);
+					internal.applyChangeSet(keep, internal, internal, null, false);
+					break;
+				} catch (ChangeSetOutdatedException e) {
+					if (attempt > 0) {
+						String user = lastCommitter;
+						throw engine.diagnostic(EDocumentError.COMMIT_REFUSED, uri)
+								.value("user", user == null || user.isEmpty() ? "another user" : user).cause(e)
+								.toException();
+					}
+				} catch (RuntimeException e) {
+					throw engine.failure(e, uri, address.server());
+				}
+			}
+			stack().flush();
+		}
+
+		/**
+		 * Attaches the user's new elements to the transaction again after a rollback, as CDO's
+		 * {@code applyChangeSet} would attach copies of them, keeping the objects themselves.
+		 */
+		private void reattach(InternalCDOTransaction internal, List<CDOIDAndVersion> newObjects,
+				Map<CDOID, InternalCDOObject> created) {
+			List<InternalCDOObject> attached = new ArrayList<>();
+			for (CDOIDAndVersion key : newObjects) {
+				InternalCDORevision revision = ((InternalCDORevision) key).copy();
+				InternalCDOObject object = created.get(revision.getID());
+				if (object == null) {
+					continue;
+				}
+				revision.setBranchPoint(internal.getBranch().getHead());
+				revision.setVersion(0);
+				object.cdoInternalSetView(internal);
+				object.cdoInternalSetID(revision.getID());
+				object.cdoInternalSetRevision(revision);
+				object.cdoInternalSetState(CDOState.NEW);
+				internal.registerObject(object);
+				attached.add(object);
+			}
+			for (InternalCDOObject object : attached) {
+				object.cdoInternalPostLoad();
+				internal.registerAttached(object, true);
+			}
+		}
+
+		/** @return the raw value of {@code feature} in {@code revision}, for comparing */
+		private Object value(InternalCDORevision revision, EStructuralFeature feature) {
+			Object value = revision.getValue(feature);
+			return value instanceof List<?> list ? new ArrayList<>(list) : value;
+		}
+
+		/** @return the EMF value of {@code feature}, a list copy if it is many-valued */
+		private Object emfValue(EObject object, EStructuralFeature feature) {
+			if (object == null) {
+				return null;
+			}
+			Object value = object.eGet(feature);
+			return value instanceof List<?> list ? List.copyOf(list) : value;
+		}
+
+		/** @return {@code value} with each element of another view replaced by this view's element */
+		private Object inThisView(Object value) {
+			if (value instanceof EObject element) {
+				CDOObject cdo = CDOUtil.getCDOObject(element);
+				return cdo == null ? element : CDOUtil.getEObject(view.getObject(cdo.cdoID()));
+			}
+			if (value instanceof List<?> list) {
+				List<Object> mapped = new ArrayList<>();
+				for (Object item : list) {
+					mapped.add(inThisView(item));
+				}
+				return List.copyOf(mapped);
+			}
+			return value;
 		}
 	}
 

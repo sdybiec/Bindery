@@ -34,7 +34,8 @@ import com.humanfactor.bindery.engine.cdo.CdoDocumentEngine;
 
 /**
  * Locks other users hold (ON-02, EDOC-704), as 02-engines.md, CDO engine, Conflicts and locks, describes them.
- * Bindery takes no locks; here Dana's application takes one through CDO.
+ * Here Dana's application takes the lock through CDO directly; CdoSharingTest takes them through
+ * {@code EDocument.getLocks()} (ON-10).
  */
 class CdoLockingTest {
 

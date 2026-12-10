@@ -172,6 +172,24 @@ public interface EDocument {
 		return null;
 	}
 
+	/**
+	 * Element locks (ON-10): who holds a lock on each element, and taking and releasing the user's own.
+	 *
+	 * @return the locks, or null if this engine has none, as XMI doesn't
+	 */
+	default EDocumentLocks getLocks() {
+		return null;
+	}
+
+	/**
+	 * Conflicts (SH-09): the elements in conflict, with my values and theirs, and resolving them.
+	 *
+	 * @return the conflicts, or null if this engine doesn't share, as XMI doesn't
+	 */
+	default EDocumentConflicts getConflicts() {
+		return null;
+	}
+
 	/** The user's choice for unsaved changes on Close; Cancel means Close is never called. */
 	enum UnsavedChanges {
 		/** Save the changes, then close. */

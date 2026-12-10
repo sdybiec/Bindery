@@ -51,7 +51,10 @@ import com.humanfactor.bindery.core.EDocumentEnginesListener;
 import com.humanfactor.bindery.core.EDocumentListener;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentDiagnostic;
+import com.humanfactor.bindery.core.EDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocumentEditingDomainFactory;
+import com.humanfactor.bindery.core.EDocumentStackOperation;
+import com.humanfactor.bindery.core.EDocumentStackSupport;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.bindery.core.EDocumentWarningHandler.Decision;
@@ -226,6 +229,135 @@ class XmiDocumentEngineTest {
 		assertEquals(2, made.size());
 		assertSame(made.get(1), reopened.getEditingDomain());
 		assertTrue(reopened.getEditingDomain().isReadOnly(reopened.getRootResource()));
+	}
+
+	/**
+	 * A command stack that isn't a {@code BasicEDocumentCommandStack}, as a transactional one wouldn't be: EMF's
+	 * {@code BasicCommandStack} with {@link EDocumentStackSupport}'s bookkeeping (SPI-06).
+	 */
+	static final class SupportedCommandStack extends org.eclipse.emf.common.command.BasicCommandStack
+			implements EDocumentCommandStack {
+		final EDocumentStackOperation operation;
+		private final EDocumentStackSupport support;
+
+		SupportedCommandStack(EDocumentStackOperation operation) {
+			this.operation = operation;
+			support = new EDocumentStackSupport(this, super::isSaveNeeded, operation, this::handleError);
+			addCommandStackListener(event -> support.saveNeededMayHaveChanged());
+		}
+
+		@Override
+		public void execute(org.eclipse.emf.common.command.Command command) {
+			support.run(Execution.EXECUTE, command, () -> super.execute(command));
+		}
+
+		@Override
+		public void undo() {
+			support.run(Execution.UNDO, getUndoCommand(), super::undo);
+		}
+
+		@Override
+		public void redo() {
+			support.run(Execution.REDO, getRedoCommand(), super::redo);
+		}
+
+		@Override
+		public boolean isSaveNeeded() {
+			return support.isSaveNeeded();
+		}
+
+		@Override
+		public void saveIsDone() {
+			super.saveIsDone();
+			support.saveIsDone();
+		}
+
+		@Override
+		public void markSaveNeeded() {
+			support.markSaveNeeded();
+		}
+
+		@Override
+		public void flush() {
+			support.unmark();
+			super.flush();
+			support.saveNeededMayHaveChanged();
+		}
+
+		@Override
+		public void addSaveNeededListener(SaveNeededListener listener) {
+			support.addSaveNeededListener(listener);
+		}
+
+		@Override
+		public void removeSaveNeededListener(SaveNeededListener listener) {
+			support.removeSaveNeededListener(listener);
+		}
+
+		@Override
+		public void addExecutionListener(ExecutionListener listener) {
+			support.addExecutionListener(listener);
+		}
+
+		@Override
+		public void removeExecutionListener(ExecutionListener listener) {
+			support.removeExecutionListener(listener);
+		}
+	}
+
+	/** A factory that supplies its own command stack, and a domain using it (SPI-06). */
+	static final class StackSupplyingFactory implements EDocumentEditingDomainFactory {
+		final List<SupportedCommandStack> stacks = new ArrayList<>();
+
+		@Override
+		public EDocumentCommandStack createCommandStack(EDocumentStackOperation operation) {
+			SupportedCommandStack stack = new SupportedCommandStack(operation);
+			stacks.add(stack);
+			return stack;
+		}
+
+		@Override
+		public AdapterFactoryEditingDomain createEditingDomain(Parts parts) {
+			return new CustomDomain(parts);
+		}
+	}
+
+	@Test
+	void spi06_usesACommandStackTheFactorySupplies() throws Exception {
+		StackSupplyingFactory factory = new StackSupplyingFactory();
+		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"),
+				Map.of(EDocument.OPTION_EDITING_DOMAIN_FACTORY, factory), null);
+		assertEquals(1, factory.stacks.size());
+		assertSame(factory.stacks.get(0), doc.getCommandStack());
+		assertSame(doc.getCommandStack(), doc.getEditingDomain().getCommandStack());
+		assertSame(EDocumentStackOperation.NONE, factory.stacks.get(0).operation, "a plain file needs no operation");
+
+		List<Boolean> heard = new ArrayList<>();
+		List<String> executions = new ArrayList<>();
+		doc.getCommandStack().addSaveNeededListener((stack, saveNeeded) -> heard.add(saveNeeded));
+		doc.getCommandStack().addExecutionListener(new EDocumentCommandStack.ExecutionListener() {
+			@Override
+			public void started(EDocumentCommandStack stack, EDocumentCommandStack.Execution execution,
+					org.eclipse.emf.common.command.Command command) {
+				executions.add("start " + execution);
+			}
+
+			@Override
+			public void ended(EDocumentCommandStack stack, EDocumentCommandStack.Execution execution,
+					org.eclipse.emf.common.command.Command command) {
+				executions.add("end " + execution);
+			}
+		});
+		rename(doc, "Renamed");
+		assertTrue(doc.isSaveNeeded());
+		doc.getCommandStack().undo();
+		assertFalse(doc.isSaveNeeded());
+		doc.getCommandStack().redo();
+		doc.save(Map.of(), null);
+		assertFalse(doc.isSaveNeeded());
+		assertEquals(List.of(true, false, true, false), heard);
+		assertEquals(List.of("start EXECUTE", "end EXECUTE", "start UNDO", "end UNDO", "start REDO", "end REDO"),
+				executions);
 	}
 
 	@Test

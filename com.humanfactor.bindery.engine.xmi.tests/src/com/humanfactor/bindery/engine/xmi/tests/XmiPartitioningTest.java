@@ -37,17 +37,22 @@ import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.edit.command.AddCommand;
 import org.eclipse.emf.edit.command.SetCommand;
+import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.humanfactor.bindery.core.BasicEDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocument.UnsavedChanges;
+import com.humanfactor.bindery.core.EDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocumentDiagnostic;
+import com.humanfactor.bindery.core.EDocumentEditingDomainFactory;
 import com.humanfactor.bindery.core.EDocumentEngines;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.core.EDocumentStackOperation;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.bindery.core.EDocumentWarningHandler.Decision;
 import com.humanfactor.bindery.engine.xmi.XmiDocumentEngine;
@@ -196,6 +201,40 @@ class XmiPartitioningTest {
 				SetCommand.create(doc.getEditingDomain(), sections(doc.getRoot()).get(1), sectionName, "Renamed"));
 		doc.save(Map.of(), null);
 		assertEquals(List.of(true, false), heard);
+	}
+
+	@Test
+	void spi06_fs03_aSuppliedStackRunsEachCommandInThePartitionOperation() throws Exception {
+		List<String> ran = new ArrayList<>();
+		EDocumentEditingDomainFactory factory = new EDocumentEditingDomainFactory() {
+			@Override
+			public EDocumentCommandStack createCommandStack(EDocumentStackOperation operation) {
+				assertNotSame(EDocumentStackOperation.NONE, operation, "a partitioned document has an operation");
+				return new BasicEDocumentCommandStack(action -> operation.run(() -> {
+					ran.add("in operation");
+					action.run();
+				}));
+			}
+
+			@Override
+			public AdapterFactoryEditingDomain createEditingDomain(Parts parts) {
+				return new AdapterFactoryEditingDomain(parts.adapterFactory(), parts.commandStack(),
+						parts.resourceSet());
+			}
+		};
+		EDocument doc = engine.create(uri("Orders.shelf"), newShelf("Main", 3),
+				Map.of(EDocument.OPTION_EDITING_DOMAIN_FACTORY, factory), null);
+		doc.getCommandStack().execute(
+				SetCommand.create(doc.getEditingDomain(), sections(doc.getRoot()).get(1), sectionName, "Renamed"));
+		doc.getCommandStack().undo();
+		doc.getCommandStack().redo();
+		assertEquals(List.of("in operation", "in operation", "in operation"), ran);
+		assertTrue(doc.isSaveNeeded());
+		doc.save(Map.of(), null);
+		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
+		EDocument reopened = engine.open(uri("Orders.shelf"), Map.of(), null);
+		assertEquals("Renamed", sections(reopened.getRoot()).get(1).eGet(sectionName));
+		reopened.close(UnsavedChanges.DISCARD, Map.of(), null);
 	}
 
 	@Test

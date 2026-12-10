@@ -63,6 +63,7 @@ import com.humanfactor.bindery.core.BasicEDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocumentAttachments;
 import com.humanfactor.bindery.core.EDocumentCommandStack;
+import com.humanfactor.bindery.core.EDocumentStackOperation;
 import com.humanfactor.bindery.core.EDocumentEditingDomainFactory;
 import com.humanfactor.bindery.core.EDocumentEngine;
 import com.humanfactor.bindery.core.EDocumentError;
@@ -125,7 +126,11 @@ public final class CdoDocument implements EDocument {
 			this.adapterFactory = new ComposedAdapterFactory(ComposedAdapterFactory.Descriptor.Registry.INSTANCE);
 			this.ownsAdapterFactory = true;
 		}
-		EDocumentCommandStack commandStack = new BasicEDocumentCommandStack();
+		Object domainFactory = this.options.get(OPTION_EDITING_DOMAIN_FACTORY);
+		EDocumentCommandStack supplied = domainFactory instanceof EDocumentEditingDomainFactory f
+				? f.createCommandStack(EDocumentStackOperation.NONE)
+				: null;
+		EDocumentCommandStack commandStack = supplied != null ? supplied : new BasicEDocumentCommandStack();
 		if (this.options.get(OPTION_EDITING_DOMAIN_FACTORY) instanceof EDocumentEditingDomainFactory factory) {
 			this.editingDomain = factory.createEditingDomain(new EDocumentEditingDomainFactory.Parts(adapterFactory,
 					commandStack, resourceSet, resource -> this.readOnly));

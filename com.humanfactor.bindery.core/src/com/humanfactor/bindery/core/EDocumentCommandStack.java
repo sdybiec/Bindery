@@ -15,8 +15,10 @@ import org.eclipse.emf.common.command.CommandStack;
 /**
  * The command stack of a document's editing domain (SPI-06). Every edit goes through it, so it knows whether
  * the document has changes not yet saved, and tells listeners when that changes, such as for an editor's
- * dirty marker. {@link BasicEDocumentCommandStack} implements it; engines extend that class, as the XMI
- * engine does to run each command in a Tessera operation for a partitioned document (FS-03). It also tells
+ * dirty marker. {@link BasicEDocumentCommandStack} implements it, running each command inside an
+ * {@link EDocumentStackOperation}, such as a Tessera operation for a partitioned document (FS-03); a stack that
+ * extends another EMF stack, such as one an {@link EDocumentEditingDomainFactory} supplies, can implement it
+ * with {@link EDocumentStackSupport}. It also tells
  * {@link ExecutionListener}s when each Execute, Undo and Redo starts and ends, so that a client can treat the
  * changes in between as one.
  */

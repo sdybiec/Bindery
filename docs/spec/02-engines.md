@@ -138,14 +138,14 @@ Vellum's mapping is below (Vellum engine, Actions). The EMFStore descriptions ar
 
 **URIs (SPI-02).** A Vellum document's URI is `vellum://<server>/<project>/<model>`: the server's host, and port if not the default, then the project ID and the model's path in the project's structure tree, each segment percent-encoded. Vellum's own `vellum:` form, which names no server, is converted to and from it inside the engine and never reaches Bindery's API. The display name is the model's name.
 
-**Actions.** Each action maps onto Vellum's client as below. Vellum records each edit as an operation in a durable pending log in the local workspace as it is made (`enableDurability`, group commit), so Save does not write the model. It sets a save point instead: the number of operations the log holds, kept beside the log. The document needs a save while the log holds operations past the save point. Vellum's `revert()` discards every uncommitted operation, saved or not, so Close never uses it.
+**Actions.** Each action maps onto Vellum's client as below. The document's local copy is a pair of files in the local workspace: the model as last saved, and beside it the operations it holds that the server hasn't received (`keepWithPending`). Save writes that pair and commits nothing, so it works without the server, and saved changes stay pending until Commit. Close with Discard writes nothing, so the next Open resumes the copy as last saved. Edits made since the last Save are lost if the application stops without closing, as with the XMI engine. Vellum's `revert()` discards every uncommitted operation, saved or not, so Close never uses it.
 
 | Action | Vellum |
 | --- | --- |
 | New | Shares a new project seeded with the root element (`EmfWorkspace.share`) |
-| Open | Checks out the model, or resumes the local copy if there is one (`checkout`, `resume`) |
-| Save | Sets a save point: flushes the pending log to the local workspace (`ProjectSpace.flush()`) and records how many operations it holds; commits nothing |
-| Close, Discard | Trims the pending log back to the last save point (`replacePending`), then releases the copy (`close()`); saved changes stay pending |
+| Open | Resumes the local copy if there is one, with its saved changes pending (`resume`), or checks out the model (`checkout`). Without the server, the local copy opens as last saved, and the first Commit, Update or Sync confirms with the server that the copy's history is the server's before it sends anything; a copy from another history fails with EDOC-705, sends nothing, and keeps its changes |
+| Save | Writes the local copy and its pending operations (`keepWithPending`); commits nothing |
+| Close, Discard | Releases the copy without writing it (`close()`); the local copy keeps the last save, with its changes pending |
 | Checkout | Checks out a model from the server into the local workspace |
 | Share | Publishes a local document to the server for the first time (`share`) |
 | Commit | Saves, then sends the pending changes as a new version (`commit`); a stale base is rejected, and the user runs Update first |

@@ -544,6 +544,23 @@
       "recovery": "Wait, or ask {user} to release it"
     },
     {
+      "code": "EDOC-705",
+      "constant": "DIFFERENT_HISTORY",
+      "name": "Different history",
+      "category": "Conflicts and locks",
+      "severity": "error",
+      "engines": [
+        "vellum",
+        "emfstore"
+      ],
+      "message": "Your local copy of {uri} isn't a copy of what {server} holds. Nothing was sent.",
+      "placeholders": [
+        "server",
+        "uri"
+      ],
+      "recovery": "Save On... a local file to keep your changes, then open the document from {server} again"
+    },
+    {
       "code": "EDOC-801",
       "constant": "FEATURE_NOT_CARRIED",
       "name": "Feature not carried",

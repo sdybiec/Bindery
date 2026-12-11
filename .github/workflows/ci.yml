@@ -78,6 +78,22 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      # The Vellum engine builds against the EMFStore-NG commit releng/emfstore-ng.ref pins, built from source
+      # until Vellum releases (00-overview.md, Platform). EMFStore-NG is private: EMFSTORE_NG_TOKEN is a
+      # read-only token for it.
+      - name: Read the EMFStore-NG pin
+        id: emfstore-ng
+        run: echo "ref=$(grep -v '^#' releng/emfstore-ng.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+      - name: Check out EMFStore-NG
+        uses: actions/checkout@v4
+        with:
+          repository: sdybiec/EMFStore-NG
+          ref: ${{ steps.emfstore-ng.outputs.ref }}
+          token: ${{ secrets.EMFSTORE_NG_TOKEN }}
+          path: .emfstore-ng
+          persist-credentials: false
+      - name: Build EMFStore-NG
+        run: releng/emfstore-ng.sh
       # The UI tests open dialogs (com.humanfactor.bindery.ui.tests): on Linux they need a virtual display.
       - name: Build and test
         run: |

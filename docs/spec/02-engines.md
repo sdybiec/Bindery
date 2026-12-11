@@ -156,7 +156,7 @@ Vellum's mapping is below (Vellum engine, Actions). The EMFStore descriptions ar
 
 **Attachments (SH-05).** The engine keeps each attachment's content as a Vellum blob, and also records it as a `File` node named by its SHA-256 digest in the reserved folder `.bindery/attachments` of the project's structure tree, so Vellum's blob garbage collection keeps it. Vellum names blobs by the same digest, so identical content is stored once. Removing content no value refers to is the open question on unreferenced attachment content.
 
-**Client library.** The engine requires EMFStore-NG's client bundles, which the target platform takes from Maven Central, pinned, as it does Cambium and Tessera (00-overview.md, Platform).
+**Client library.** The engine requires EMFStore-NG's client bundles, built from the EMFStore-NG commit that `releng/emfstore-ng.ref` pins until Vellum releases (00-overview.md, Platform). Its tests start EMFStore-NG's server in process (`ServerLauncher`) and connect to it over HTTP.
 
 ## Online sharable engine (CDO)
 

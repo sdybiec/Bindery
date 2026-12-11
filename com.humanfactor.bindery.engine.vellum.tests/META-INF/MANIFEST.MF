@@ -6,7 +6,10 @@ Bundle-License: EPL-2.0
 Bundle-SymbolicName: com.humanfactor.bindery.engine.vellum.tests
 Bundle-Version: 0.1.0.qualifier
 Bundle-RequiredExecutionEnvironment: JavaSE-21
-Require-Bundle: com.humanfactor.emf.repository-core,
+Require-Bundle: com.humanfactor.bindery.engine.vellum,
+ com.humanfactor.bindery.engine.xmi,
+ org.eclipse.emf.edit,
+ com.humanfactor.emf.repository-core,
  com.humanfactor.emf.repository-client,
  com.humanfactor.emf.repository-clientkit,
  com.humanfactor.emf.repository-clientkit-emf,

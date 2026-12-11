@@ -149,6 +149,7 @@ Vellum's mapping is below (Vellum engine, Actions). The EMFStore descriptions ar
 | New | Shares a new project seeded with the root element (`EmfWorkspace.share`) |
 | Open | Resumes the local copy if there is one, with its saved changes pending (`resume`), or checks out the model (`checkout`). Without the server, the local copy opens as last saved, and the first Commit, Update or Sync confirms with the server that the copy's history is the server's before it sends anything; a copy from another history fails with EDOC-705, sends nothing, and keeps its changes |
 | Save | Writes the local copy and its pending operations (`keepWithPending`); commits nothing |
+| Save As... | Shares a copy of the model, with its unsaved and uncommitted changes, as a new project on the same server, or, after asking (EDOC-103), commits it as an existing project's next version. The document then shows the new project; the original's local copy keeps its last save. Another server's URI fails with EDOC-102: that is Save On... |
 | Close, Discard | Releases the copy without writing it (`close()`); the local copy keeps the last save, with its changes pending |
 | Checkout | Checks out a model from the server into the local workspace |
 | Share | Publishes a local document to the server for the first time (`share`) |

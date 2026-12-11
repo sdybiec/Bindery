@@ -32,6 +32,10 @@ public enum EDocumentError {
 	NO_ENGINE_FOR_SCHEME(104, Severity.ERROR, "No engine for scheme", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-105 Already open (Location and identity): {uri} is already open. */
 	ALREADY_OPEN(105, Severity.INFO, "Already open", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	/** EDOC-106 Branch not found (Location and identity): Branch {branch} of {uri} was not found. */
+	BRANCH_NOT_FOUND(106, Severity.ERROR, "Branch not found", new String[] { "cdo" }),
+	/** EDOC-107 Branch exists (Location and identity): {uri} already has a branch named {branch}. */
+	BRANCH_EXISTS(107, Severity.ERROR, "Branch exists", new String[] { "cdo" }),
 	/** EDOC-201 Unknown content type (Content type and migration): {uri} uses metamodel {nsUri}, which is not installed. */
 	UNKNOWN_CONTENT_TYPE(201, Severity.ERROR, "Unknown content type", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-202 Upgrade needed (Content type and migration): {uri} uses version {from} of its metamodel. The current version is {to}. */

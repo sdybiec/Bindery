@@ -22,6 +22,19 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Objects;
 import java.util.Set;
+import java.time.Instant;
+import java.util.Comparator;
+import org.eclipse.emf.cdo.common.branch.CDOBranch;
+import org.eclipse.emf.cdo.common.branch.CDOBranchPoint;
+import org.eclipse.emf.cdo.common.branch.CDODuplicateBranchException;
+import org.eclipse.emf.cdo.common.commit.CDOCommitInfo;
+import org.eclipse.emf.cdo.internal.common.revision.delta.CDORevisionDeltaImpl;
+import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevisionDelta;
+import org.eclipse.emf.spi.cdo.DefaultCDOMerger;
+import org.eclipse.net4j.util.collection.Pair;
+import com.humanfactor.bindery.core.EDocumentBranches;
+import com.humanfactor.bindery.core.EDocumentCommit;
+import com.humanfactor.bindery.core.EDocumentHistory;
 import org.eclipse.emf.cdo.CDOState;
 import org.eclipse.emf.cdo.common.commit.CDOChangeSetData;
 import org.eclipse.emf.cdo.common.revision.CDOIDAndVersion;
@@ -32,6 +45,7 @@ import org.eclipse.emf.cdo.common.revision.delta.CDOFeatureDelta;
 import org.eclipse.emf.cdo.common.revision.delta.CDORevisionDelta;
 import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevision;
 import org.eclipse.emf.spi.cdo.InternalCDOTransaction.ChangeSetOutdatedException;
+import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.spi.cdo.InternalCDOObject;
 import org.eclipse.emf.spi.cdo.InternalCDOTransaction;
@@ -72,6 +86,8 @@ import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.util.InternalEList;
+import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
@@ -133,18 +149,38 @@ public final class CdoDocument implements EDocument {
 	private volatile boolean incoming;
 	private final Locks locks = new Locks();
 	private final Conflicts conflicts = new Conflicts();
+	/** The document shows a past commit (ON-06): read-only, with no branches. */
+	private final boolean past;
+	private final History history = new History();
+	private final Branches branches = new Branches();
+	/** While the document changes branch or merges one: listeners hear updating and updated from it, not from CDO. */
+	private volatile boolean moving;
+	/** A merge's conflicts, until each is resolved or the merge is committed or rolled back (ON-06). */
+	private PendingMerge pendingMerge;
 
 	private final IListener viewListener = this::viewEvent;
 	private final IListener sessionListener = this::sessionEvent;
 
 	CdoDocument(CdoDocumentEngine engine, CdoAddress address, CDONet4jSession session, Map<String, ?> options,
 			boolean readOnly) {
+		this(engine, address, session, options, readOnly, session.getBranchManager().getMainBranch(),
+				CDOBranchPoint.UNSPECIFIED_DATE);
+	}
+
+	/**
+	 * @param branch the branch to show (ON-06)
+	 * @param time   {@link CDOBranchPoint#UNSPECIFIED_DATE} for the branch as it is now, or the time of a past
+	 *               commit, which makes the document read-only (ON-06)
+	 */
+	CdoDocument(CdoDocumentEngine engine, CdoAddress address, CDONet4jSession session, Map<String, ?> options,
+			boolean readOnly, CDOBranch branch, long time) {
 		this.engine = engine;
 		this.address = address;
 		this.uri = address.toURI();
 		this.session = session;
 		this.options = options == null ? Map.of() : options;
-		this.readOnly = readOnly;
+		this.past = time != CDOBranchPoint.UNSPECIFIED_DATE;
+		this.readOnly = readOnly || past;
 		Object provider = this.options.get(OPTION_ADAPTER_FACTORY_PROVIDER);
 		if (provider instanceof AdapterFactoryProvider p) {
 			this.adapterFactory = p.getAdapterFactory();
@@ -170,7 +206,8 @@ public final class CdoDocument implements EDocument {
 			this.editingDomain = new Domain(adapterFactory, commandStack, resourceSet);
 		}
 		this.attachments = new CdoAttachments(this, engine);
-		this.view = readOnly ? session.openView(resourceSet) : session.openTransaction(resourceSet);
+		this.view = this.readOnly ? session.openView(branch, time, resourceSet)
+				: session.openTransaction(branch, resourceSet);
 		view.addListener(viewListener);
 		configureView();
 		session.addListener(sessionListener);
@@ -390,7 +427,16 @@ public final class CdoDocument implements EDocument {
 		if (readOnly) {
 			throw engine.diagnostic(EDocumentError.READ_ONLY, uri).toException();
 		}
-		commitTransaction(transaction(), CdoDocumentEngine.monitor(monitor));
+		CDOTransaction transaction = transaction();
+		// The commit's comment, which the history shows (ON-06).
+		Object comment = options == null ? null : options.get(OPTION_COMMIT_COMMENT);
+		transaction.setCommitComment(comment instanceof String text && !text.isEmpty() ? text : null);
+		try {
+			commitTransaction(transaction, CdoDocumentEngine.monitor(monitor));
+		} finally {
+			transaction.setCommitComment(null);
+		}
+		endMerge(); // Commit keeps this branch's value of each conflict still open (ON-06)
 		listeners.fire(l -> l.saved(this));
 		listeners.fire(l -> l.committed(this));
 	}
@@ -405,6 +451,7 @@ public final class CdoDocument implements EDocument {
 		checkOpen();
 		if (!readOnly) {
 			rollbackTransaction(transaction());
+			endMerge(); // Rollback discards the merge (ON-06)
 			stack().flush();
 			upgradeNeeded = false; // the stored version again
 		}
@@ -518,6 +565,9 @@ public final class CdoDocument implements EDocument {
 		if (cdo == null || cdo.cdoView() != view) {
 			return null;
 		}
+		if (pendingMerge != null && pendingMerge.deleted.containsKey(cdo.cdoID())) {
+			return EDocumentObjectState.CONFLICT; // a merge conflict (ON-06), which CDO doesn't mark
+		}
 		return switch (cdo.cdoState()) {
 		case NEW -> EDocumentObjectState.NEW;
 		case DIRTY -> EDocumentObjectState.CHANGED;
@@ -534,10 +584,22 @@ public final class CdoDocument implements EDocument {
 		return locks;
 	}
 
-	/** Conflicts (SH-09). */
+	/** Conflicts (SH-09), from commits and from merges (ON-06). */
 	@Override
 	public EDocumentConflicts getConflicts() {
 		return conflicts;
+	}
+
+	/** History (ON-06), or null if the repository keeps none. */
+	@Override
+	public EDocumentHistory getHistory() {
+		return open && session.getRepositoryInfo().isSupportingAudits() ? history : null;
+	}
+
+	/** Branches (ON-06), or null if the repository keeps none, and for a document showing a past commit. */
+	@Override
+	public EDocumentBranches getBranches() {
+		return open && !past && session.getRepositoryInfo().isSupportingBranches() ? branches : null;
 	}
 
 	// --- For attachments and the engine ---
@@ -552,6 +614,7 @@ public final class CdoDocument implements EDocument {
 
 	void dispose() {
 		open = false;
+		endMerge();
 		session.removeListener(sessionListener);
 		if (!view.isClosed()) {
 			view.removeListener(viewListener);
@@ -735,11 +798,13 @@ public final class CdoDocument implements EDocument {
 	private void viewEvent(IEvent event) {
 		// CDO invalidates the view, then notifies the adapters of each changed element, then says it has: listeners
 		// hear updating before the notifications and updated after (SPI-11).
-		if (open && event instanceof CDOViewInvalidationEvent) {
+		if (moving) {
+			// Changing branch or merging: the document tells its listeners itself.
+		} else if (open && event instanceof CDOViewInvalidationEvent) {
 			incoming = true;
 			listeners.fire(l -> l.updating(this));
 		}
-		if (event instanceof CDOViewAdaptersNotifiedEvent && incoming) {
+		if (event instanceof CDOViewAdaptersNotifiedEvent && incoming && !moving) {
 			incoming = false;
 			if (open) {
 				listeners.fire(l -> l.updated(this));
@@ -922,14 +987,14 @@ public final class CdoDocument implements EDocument {
 			if (!open || readOnly) {
 				return List.of();
 			}
+			List<EDocumentConflict> result = new ArrayList<>(mergeConflicts());
 			CDOTransaction transaction = transaction();
 			Set<CDOObject> objects = transaction.getConflicts();
 			if (objects.isEmpty()) {
-				return List.of();
+				return result;
 			}
 			Map<CDOID, CDORevisionDelta> mine = transaction.getRevisionDeltas();
 			Map<InternalCDOObject, InternalCDORevision> clean = ((InternalCDOTransaction) transaction).getCleanRevisions();
-			List<EDocumentConflict> result = new ArrayList<>();
 			// Their values, read as EMF values from a view of the repository's current state.
 			CDOView head = session.openView();
 			try {
@@ -967,7 +1032,12 @@ public final class CdoDocument implements EDocument {
 			if (readOnly) {
 				return;
 			}
+			resolveMerge(choices);
 			CDOTransaction transaction = transaction();
+			if (transaction.getConflicts().isEmpty()) {
+				stack().flush();
+				return;
+			}
 			Set<CDOID> theirs = new HashSet<>();
 			for (CDOObject object : transaction.getConflicts()) {
 				EDocumentConflict.Resolution choice = choices.get(object);
@@ -1033,6 +1103,95 @@ public final class CdoDocument implements EDocument {
 				}
 			}
 			stack().flush();
+		}
+
+		/**
+		 * A merge's conflicts (ON-06): each element both branches changed, with the features both changed, this
+		 * branch's value as mine and the merged branch's as theirs; and each element this branch changed that the
+		 * merged branch deleted.
+		 */
+		private List<EDocumentConflict> mergeConflicts() {
+			PendingMerge merge = pendingMerge;
+			if (merge == null) {
+				return List.of();
+			}
+			List<EDocumentConflict> result = new ArrayList<>();
+			for (Map.Entry<CDOID, Boolean> entry : merge.deleted.entrySet()) {
+				CDOObject object = mine(entry.getKey());
+				if (object == null) {
+					continue;
+				}
+				List<EDocumentConflict.FeatureConflict> features = new ArrayList<>();
+				if (!entry.getValue()) {
+					EObject theirs = theirs(merge, entry.getKey());
+					for (EStructuralFeature feature : merge.features.getOrDefault(entry.getKey(), List.of())) {
+						features.add(new EDocumentConflict.FeatureConflict(feature, emfValue(object, feature),
+								inThisView(emfValue(theirs, feature))));
+					}
+				}
+				result.add(new EDocumentConflict(object, entry.getValue(), features));
+			}
+			return result;
+		}
+
+		/**
+		 * Resolves the merge conflicts {@code choices} names (ON-06). Keeping theirs sets the merged branch's values,
+		 * or deletes the element if the merged branch deleted it; keeping mine leaves the element as it is, even one
+		 * the merged branch deleted. Unnamed conflicts stay open.
+		 */
+		private void resolveMerge(Map<? extends EObject, EDocumentConflict.Resolution> choices) {
+			PendingMerge merge = pendingMerge;
+			if (merge == null) {
+				return;
+			}
+			for (CDOID id : new ArrayList<>(merge.deleted.keySet())) {
+				CDOObject object = mine(id);
+				EDocumentConflict.Resolution choice = object == null ? null : choices.get(object);
+				if (object != null && choice == null) {
+					choice = choices.get(CDOUtil.getEObject(object));
+				}
+				if (object == null) {
+					merge.deleted.remove(id);
+					continue;
+				}
+				if (choice == null) {
+					continue;
+				}
+				if (choice == EDocumentConflict.Resolution.KEEP_THEIRS) {
+					EObject element = CDOUtil.getEObject(object);
+					if (merge.deleted.get(id)) {
+						EcoreUtil.remove(element);
+					} else {
+						EObject theirs = theirs(merge, id);
+						for (EStructuralFeature feature : merge.features.getOrDefault(id, List.of())) {
+							element.eSet(feature, inThisView(emfValue(theirs, feature)));
+						}
+					}
+				}
+				merge.deleted.remove(id);
+			}
+			if (merge.deleted.isEmpty()) {
+				endMerge();
+			}
+		}
+
+		/** @return this view's element with {@code id}, or null if it has none */
+		private CDOObject mine(CDOID id) {
+			try {
+				CDOObject object = view.getObject(id, true);
+				return object == null || object.cdoState() == CDOState.TRANSIENT ? null : object;
+			} catch (RuntimeException e) {
+				return null;
+			}
+		}
+
+		/** @return the merged branch's element with {@code id}, or null if it has none */
+		private EObject theirs(PendingMerge merge, CDOID id) {
+			try {
+				return CDOUtil.getEObject(merge.theirs.getObject(id));
+			} catch (RuntimeException e) {
+				return null;
+			}
 		}
 
 		/**
@@ -1109,6 +1268,481 @@ public final class CdoDocument implements EDocument {
 			}
 			return value;
 		}
+	}
+
+	// --- History and branches (ON-06) ---
+
+	/** Ends a pending merge: its conflicts are no longer reported. */
+	private void endMerge() {
+		PendingMerge merge = pendingMerge;
+		pendingMerge = null;
+		if (merge != null && !merge.theirs.isClosed()) {
+			merge.theirs.close();
+		}
+	}
+
+	/** A merge whose conflicts are still open (ON-06). */
+	private static final class PendingMerge {
+		/** The merged branch as it was merged, for their values. */
+		final CDOView theirs;
+		/** Each conflict's element, and whether the merged branch deleted it. */
+		final Map<CDOID, Boolean> deleted;
+		/** The features both branches changed, for each element both changed. */
+		final Map<CDOID, List<EStructuralFeature>> features;
+
+		PendingMerge(CDOView theirs, Map<CDOID, Boolean> deleted, Map<CDOID, List<EStructuralFeature>> features) {
+			this.theirs = theirs;
+			this.deleted = deleted;
+			this.features = features;
+		}
+	}
+
+	/**
+	 * Merges per feature, as CDO's many-valued merger does, but resolves every conflict in favor of this branch
+	 * (the target), recording it for {@link EDocument#getConflicts()} (ON-06).
+	 */
+	private static final class Merger extends DefaultCDOMerger.PerFeature.ManyValued {
+		final Map<CDOID, Boolean> deleted = new LinkedHashMap<>();
+		final Map<CDOID, List<EStructuralFeature>> features = new HashMap<>();
+
+		@Override
+		protected Object changedInSourceAndTarget(CDORevisionDelta targetDelta, CDORevisionDelta sourceDelta) {
+			Object merged = super.changedInSourceAndTarget(targetDelta, sourceDelta);
+			Object conflict = merged instanceof Pair<?, ?> pair ? pair.getElement2() : merged;
+			if (!(conflict instanceof DefaultCDOMerger.ChangedInSourceAndTargetConflict both)) {
+				return merged;
+			}
+			InternalCDORevisionDelta result = merged instanceof Pair<?, ?> pair
+					? (InternalCDORevisionDelta) pair.getElement1()
+					: new CDORevisionDeltaImpl(targetDelta, false);
+			List<EStructuralFeature> changed = new ArrayList<>();
+			for (CDOFeatureDelta mine : both.getTargetDelta().getFeatureDeltas()) {
+				result.addFeatureDelta(mine, null); // this branch's value is kept
+				changed.add(mine.getFeature());
+			}
+			deleted.put(targetDelta.getID(), false);
+			features.put(targetDelta.getID(), changed);
+			return result;
+		}
+
+		@Override
+		protected Object changedInTargetAndDetachedInSource(CDORevisionDelta targetDelta) {
+			deleted.put(targetDelta.getID(), true);
+			return targetDelta; // this branch's element is kept until the conflict is resolved
+		}
+
+		@Override
+		protected Object changedInSourceAndDetachedInTarget(CDORevisionDelta sourceDelta) {
+			return sourceDelta.getID(); // deleted on this branch: it stays deleted
+		}
+	}
+
+	/** @return the commit's ID, which names its branch and time */
+	private static String commitId(CDOCommitInfo info) {
+		return info.getBranch().getID() + ":" + info.getTimeStamp();
+	}
+
+	/** @return the branch point a commit ID names */
+	private CDOBranchPoint commitPoint(EDocumentCommit commit) {
+		String id = commit.id();
+		int colon = id.indexOf(':');
+		CDOBranch branch = colon < 0 ? null
+				: session.getBranchManager().getBranch(Integer.parseInt(id.substring(0, colon)));
+		if (branch == null) {
+			throw new IllegalArgumentException("Not a commit of " + uri + ": " + id);
+		}
+		return branch.getPoint(Long.parseLong(id.substring(colon + 1)));
+	}
+
+	private static EDocumentCommit commit(CDOCommitInfo info) {
+		return new EDocumentCommit(commitId(info), Instant.ofEpochMilli(info.getTimeStamp()), info.getUserID(),
+				info.getComment());
+	}
+
+	/** The document's past commits, from CDO's commit infos and audit views (ON-06). */
+	private final class History implements EDocumentHistory {
+
+		@Override
+		public List<EDocumentCommit> getCommits(Monitor monitor) throws EDocumentException {
+			return commits(null);
+		}
+
+		@Override
+		public List<EDocumentCommit> getCommits(EObject element, Monitor monitor) throws EDocumentException {
+			CDOObject cdo = inView(element);
+			if (cdo == null || cdo.cdoState() == CDOState.NEW || cdo.cdoState() == CDOState.TRANSIENT) {
+				return List.of();
+			}
+			return commits(cdo.cdoID());
+		}
+
+		/** @return the commits of the document, or those that added or changed {@code element}, newest first */
+		private List<EDocumentCommit> commits(CDOID element) throws EDocumentException {
+			checkOpen();
+			try {
+				List<CDOCommitInfo> infos = new ArrayList<>();
+				CDOBranch branch = view.getBranch();
+				long newest = past ? view.getTimeStamp() : CDOBranchPoint.UNSPECIFIED_DATE;
+				while (branch != null) {
+					// CDO lists them from the newest time given back to the oldest.
+					session.getCommitInfoManager().getCommitInfos(branch, newest, CDOBranchPoint.UNSPECIFIED_DATE,
+							infos::add);
+					if (branch.isMainBranch()) {
+						break;
+					}
+					// Before the branch was created: the branch it came from, up to that time.
+					CDOBranchPoint base = branch.getBase();
+					branch = base.getBranch();
+					newest = base.getTimeStamp();
+				}
+				infos.sort(Comparator.comparingLong(CDOCommitInfo::getTimeStamp).reversed());
+				Map<CDOID, Boolean> belonging = new HashMap<>();
+				List<EDocumentCommit> result = new ArrayList<>();
+				for (CDOCommitInfo info : infos) {
+					if (element == null ? touches(info, belonging) : adds(info, element)) {
+						result.add(commit(info));
+					}
+				}
+				return result;
+			} catch (RuntimeException e) {
+				throw engine.failure(e, uri, address.server());
+			}
+		}
+
+		/** @return whether {@code info} added or changed {@code element} */
+		private boolean adds(CDOCommitInfo info, CDOID element) {
+			for (CDOIDAndVersion key : info.getNewObjects()) {
+				if (element.equals(key.getID())) {
+					return true;
+				}
+			}
+			for (CDORevisionKey key : info.getChangedObjects()) {
+				if (element.equals(key.getID())) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/** @return whether {@code info} added, changed or deleted an element of the document */
+		private boolean touches(CDOCommitInfo info, Map<CDOID, Boolean> belonging) {
+			CDOBranchPoint at = info.getBranch().getPoint(info.getTimeStamp());
+			for (CDOIDAndVersion key : info.getNewObjects()) {
+				if (belongs(key.getID(), at, belonging)) {
+					return true;
+				}
+			}
+			for (CDORevisionKey key : info.getChangedObjects()) {
+				if (belongs(key.getID(), at, belonging)) {
+					return true;
+				}
+			}
+			CDOBranchPoint before = info.getBranch().getPoint(info.getTimeStamp() - 1);
+			for (CDOIDAndVersion key : info.getDetachedObjects()) {
+				if (belongs(key.getID(), before, belonging)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/**
+		 * @return whether the element with {@code id} was in the document at {@code point}: the document's resource
+		 *         itself, or contained, directly or not, in it
+		 */
+		private boolean belongs(CDOID id, CDOBranchPoint point, Map<CDOID, Boolean> belonging) {
+			CDOID root = rootResource.cdoID();
+			List<CDOID> path = new ArrayList<>();
+			Boolean answer = null;
+			while (answer == null) {
+				if (id == null || id.isNull()) {
+					answer = false;
+				} else if (id.equals(root)) {
+					answer = true;
+				} else if (belonging.containsKey(id)) {
+					answer = belonging.get(id);
+				} else if (path.contains(id)) {
+					answer = false;
+				} else {
+					path.add(id);
+					CDORevision revision = session.getRevisionManager().getRevision(id, point, CDORevision.UNCHUNKED,
+							CDORevision.DEPTH_NONE, true);
+					if (revision == null) {
+						answer = false;
+					} else {
+						Object container = revision.data().getContainerID();
+						id = container instanceof CDOID c && !c.isNull() ? c : revision.data().getResourceID();
+					}
+				}
+			}
+			for (CDOID step : path) {
+				belonging.put(step, answer);
+			}
+			return answer;
+		}
+
+		@Override
+		public List<EObject> getChanged(EDocumentCommit commit, Monitor monitor) throws EDocumentException {
+			checkOpen();
+			try {
+				CDOBranchPoint point = commitPoint(commit);
+				CDOCommitInfo info = session.getCommitInfoManager().getCommitInfo(point.getBranch(),
+						point.getTimeStamp(), true);
+				if (info == null) {
+					return List.of();
+				}
+				Set<CDOID> ids = new java.util.LinkedHashSet<>();
+				info.getNewObjects().forEach(key -> ids.add(key.getID()));
+				info.getChangedObjects().forEach(key -> ids.add(key.getID()));
+				List<EObject> result = new ArrayList<>();
+				for (CDOID id : ids) {
+					EObject element = element(id);
+					if (element != null) {
+						result.add(element);
+					}
+				}
+				return result;
+			} catch (RuntimeException e) {
+				throw engine.failure(e, uri, address.server());
+			}
+		}
+
+		/** @return the document's element with {@code id}, as it is now, or null if it has none */
+		private EObject element(CDOID id) {
+			CDOObject object;
+			try {
+				object = view.getObject(id);
+			} catch (RuntimeException e) {
+				return null; // deleted since
+			}
+			if (object == null || object instanceof CDOResourceNode || object.cdoState() == CDOState.TRANSIENT
+					|| object.cdoState() == CDOState.INVALID) {
+				return null;
+			}
+			EObject element = CDOUtil.getEObject(object);
+			return element.eResource() == rootResource ? element : null;
+		}
+
+		@Override
+		public EDocument open(EDocumentCommit commit, Map<String, ?> options, Monitor monitor)
+				throws EDocumentException {
+			checkOpen();
+			CDOBranchPoint point = commitPoint(commit);
+			Map<String, Object> pastOptions = new HashMap<>(options == null ? Map.of() : options);
+			pastOptions.put(OPTION_READ_ONLY, Boolean.TRUE);
+			return engine.openPast(address, point.getBranch(), point.getTimeStamp(), pastOptions, monitor);
+		}
+
+		@Override
+		public EObject getCounterpart(EObject element, EDocument other) {
+			if (!(other instanceof CdoDocument document) || !document.open || document.session != session) {
+				return null;
+			}
+			CDOObject cdo = element == null ? null : CDOUtil.getCDOObject(element);
+			if (cdo == null || cdo.cdoView() == null || cdo.cdoView().getSession() != session
+					|| cdo.cdoState() == CDOState.NEW || cdo.cdoState() == CDOState.TRANSIENT) {
+				return null;
+			}
+			if (cdo.cdoView() == document.view) {
+				return element;
+			}
+			try {
+				CDOObject counterpart = document.view.getObject(cdo.cdoID());
+				if (counterpart == null || counterpart.cdoState() == CDOState.NEW) {
+					return null;
+				}
+				EObject result = CDOUtil.getEObject(counterpart);
+				return result.eResource() == document.rootResource ? result : null;
+			} catch (RuntimeException e) {
+				return null;
+			}
+		}
+	}
+
+	/** The repository's branches, and moving the document between them (ON-06). */
+	private final class Branches implements EDocumentBranches {
+
+		@Override
+		public String getBranch() {
+			return view.getBranch().getPathName();
+		}
+
+		@Override
+		public List<String> getBranches(Monitor monitor) throws EDocumentException {
+			checkOpen();
+			try {
+				List<String> paths = new ArrayList<>();
+				collect(session.getBranchManager().getMainBranch(), paths);
+				paths.sort(Comparator.comparing((String path) -> !path.equals(MAIN))
+						.thenComparing(Comparator.naturalOrder()));
+				return paths;
+			} catch (RuntimeException e) {
+				throw engine.failure(e, uri, address.server());
+			}
+		}
+
+		private void collect(CDOBranch branch, List<String> paths) {
+			paths.add(branch.getPathName());
+			for (CDOBranch child : branch.getBranches()) {
+				collect(child, paths);
+			}
+		}
+
+		@Override
+		public String createBranch(String name, EDocumentCommit from, Monitor monitor) throws EDocumentException {
+			checkOpen();
+			if (name == null || name.isBlank() || name.contains("/")) {
+				throw new IllegalArgumentException("Not a branch name: " + name);
+			}
+			try {
+				if (from == null) {
+					return view.getBranch().createBranch(name).getPathName();
+				}
+				// Under the branch the commit was made on, as that commit left it.
+				CDOBranchPoint point = commitPoint(from);
+				return point.getBranch().createBranch(name, point.getTimeStamp()).getPathName();
+			} catch (CDODuplicateBranchException e) {
+				throw engine.diagnostic(EDocumentError.BRANCH_EXISTS, uri).value("branch", name).cause(e)
+						.toException();
+			} catch (RuntimeException e) {
+				if (cause(e, CDODuplicateBranchException.class)) {
+					throw engine.diagnostic(EDocumentError.BRANCH_EXISTS, uri).value("branch", name).cause(e)
+							.toException();
+				}
+				throw engine.failure(e, uri, address.server());
+			}
+		}
+
+		@Override
+		public void switchTo(String path, Monitor monitor) throws EDocumentException {
+			checkOpen();
+			if (isSaveNeeded()) {
+				throw new IllegalStateException("Commit or roll back the changes to " + uri + " first");
+			}
+			CDOBranch branch = engine.branch(session, path, uri);
+			if (branch == view.getBranch()) {
+				return;
+			}
+			CDOView probe = session.openView(branch, CDOBranchPoint.UNSPECIFIED_DATE, new ResourceSetImpl());
+			try {
+				if (!(node(probe, address.path()) instanceof CDOResource resource) || resource.getContents().isEmpty()) {
+					throw engine.diagnostic(EDocumentError.NOT_FOUND, uri).toException();
+				}
+			} catch (RuntimeException e) {
+				throw engine.failure(e, uri, address.server());
+			} finally {
+				probe.close();
+			}
+			moving = true;
+			listeners.fire(l -> l.updating(CdoDocument.this));
+			try {
+				view.setBranch(branch);
+				rootResource = (CDOResource) view.getResource(address.path());
+				upgradedCopy = null;
+				lockStates.clear();
+			} catch (RuntimeException e) {
+				throw engine.failure(e, uri, address.server());
+			} finally {
+				moving = false;
+				stack().flush();
+				listeners.fire(l -> l.updated(CdoDocument.this));
+			}
+		}
+
+		@Override
+		public void merge(String path, Monitor monitor) throws EDocumentException {
+			checkOpen();
+			if (readOnly) {
+				throw engine.diagnostic(EDocumentError.READ_ONLY, uri).toException();
+			}
+			CDOBranch source = engine.branch(session, path, uri);
+			if (source == view.getBranch()) {
+				return;
+			}
+			endMerge();
+			Merger merger = new Merger();
+			moving = true;
+			listeners.fire(l -> l.updating(CdoDocument.this));
+			try {
+				CDOTransaction transaction = transaction();
+				transaction.merge(source.getHead(), merger);
+				// As after resolving a commit's conflicts: CDO leaves the merged elements dirty without the
+				// revision a later edit compares with, so record this branch's committed one (SH-09).
+				Map<CDOID, CDORevision> before = new HashMap<>();
+				for (CDOObject object : transaction.getDirtyObjects().values()) {
+					before.put(object.cdoID(), session.getRevisionManager().getRevision(object.cdoID(),
+							view.getBranch().getHead(), CDORevision.UNCHUNKED, CDORevision.DEPTH_NONE, true));
+				}
+				conflicts.registerCleanRevisions((InternalCDOTransaction) transaction, before);
+				keepDeleted(merger.deleted);
+				if (!merger.deleted.isEmpty()) {
+					pendingMerge = new PendingMerge(
+							session.openView(source, CDOBranchPoint.UNSPECIFIED_DATE, new ResourceSetImpl()),
+							merger.deleted, merger.features);
+				}
+			} catch (RuntimeException e) {
+				throw engine.failure(e, uri, address.server());
+			} finally {
+				moving = false;
+				stack().flush();
+				listeners.fire(l -> l.updated(CdoDocument.this));
+			}
+		}
+	}
+
+	/**
+	 * Puts each element this branch changed that the merged branch deleted back in its parent, where it was before
+	 * the merge: the merge took the merged branch's removal of it, which keeping theirs repeats (ON-06).
+	 */
+	private void keepDeleted(Map<CDOID, Boolean> conflicts) {
+		InternalCDOTransaction internal = (InternalCDOTransaction) transaction();
+		for (Map.Entry<CDOID, Boolean> conflict : conflicts.entrySet()) {
+			if (!conflict.getValue()) {
+				continue;
+			}
+			CDOObject cdo;
+			try {
+				cdo = view.getObject(conflict.getKey());
+			} catch (RuntimeException e) {
+				continue;
+			}
+			EObject element = CDOUtil.getEObject(cdo);
+			EObject parent = element.eContainer();
+			EReference feature = element.eContainmentFeature();
+			if (parent == null || feature == null) {
+				continue;
+			}
+			if (!feature.isMany()) {
+				if (parent.eGet(feature) != element) {
+					parent.eSet(feature, element);
+				}
+				continue;
+			}
+			@SuppressWarnings("unchecked")
+			List<EObject> list = (List<EObject>) parent.eGet(feature);
+			if (list.contains(element)) {
+				continue;
+			}
+			int index = list.size();
+			InternalCDORevision before = internal.getCleanRevisions().get(CDOUtil.getCDOObject(parent));
+			if (before != null && before.getValue(feature) instanceof List<?> ids) {
+				index = Math.min(Math.max(ids.indexOf(cdo.cdoID()), 0), list.size());
+			}
+			// The element still names the parent as its container: a plain add would take it out again.
+			((InternalEList<EObject>) list).basicAdd(element, null);
+			if (index < list.size() - 1) {
+				((EList<EObject>) list).move(index, element);
+			}
+		}
+	}
+
+	private static boolean cause(Throwable e, Class<? extends Throwable> type) {
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (type.isInstance(t)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Every resource of a read-only document is read-only (SPI-03). */

@@ -1623,6 +1623,7 @@ public final class CdoDocument implements EDocument {
 			if (branch == view.getBranch()) {
 				return;
 			}
+			catchUp(branch);
 			CDOView probe = session.openView(branch, CDOBranchPoint.UNSPECIFIED_DATE, new ResourceSetImpl());
 			try {
 				if (!(node(probe, address.path()) instanceof CDOResource resource) || resource.getContents().isEmpty()) {
@@ -1659,6 +1660,7 @@ public final class CdoDocument implements EDocument {
 			if (source == view.getBranch()) {
 				return;
 			}
+			catchUp(source);
 			endMerge();
 			Merger merger = new Merger();
 			moving = true;
@@ -1689,6 +1691,24 @@ public final class CdoDocument implements EDocument {
 			}
 		}
 	}
+
+	/**
+	 * Waits until this session has heard of the newest commit on {@code branch}, which another session may have made
+	 * a moment ago: CDO reads a branch's head as of the last commit the session heard of.
+	 */
+	private void catchUp(CDOBranch branch) throws EDocumentException {
+		try {
+			long last = session.getCommitInfoManager().getLastCommitOfBranch(branch, true);
+			if (last > 0) {
+				session.waitForUpdate(last, CATCH_UP_TIMEOUT);
+			}
+		} catch (RuntimeException e) {
+			throw engine.failure(e, uri, address.server());
+		}
+	}
+
+	/** How long {@link #catchUp} waits for a commit to reach the session, in milliseconds. */
+	private static final long CATCH_UP_TIMEOUT = 10000;
 
 	/**
 	 * Puts each element this branch changed that the merged branch deleted back in its parent, where it was before

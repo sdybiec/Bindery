@@ -18,6 +18,8 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 import org.eclipse.emf.cdo.common.CDOCommonSession.Options.PassiveUpdateMode;
+import org.eclipse.emf.cdo.common.branch.CDOBranch;
+import org.eclipse.emf.cdo.common.branch.CDOBranchPoint;
 import org.eclipse.emf.cdo.common.util.TransportException;
 import org.eclipse.emf.cdo.net4j.CDONet4jSession;
 import org.eclipse.emf.cdo.net4j.CDONet4jSessionConfiguration;
@@ -40,6 +42,7 @@ import org.eclipse.net4j.util.security.IPasswordCredentialsProvider;
 import org.eclipse.net4j.util.security.PasswordCredentials;
 
 import com.humanfactor.bindery.core.EDocument;
+import com.humanfactor.bindery.core.EDocumentBranches;
 import com.humanfactor.bindery.core.EDocumentCredentialProvider;
 import com.humanfactor.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.bindery.core.EDocumentEngine;
@@ -177,7 +180,14 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		}
 		CdoAddress address = checkAddress(uri);
 		Session session = acquire(address, options);
-		CdoDocument document = new CdoDocument(this, address, session.cdo, options, false);
+		CdoDocument document;
+		try {
+			document = new CdoDocument(this, address, session.cdo, options, false, branch(session.cdo, options, uri),
+					CDOBranchPoint.UNSPECIFIED_DATE);
+		} catch (EDocumentException | RuntimeException e) {
+			release(address);
+			throw e;
+		}
 		try {
 			if (document.exists()) {
 				EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
@@ -217,7 +227,14 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		}
 		Session session = acquire(address, options);
 		boolean readOnly = options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
-		CdoDocument document = new CdoDocument(this, address, session.cdo, options, readOnly);
+		CdoDocument document;
+		try {
+			document = new CdoDocument(this, address, session.cdo, options, readOnly,
+					branch(session.cdo, options, uri), CDOBranchPoint.UNSPECIFIED_DATE);
+		} catch (EDocumentException | RuntimeException e) {
+			release(address);
+			throw e;
+		}
 		try {
 			document.load(monitor(monitor));
 		} catch (EDocumentException | RuntimeException e) {
@@ -227,6 +244,48 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		}
 		openDocuments.put(document.getURI(), document);
 		return document;
+	}
+
+	/**
+	 * Opens the document at {@code address} read-only, as the commit at {@code time} on {@code branch} left it
+	 * (ON-06). It is not one of the open documents that Open returns again: the caller closes it.
+	 */
+	synchronized EDocument openPast(CdoAddress address, CDOBranch branch, long time, Map<String, ?> options,
+			Monitor monitor) throws EDocumentException {
+		Session session = acquire(address, options);
+		CdoDocument document = null;
+		try {
+			document = new CdoDocument(this, address, session.cdo, options, true, branch, time);
+			document.load(monitor(monitor));
+		} catch (EDocumentException | RuntimeException e) {
+			if (document != null) {
+				document.dispose();
+			}
+			release(address);
+			throw e;
+		}
+		return document;
+	}
+
+	/** @return the branch {@link EDocument#OPTION_BRANCH} names, or the main branch if it names none (ON-06) */
+	CDOBranch branch(CDONet4jSession session, Map<String, ?> options, URI uri) throws EDocumentException {
+		Object path = options == null ? null : options.get(EDocument.OPTION_BRANCH);
+		return branch(session, path instanceof String p && !p.isEmpty() ? p : EDocumentBranches.MAIN, uri);
+	}
+
+	/** @return the branch at {@code path} (ON-06) */
+	CDOBranch branch(CDONet4jSession session, String path, URI uri) throws EDocumentException {
+		CDOBranch branch;
+		try {
+			branch = path == null ? null : session.getBranchManager().getBranch(path);
+		} catch (RuntimeException e) {
+			branch = null;
+		}
+		if (branch == null) {
+			throw diagnostic(EDocumentError.BRANCH_NOT_FOUND, uri).value("branch", String.valueOf(path))
+					.toException();
+		}
+		return branch;
 	}
 
 	/** Closes every session this engine opened. Open documents can no longer be used. */

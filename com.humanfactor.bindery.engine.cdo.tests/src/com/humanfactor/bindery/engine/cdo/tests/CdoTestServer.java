@@ -58,13 +58,21 @@ final class CdoTestServer implements AutoCloseable {
 	 * @param repositories the repository names
 	 */
 	CdoTestServer(Map<String, String> users, String... repositories) {
+		this(users, false, repositories);
+	}
+
+	/** @param history whether the repositories keep past revisions and branches (ON-06) */
+	CdoTestServer(Map<String, String> users, boolean history, String... repositories) {
 		Net4jUtil.prepareContainer(container);
 		JVMUtil.prepareContainer(container);
 		CDONet4jServerUtil.prepareContainer(container);
 		LifecycleUtil.activate(container);
 		for (String repository : repositories) {
 			IRepository repo = CDOServerUtil.createRepository(repository, MEMStoreUtil.createMEMStore(),
-					Map.of(IRepository.Props.OVERRIDE_UUID, repository));
+					history ? Map.of(IRepository.Props.OVERRIDE_UUID, repository, IRepository.Props.SUPPORTING_AUDITS,
+							"true", IRepository.Props.SUPPORTING_BRANCHES, "true")
+							: Map.of(IRepository.Props.OVERRIDE_UUID, repository, IRepository.Props.SUPPORTING_AUDITS,
+									"false", IRepository.Props.SUPPORTING_BRANCHES, "false"));
 			CDOServerUtil.addRepository(container, repo);
 			if (!users.isEmpty()) {
 				// The session manager exists once the repository is active.

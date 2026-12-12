@@ -10,16 +10,19 @@
 package com.humanfactor.bindery.engine.vellum;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
+import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.util.EContentAdapter;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
@@ -35,6 +38,7 @@ import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentListener;
 import com.humanfactor.bindery.core.EDocumentListeners;
+import com.humanfactor.bindery.core.EDocumentObjectState;
 import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
@@ -42,7 +46,10 @@ import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.client.workspace.ConflictSurface;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
 import com.humanfactor.emf.repository.merge.MergeAbortedException;
+import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 import com.humanfactor.emf.repository.version.Branch;
 
 /**
@@ -66,6 +73,18 @@ public final class VellumDocument implements EDocument {
 	private final VellumAttachments attachments;
 	private final EDocumentListeners<EDocumentListener> listeners = new EDocumentListeners<>();
 	private boolean open = true;
+	/** Element states by element ID, worked out from the pending operations; null until asked, or after a change. */
+	private Map<String, EDocumentObjectState> states;
+	/** Drops {@link #states} when the model changes, since each edit adds a pending operation. */
+	private final EContentAdapter stateWatcher = new EContentAdapter() {
+		@Override
+		public void notifyChanged(Notification notification) {
+			super.notifyChanged(notification);
+			if (!notification.isTouch()) {
+				forgetStates();
+			}
+		}
+	};
 
 	VellumDocument(VellumDocumentEngine engine, VellumAddress address, EmfWorkspaceProject handle, String nsURI,
 			Map<String, ?> options, boolean readOnly) {
@@ -98,6 +117,7 @@ public final class VellumDocument implements EDocument {
 		}
 		this.attachments = new VellumAttachments(this);
 		track(handle.resource());
+		handle.resource().eAdapters().add(stateWatcher);
 	}
 
 	@Override
@@ -202,9 +222,12 @@ public final class VellumDocument implements EDocument {
 		nsURI = copy.nsURI;
 		address = target;
 		copy.handOver();
+		oldResource.eAdapters().remove(stateWatcher);
 		resourceSet.getResources().remove(oldResource);
 		resourceSet.getResources().add(handle.resource());
 		track(handle.resource());
+		handle.resource().eAdapters().add(stateWatcher);
+		forgetStates();
 		stack().flush();
 		old.close();
 		engine.moved(from, this);
@@ -258,6 +281,7 @@ public final class VellumDocument implements EDocument {
 		}
 		switch (result.status()) {
 		case COMMITTED -> {
+			forgetStates();
 			keep();
 			listeners.fire(l -> l.committed(this));
 		}
@@ -300,6 +324,7 @@ public final class VellumDocument implements EDocument {
 			// nothing new
 		}
 		case UPDATED, MERGED -> {
+			forgetStates();
 			stack().flush();
 			if (!readOnly) {
 				keep();
@@ -327,6 +352,7 @@ public final class VellumDocument implements EDocument {
 		} catch (RuntimeException e) {
 			throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
 		}
+		forgetStates();
 		if (result.status() == SyncResult.Status.CONFLICT) {
 			throw mergeNeeded(null);
 		}
@@ -336,6 +362,55 @@ public final class VellumDocument implements EDocument {
 			listeners.fire(l -> l.updated(this));
 		}
 		listeners.fire(l -> l.committed(this));
+	}
+
+	/**
+	 * Element state (SH-08), from the operations the server hasn't received, saved or not: an element a pending
+	 * operation created is {@code NEW}, one a pending operation changed is {@code CHANGED}, and the rest are
+	 * {@code CLEAN}. Never {@code CONFLICT}, because an Update that conflicts leaves the copy untouched (EDOC-702),
+	 * and never {@code NOT_LOADED}, because the whole model is loaded (02-engines.md, Vellum engine, Element state).
+	 *
+	 * @return the state, or null if the document is closed or {@code object} is not in it
+	 */
+	@Override
+	public synchronized EDocumentObjectState getObjectState(EObject object) {
+		if (!open || object == null || object.eResource() != handle.resource()) {
+			return null;
+		}
+		String id = handle.resource().getID(object);
+		if (id == null) {
+			return EDocumentObjectState.CLEAN;
+		}
+		if (states == null) {
+			states = new HashMap<>();
+			for (AbstractOperation operation : handle.space().pendingOperations()) {
+				record(operation);
+			}
+		}
+		return states.getOrDefault(id, EDocumentObjectState.CLEAN);
+	}
+
+	/** Marks the elements {@code operation} creates as new, and the one it changes as changed unless new. */
+	private void record(AbstractOperation operation) {
+		if (operation instanceof CompositeOperation) {
+			for (AbstractOperation sub : operation.subOperations()) {
+				record(sub);
+			}
+		} else if (operation instanceof CreateDeleteOperation createDelete) {
+			for (ModelElement element : createDelete.elements()) {
+				if (createDelete.isDelete()) {
+					states.remove(element.id().value());
+				} else {
+					states.put(element.id().value(), EDocumentObjectState.NEW);
+				}
+			}
+		} else if (operation.modelElementId() != null) {
+			states.putIfAbsent(operation.modelElementId().value(), EDocumentObjectState.CHANGED);
+		}
+	}
+
+	private synchronized void forgetStates() {
+		states = null;
 	}
 
 	@Override

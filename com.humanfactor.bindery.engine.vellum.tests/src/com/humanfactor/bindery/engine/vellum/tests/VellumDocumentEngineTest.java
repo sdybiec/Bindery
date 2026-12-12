@@ -11,6 +11,7 @@ package com.humanfactor.bindery.engine.vellum.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -50,6 +51,7 @@ import com.humanfactor.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.bindery.core.EDocumentEngines;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.core.EDocumentObjectState;
 import com.humanfactor.bindery.core.EDocumentListener;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.bindery.core.EDocumentWarningHandler.Decision;
@@ -360,6 +362,49 @@ class VellumDocumentEngineTest {
 		((VellumDocument) again).commit(null, null);
 		EDocument seen = other.open(uri(), signedIn(), null);
 		assertEquals(List.of("One", "Saved, not committed"), titles(seen));
+	}
+
+	// --- Element state (SH-08) ---
+
+	@Test
+	void sh08_pendingOperationsMarkElementsNewAndChangedUntilCommit() throws Exception {
+		EDocument document = engine.create(uri(), tracker("Orders", "One", "Two"), signedIn(), null);
+		EObject one = issues(document.getRoot()).get(0);
+		EObject two = issues(document.getRoot()).get(1);
+		assertEquals(EDocumentObjectState.CLEAN, document.getObjectState(document.getRoot()), "New commits the root");
+		assertEquals(EDocumentObjectState.CLEAN, document.getObjectState(one));
+
+		EObject added = issue("Three");
+		add(document, added);
+		set(document, two, TITLE, "Two, changed");
+
+		assertEquals(EDocumentObjectState.NEW, document.getObjectState(added));
+		assertEquals(EDocumentObjectState.CHANGED, document.getObjectState(two));
+		assertEquals(EDocumentObjectState.CLEAN, document.getObjectState(one));
+		set(document, added, TITLE, "Three, changed");
+		assertEquals(EDocumentObjectState.NEW, document.getObjectState(added), "a new element stays new");
+		assertNull(document.getObjectState(issue("Elsewhere")), "an element outside the document has no state");
+
+		document.save(null, null);
+		assertEquals(EDocumentObjectState.CHANGED, document.getObjectState(two), "saved changes are still pending");
+
+		((VellumDocument) document).commit(null, null);
+		assertEquals(EDocumentObjectState.CLEAN, document.getObjectState(added));
+		assertEquals(EDocumentObjectState.CLEAN, document.getObjectState(two));
+	}
+
+	@Test
+	void sh08_savedChangesStayMarkedAfterReopen() throws Exception {
+		EDocument document = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		set(document, issues(document.getRoot()).get(0), TITLE, "One, saved");
+		document.save(null, null);
+		document.close(UnsavedChanges.DISCARD, null, null);
+
+		EDocument again = engine.open(uri(), signedIn(), null);
+
+		assertEquals(EDocumentObjectState.CHANGED, again.getObjectState(issues(again.getRoot()).get(0)));
+		again.close(UnsavedChanges.DISCARD, null, null);
+		assertNull(again.getObjectState(again.getRoot()), "a closed document reports no state");
 	}
 
 	@Test

@@ -14,8 +14,7 @@
 #
 # EMFSTORE_NG_DIR  a checkout of EMFStore-NG to build in (default: .emfstore-ng, which mvn clean leaves alone). An existing
 #                  checkout is moved to the pinned commit; a missing one is cloned.
-# EMFSTORE_NG_URL  where to clone it from (default: https://github.com/sdybiec/EMFStore-NG.git). The
-#                  repository is private, so cloning needs credentials Git can use.
+# EMFSTORE_NG_URL  where to clone it from (default: https://github.com/sdybiec/EMFStore-NG.git).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

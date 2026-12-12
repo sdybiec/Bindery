@@ -1,6 +1,6 @@
 # Error catalog (SPI-07)
 
-Every engine reports persistence failures with the 33 codes below, so applications handle the same situation the same way on any engine. This catalog is a first draft. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
+Every engine reports persistence failures with the 36 codes below, so applications handle the same situation the same way on any engine. This catalog is a first draft. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
 
 ## Rules for every error
 
@@ -22,6 +22,8 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-103 | Already exists | Warning | All | A document already exists at {uri}. | Replace it, or choose another name |
 | EDOC-104 | No engine for scheme | Error | All | No persistence engine is configured for {scheme} addresses. | Install or configure the engine |
 | EDOC-105 | Already open | Info | All | {uri} is already open. | Switch to the open editor |
+| EDOC-106 | Branch not found | Error | CDO | Branch {branch} of {uri} was not found. | Choose another branch |
+| EDOC-107 | Branch exists | Error | CDO | {uri} already has a branch named {branch}. | Choose another name |
 
 ## Content type and migration (2xx)
 
@@ -42,6 +44,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-303 | Unresolved references | Warning | All | {count} {count:reference/references} in {uri} could not be resolved. | Open anyway, or cancel |
 | EDOC-304 | Missing partition | Error | FS | Partition {partition} of {uri} is missing. | Restore the partition file |
 | EDOC-305 | Missing attachment | Error | All | Attachment {name} of {uri} is missing. | Restore the content, or replace the attachment |
+| EDOC-306 | Query failed | Error | CDO | A query on {uri} could not run: {detail}. | Correct the query |
 
 ## Saving (4xx)
 

@@ -99,10 +99,13 @@ All sharable engines (Vellum, EMFStore, and CDO) meet the requirements below in 
 | SH-06 | Supports near real-time collaboration while connected. |
 | SH-07 | Asks for sign-in through the credential provider, and remembers a password only when the user chooses to. |
 | SH-08 | Reports each element's sharing state, so editors can mark new, changed, and conflicting elements. |
+| SH-09 | Reports each conflict's values, mine and theirs, and resolves conflicts element by element. |
 
 **Sign-in (SH-07).** A shared engine asks an `EDocumentCredentialProvider` for credentials when its server needs a sign-in (EDOC-501) or a session expires (EDOC-503); `EDocument.OPTION_CREDENTIAL_PROVIDER` passes one to New, Open and Save On.... The engine passes its ID, the server's display address and, when known, the last user name; the provider returns a user name and a secret, such as a password or token, or nothing when the user cancels, which fails the action with the error it answered. The provider in `com.humanfactor.bindery.ui` shows a sign-in dialog with a Remember password check box, cleared by default. Only a password the user chose to remember is kept, in Eclipse secure storage under the engine ID, server and user name, and it is offered before the dialog next time; a refused remembered password is deleted and the dialog shown. Session tokens are never stored. Without a provider, an engine fails with EDOC-501.
 
 **Element state (SH-08).** `EDocument.getObjectState(EObject)` returns `NEW` (added since the last commit), `CLEAN`, `CHANGED` (changed since the last commit), `CONFLICT` (an Update left it to resolve), or `NOT_LOADED` (a proxy the engine has not fetched), as an `EDocumentObjectState`. Engines that don't track sharing, such as XMI, return null, and so may a shared engine for objects outside the document. Editors show the states with the element overlays in [04-icons.md](04-icons.md#element-overlays).
+
+**Conflicts (SH-09).** `EDocument.getConflicts()` returns an `EDocumentConflicts`, or null for engines that don't share. Its `getConflicts()` lists each element in conflict as an `EDocumentConflict`: the element, whether another user deleted it, and for each feature both users changed, the feature with my value and theirs (`EDocumentConflict.FeatureConflict`). An element whose list is empty was changed by both users in different features. `resolve(choices)` resolves them all at once, each element by an `EDocumentConflict.Resolution`: `KEEP_THEIRS` drops my changes to it, and `KEEP_MINE`, the default for an element `choices` doesn't name (except one another user deleted, which is `KEEP_THEIRS`), takes theirs and reapplies my changes on top, so where both users changed a feature my value wins, and elsewhere both changes stay. My changes to elements not in conflict are kept. An element another user deleted can only be `KEEP_THEIRS`. Resolving empties the command stack, as Rollback does, and leaves the changes uncommitted, so the user commits next.
 
 Offline and online engines differ mainly in how they meet SH-02 and SH-06. Vellum and EMFStore merge conflicts after the fact and collaborate in near real time only while online. CDO prevents conflicts at commit time and pushes changes to every connected user.
 
@@ -118,7 +121,7 @@ An offline sharable engine lets users keep working while disconnected and reconc
 | OFF-04 | Authenticates users and controls their access to documents. |
 | OFF-05 | Keeps every document's version history. |
 | OFF-06 | Provides a client library for building offline-first rich clients and thin clients. |
-| OFF-07 | Handles large models with its own mechanism rather than Tessera. Vellum's is defined in [EMFStore-NG](https://github.com/sdybiec/EMFStore-NG); EMFStore's is to be decided. |
+| OFF-07 | Handles large models with its own mechanism rather than Tessera. Vellum's is defined in [EMFStore-NG](https://github.com/sdybiec/EMFStore-NG). EMFStore keeps a whole project in memory, so its engine loads the whole document and fetches large updates in pages (EMFStore engine). |
 
 ### Extended actions
 
@@ -130,7 +133,7 @@ An offline sharable engine lets users keep working while disconnected and reconc
 | Update | Brings the server's newer changes into the local copy |
 | Sync | Runs Update, then Commit |
 
-Vellum's mapping is below (Vellum engine, Actions). The EMFStore descriptions are a first pass and should be checked against EMFStore.
+Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore engine.
 
 ### Vellum engine
 
@@ -165,6 +168,18 @@ Vellum's mapping is below (Vellum engine, Actions). The EMFStore descriptions ar
 
 **Client library.** The engine requires EMFStore-NG's client bundles, built from the EMFStore-NG commit that `releng/emfstore-ng.ref` pins until Vellum releases (00-overview.md, Platform). Its tests start EMFStore-NG's server in process (`ServerLauncher`) and connect to it over HTTP.
 
+### EMFStore engine
+
+`EmfStoreDocumentEngine` is not built yet; whether Bindery builds it on EMFStore 1.9.0, the last release (2017), is still open ([open-questions.md](open-questions.md)). These decisions hold for when it is.
+
+**Actions.** The extended actions map onto EMFStore 1.9's client API: Checkout is `ESRemoteProject.checkout`, Share is `ESLocalProject.shareProject`, Commit is `ESLocalProject.commit`, and Update is `ESLocalProject.update`, which merges conflicting changes through EMFStore's update callback. EMFStore refuses a commit from a copy that is behind the server, so Sync runs Update, then Commit, as the table says.
+
+**Large models (OFF-07).** EMFStore keeps a whole project in memory and cannot load part of one, so the engine loads the whole document, and Update and Checkout fetch large change sets in pages (`ESPagedUpdateConfig`). Documents too large for memory belong on Vellum or CDO.
+
+**Change notification.** EMFStore's server never pushes changes. While connected, the engine asks the server whether a newer version exists (`ESLocalProject.isUpdated`) at an interval an engine option sets, five minutes by default, and the document shows the Out of date overlay ([04-icons.md](04-icons.md)) when one does. It never updates on its own: the user runs Update or Sync, and listeners then hear `updated` (SPI-11).
+
+**Upgrading (SPI-05).** EMFStore's server upgrades every stored project when it starts, through a pluggable migrator. Bindery supplies a Cambium-based migrator for the server, so projects reach clients at the current version. A client does not upgrade and commit, because EMFStore would send the whole upgrade as change operations. If Open still finds an older version, the server has no migrator for it: the engine reports EDOC-202 and offers only the upgraded copy, read-only, as Vellum does until its server accepts upgraded commits.
+
 ## Online sharable engine (CDO)
 
 An online sharable engine assumes a reliable connection to its server and gives ACID-like transactions. It extends the base SPI and the shared features with the requirements below.
@@ -175,11 +190,14 @@ An online sharable engine assumes a reliable connection to its server and gives 
 | ON-02 | Refuses commits that conflict with changes already committed, and reports locks other users hold. |
 | ON-03 | Pushes each committed change to every connected client in near real time. |
 | ON-04 | Loads objects from the server only when they are needed, so large models need no partitioning. |
+| ON-05 | Runs queries on the server, loading only the elements they match. |
+| ON-06 | Lists each document's past commits and opens it as of any of them, read-only, and works on branches: opening a document on one, creating, switching and merging them. |
 | ON-07 | Implements Open and Close by opening and closing server sessions and views. |
 | ON-08 | Authenticates users and controls their access to documents. |
 | ON-09 | Adds Commit and Rollback beyond NOSSC. Save also commits the current transaction. |
+| ON-10 | Reports which user holds a lock on each element, and lets the user lock and unlock elements. |
 
-ON-05 (queries run on the server) and ON-06 (past commits and branches) are withdrawn: CDO provides them, but Bindery does not expose them until an application needs them. Their IDs are not reused.
+ON-05 and ON-06 were withdrawn until an application needed them, and are reinstated under their own IDs now that one does.
 
 ### CDO engine
 
@@ -199,11 +217,28 @@ ON-05 (queries run on the server) and ON-06 (past commits and branches) are with
 | Rollback | Rolls back the transaction: every uncommitted change is discarded |
 | Close | As in [Closing with unsaved changes](#closing-with-unsaved-changes): Save commits, Discard rolls back; then the transaction closes |
 
-**Conflicts and locks (ON-02, SH-02).** The engine uses CDO's optimistic control. A commit that conflicts with changes another user committed first is refused with EDOC-701, and the transaction keeps its changes, so the user can Rollback, or reload and reapply them. Bindery takes no locks itself. A commit refused because another user, through another application, holds a lock on an element it changes fails with EDOC-704, and the Locked by someone else overlay shows locks that others hold; Locked by you shows locks the application took through CDO. Each view has CDO's lock notifications on, so Save sees others' locks as they change and fails with EDOC-704 at once rather than after CDO's lock timeout; the transaction keeps its changes. When CDO reports a lock taken or released, the document's listeners hear `locksChanged` (SPI-11). `{element}` is the element's item label, as the editor shows it (EMF's reflective label for a model without item providers), and `{user}` the user ID the holder's session signed in with, or "another user" if it has none.
+**Conflicts and locks (ON-02, SH-02).** The engine uses CDO's optimistic control. A commit that conflicts with changes another user committed first is refused with EDOC-701, and the transaction keeps its changes, so the user can Rollback, or reload and reapply them. Bindery takes no locks on its own; the user takes them (ON-10). A commit refused because another user holds a lock on an element it changes fails with EDOC-704, and the Locked by someone else overlay shows locks that others hold; Locked by you shows the user's own. Each view has CDO's lock notifications on, so Save sees others' locks as they change and fails with EDOC-704 at once rather than after CDO's lock timeout; the transaction keeps its changes. When CDO reports a lock taken or released, the document's listeners hear `locksChanged` (SPI-11). `{element}` is the element's item label, as the editor shows it (EMF's reflective label for a model without item providers), and `{user}` the user ID the holder's session signed in with, or "another user" if it has none.
+
+**Locks (ON-10).** `EDocument.getLocks()` returns an `EDocumentLocks`, or null for engines without locks. `getLockState(element)` is `NONE`, `YOURS` or `OTHERS`, from the lock notifications the view receives, without asking the server, and `getLockHolder(element)` the user ID that holds another user's lock, or "another user" if it has none. `lock(elements, monitor)` takes a CDO write lock on each element, not its contents, waiting up to five seconds for one another user holds, then failing with EDOC-704 and taking none. `unlock(elements)` releases the user's locks on them. Commit and Rollback release every lock the document holds, and so does Close. Listeners hear `locksChanged` as for others' locks.
+
+**Conflict resolution (SH-09).** The engine resolves conflicts by keeping the transaction's change set, rolling the transaction back, which takes the repository's current state, and applying the change set again without the changes to elements resolved `KEEP_THEIRS`. Elements the user created come back as the same objects, so references to them and their adapters stay valid, and the user's locks are kept through the rollback. Each element the changes are applied to again records the repository's revision as its clean state, as an edit would, so it can be edited, undone and committed afterward like any other. If another commit arrives first, it does this once more, then refuses with EDOC-701.
+
+**History (ON-06).** `EDocument.getHistory()` returns an `EDocumentHistory`, or null for engines without one and for a CDO repository that keeps no audits (CDO's `supportingAudits`). `getCommits(monitor)` lists, newest first, each commit that added, changed or deleted an element of the document, on the document's branch and, before the branch was created, on the branches it came from. Each is an `EDocumentCommit`: an identifier, the time, the user ID that committed it, or "" if it had none, and its comment, or "" if it had none. `getCommits(element, monitor)` lists those that added or changed `element` itself, not its contents. `getChanged(commit, monitor)` returns the document's elements that the commit added or changed, as they are now; elements deleted since are left out. `open(commit, options, monitor)` opens a second document, read-only (SPI-03), showing the model as the commit left it, through a CDO audit view on the same session; the caller closes it. Such a document has no branches, its history stops at its commit, and Open of the same URI still returns the document as it is now (EDOC-105). `getCounterpart(element, other)` returns the element of another document opened on the same model (this one, or one `open` returned) with the same identity, or null if it has none there, so an application can compare a past state with now.
+
+**Commit comments (ON-06).** Save and Commit take the option `EDocument.OPTION_COMMIT_COMMENT`, a string, which the commit records and `EDocumentCommit.comment()` returns. Engines without history ignore it.
+
+**Branches (ON-06).** `EDocument.getBranches()` returns an `EDocumentBranches`, or null for engines without branches and for a CDO repository that keeps no branches (CDO's `supportingBranches`). A branch is named by its path, such as `MAIN` or `MAIN/release`, as CDO names it. New and Open take the option `EDocument.OPTION_BRANCH`, a branch path, and open the document on that branch rather than `MAIN`; a branch the repository doesn't have fails with EDOC-106. As for any Open, a document already open is returned as it is (EDOC-105), whichever branch it is on.
+
+- `getBranch()` is the path of the branch the document is on, and `getBranches(monitor)` the paths of every branch in the repository, `MAIN` first, then in path order.
+- `createBranch(name, from, monitor)` creates a branch under the document's branch, from its current state, or, when `from` is a past commit of `getCommits`, under the branch that commit was made on, as the commit left it, and returns its path. The document stays on its branch. A name the branch already has fails with EDOC-107.
+- `switchTo(branch, monitor)` shows the document as it is on another branch; the document must have no uncommitted changes. Listeners hear `updating`, then the notifications of the elements that differ, then `updated` (SPI-11), as for other users' commits, and the command stack is emptied. A branch the repository doesn't have fails with EDOC-106, and one without the document with EDOC-101; either leaves the document on its branch.
+- `merge(branch, monitor)` merges another branch's current state into the document's uncommitted changes, with CDO's per-feature merger, so the user reviews the result and commits it, or rolls it back. Changes made on one branch only are taken. Where both changed the same feature of an element, or the other branch deleted an element this one changed, the merge keeps this branch's value and reports the element in `getConflicts()` (SH-09): its features with this branch's value as mine and the other's as theirs, or as deleted, in which case it stays where it was in its parent. An element this branch deleted that the other changed stays deleted. Listeners hear `updating` and `updated` around the merge, the command stack is emptied, and the reported elements are `CONFLICT` (SH-08) until they are resolved. `resolve(choices)` sets each element resolved `KEEP_THEIRS` to the other branch's values, or removes it if that branch deleted it; `KEEP_MINE` keeps this branch's, and for a merge it may be chosen for a deleted element. Commit and Rollback end the merge: Commit keeps this branch's value for any element not yet resolved, and Rollback discards the whole merge. A branch the repository doesn't have fails with EDOC-106.
+
+**Server queries (ON-05).** `EDocument.getQueries()` returns an `EDocumentQueries`, or null for engines without server queries and for a read-only document showing an upgraded copy (SPI-05), whose elements aren't on the server. `query(expression, context, parameters, monitor)` runs an OCL expression on the server with CDO's OCL query handler and returns the elements of the document it evaluates to, in no particular order, loading only those. The expression is evaluated with `context`, an element of the document, as `self`, or with no `self` when `context` is null, and `parameters` gives the values of the variables it names. It sees the document as the user does: its branch, or its past commit (ON-06), with the uncommitted changes, which the query sends to the server. Elements of other documents in the repository, and results that aren't elements, such as a count, are left out. An expression the server can't parse or evaluate, and a server without CDO's OCL query handler (`org.eclipse.emf.cdo.server.ocl`), fail with EDOC-306.
 
 **Connection lost (EDOC-602).** A dropped connection leaves each open document as it was: the transaction stays open with its uncommitted changes, and loaded objects can still be read and edited. The next call that needs the server, such as Save, loading an object not yet loaded, or the namespace, connects again once through the engine's `Connector`, signs in again, and reopens the session's transactions, after which other users' commits reach the documents again. If the server still can't be reached, the call fails at once with EDOC-602 rather than waiting, and the document stays open with its changes, so the user can Retry, or Save On... a local file. Signing in again asks the credential provider that New or Open was given, offering the user name that last signed in, because Bindery keeps no password. Rollback and Close with Discard work without the server: the server released the dropped session's locks with it. The engine builds this on the recovering session that CDO's `org.eclipse.emf.cdo.net4j` bundle exports to its friends, which Bindery uses as internal API; CDO's own reconnecting session is TCP-only and retries in a loop inside the call.
 
-**Changes from other users (ON-03, SH-06).** Sessions receive each commit as it happens (CDO passive updates). The document's listeners hear `updated` (SPI-11), and an element whose incoming change conflicts with an uncommitted change is `CONFLICT` (SH-08).
+**Changes from other users (ON-03, SH-06).** Sessions receive each commit as it happens (CDO passive updates in `CHANGES` mode), so CDO notifies the adapters of each loaded element of every feature the commit changed, as an EMF notification, and of elements another user deleted. The document's listeners hear `updating` before those notifications and `updated` after (SPI-11), all on CDO's thread, and an element whose incoming change conflicts with an uncommitted change is `CONFLICT` (SH-08).
 
 **Element state (SH-08).** `NEW` and `CHANGED` are CDO's new and dirty states, `CONFLICT` is its conflict state, and `NOT_LOADED` is a proxy the transaction has not fetched; other loaded objects are `CLEAN`.
 
@@ -225,7 +260,7 @@ Close never discards changes silently. When a document has unsaved changes, Clos
 | --- | --- | --- | --- | --- | --- |
 | Filesystem (XMI) | Edits not yet written to disk, in any Tessera partition or attachment | Writes every changed partition and attachment, then unloads | Unloads; files on disk are unchanged | None held | Close is cancelled; the document stays open with its changes |
 | Offline (Vellum, EMFStore) | Edits not yet saved to the local workspace | Saves to the local workspace; does not commit to the server | Reverts to the last local save | None held; conflicts are merged later | Close is cancelled; the document stays open with its changes |
-| Online (CDO) | Edits in the open transaction | Commits the transaction, releases any locks it holds, and closes it | Rolls back the transaction, releases any locks it holds, and closes it | Bindery takes none; any the application took are released by the commit or rollback | Close is cancelled; the user can retry, resolve the conflict, or use Save On... to keep the edits in a local file |
+| Online (CDO) | Edits in the open transaction | Commits the transaction, releases any locks it holds, and closes it | Rolls back the transaction, releases any locks it holds, and closes it | The user's own (ON-10) are released by the commit or rollback | Close is cancelled; the user can retry, resolve the conflict, or use Save On... to keep the edits in a local file |
 
 - **Offline local saves.** Changes saved locally but not yet committed stay in the workspace after Close and show as pending the next time the document opens. Close never commits to the server.
 - **CDO without a connection.** If the connection drops, the open transaction keeps its edits but cannot commit until the server can be reached again; Save, and Close with SAVE, fail with EDOC-602. Save On... (SPI-09) to a local XMI file keeps the edits (CDO engine, Connection lost).
@@ -238,13 +273,17 @@ Close never discards changes silently. When a document has unsaved changes, Clos
 | Base SPI (SPI-01 to SPI-11) | Yes | Yes | Yes | Yes |
 | Moving documents between engines (Save On..., Open From...) | Yes | Yes | Yes | Yes |
 | Generated NOSSC menus and toolbars | Yes | Yes | Yes | Yes |
-| Large-model strategy | Tessera partitioning | Its own mechanism (EMFStore-NG) | To be decided | On-demand loading |
+| Large-model strategy | Tessera partitioning | Its own mechanism (EMFStore-NG) | Whole model in memory; paged updates | On-demand loading |
 | Multi-user sharing | No | Yes | Yes | Yes |
 | Works disconnected | Yes | Yes | Yes | No |
 | Conflict handling | None | Merge after the fact | Merge after the fact | Refused at commit |
 | Blobs and images | Yes | Yes | Yes | Yes |
-| Version history | No | Yes | Yes | Yes, through audit views |
+| Version history | No | Yes | Yes | Yes, through audit views (ON-06) |
+| Branches | No | Not specified | Not specified | Yes (ON-06) |
+| Queries run on the server | No | Not specified | No | Yes, in OCL (ON-05) |
 | Authentication and access control | File permissions only | Yes | Yes | Yes |
 | Element state (SH-08) | No | Yes | Yes | Yes |
-| Change notification | No | While connected | To be decided | Yes |
+| Conflict details and resolution (SH-09) | No | Not yet | Not yet | Yes |
+| Element locks (ON-10) | No | No | No | Yes |
+| Change notification | No | While connected | Polls while connected; Out of date overlay | Yes |
 | Actions beyond NOSSC | No | Checkout, Share, Commit, Update, Sync | Checkout, Share, Commit, Update, Sync | Commit, Rollback |

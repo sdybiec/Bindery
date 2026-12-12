@@ -9,80 +9,91 @@
  */
 package com.humanfactor.bindery.core;
 
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-
 import org.eclipse.emf.common.command.BasicCommandStack;
+import org.eclipse.emf.common.command.Command;
 
 /**
  * The base {@link EDocumentCommandStack} (SPI-06): EMF's {@link BasicCommandStack}, which tells
  * {@link SaveNeededListener}s when {@link #isSaveNeeded()} changes. Execute, Undo, Redo, {@link #saveIsDone()},
- * {@link #markSaveNeeded()} and {@link #flush()} can each change it.
+ * {@link #markSaveNeeded()} and {@link #flush()} can each change it. It also tells {@link ExecutionListener}s
+ * when each Execute, Undo and Redo starts and ends, and runs each inside its {@link EDocumentStackOperation}.
+ * The bookkeeping is {@link EDocumentStackSupport}'s.
  */
 public class BasicEDocumentCommandStack extends BasicCommandStack implements EDocumentCommandStack {
 
-	private final List<SaveNeededListener> saveNeededListeners = new CopyOnWriteArrayList<>();
-	/** Whether {@link #markSaveNeeded()} was called since the last save or flush. */
-	private boolean marked;
-	/** {@link #isSaveNeeded()} as listeners last heard it. */
-	private boolean lastSaveNeeded;
+	private final EDocumentStackSupport support;
 
 	public BasicEDocumentCommandStack() {
+		this(EDocumentStackOperation.NONE);
+	}
+
+	/** @param operation what to run each Execute, Undo and Redo inside, such as a partitioned document's */
+	public BasicEDocumentCommandStack(EDocumentStackOperation operation) {
+		support = new EDocumentStackSupport(this, super::isSaveNeeded, operation, this::handleError);
 		// Execute, Undo, Redo and flush notify command stack listeners.
 		addCommandStackListener(event -> saveNeededMayHaveChanged());
 	}
 
 	@Override
+	public void execute(Command command) {
+		support.run(Execution.EXECUTE, command, () -> super.execute(command));
+	}
+
+	@Override
+	public void undo() {
+		support.run(Execution.UNDO, getUndoCommand(), super::undo);
+	}
+
+	@Override
+	public void redo() {
+		support.run(Execution.REDO, getRedoCommand(), super::redo);
+	}
+
+	@Override
 	public boolean isSaveNeeded() {
-		return marked || super.isSaveNeeded();
+		return support.isSaveNeeded();
 	}
 
 	@Override
 	public void saveIsDone() {
 		super.saveIsDone();
-		marked = false;
-		saveNeededMayHaveChanged();
+		support.saveIsDone();
 	}
 
 	@Override
 	public void markSaveNeeded() {
-		marked = true;
-		saveNeededMayHaveChanged();
+		support.markSaveNeeded();
 	}
 
 	@Override
 	public void flush() {
-		marked = false;
+		support.unmark();
 		super.flush();
-		saveNeededMayHaveChanged();
+		support.saveNeededMayHaveChanged();
 	}
 
 	@Override
 	public void addSaveNeededListener(SaveNeededListener listener) {
-		if (!saveNeededListeners.contains(listener)) {
-			saveNeededListeners.add(listener);
-		}
+		support.addSaveNeededListener(listener);
 	}
 
 	@Override
 	public void removeSaveNeededListener(SaveNeededListener listener) {
-		saveNeededListeners.remove(listener);
+		support.removeSaveNeededListener(listener);
+	}
+
+	@Override
+	public void addExecutionListener(ExecutionListener listener) {
+		support.addExecutionListener(listener);
+	}
+
+	@Override
+	public void removeExecutionListener(ExecutionListener listener) {
+		support.removeExecutionListener(listener);
 	}
 
 	/** Tells the listeners if {@link #isSaveNeeded()} differs from what they last heard. */
 	protected void saveNeededMayHaveChanged() {
-		boolean saveNeeded = isSaveNeeded();
-		if (saveNeeded == lastSaveNeeded) {
-			return;
-		}
-		lastSaveNeeded = saveNeeded;
-		for (SaveNeededListener listener : saveNeededListeners) {
-			try {
-				listener.saveNeededChanged(this, saveNeeded);
-			} catch (RuntimeException e) {
-				// A failing listener must not stop the edit or the others from hearing it.
-				handleError(e);
-			}
-		}
+		support.saveNeededMayHaveChanged();
 	}
 }

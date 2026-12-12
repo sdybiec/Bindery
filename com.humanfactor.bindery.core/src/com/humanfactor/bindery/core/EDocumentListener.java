@@ -11,7 +11,7 @@ package com.humanfactor.bindery.core;
 
 /**
  * Hears what happens to one open document (SPI-11). Every method does nothing by default. Methods are
- * called after the work is done, on the thread that did it, which for {@link #updated} and
+ * called after the work is done, except {@link #updating}, which comes before it, on the thread that did it, which for {@link #updating}, {@link #updated} and
  * {@link #locksChanged} may not be the UI thread.
  *
  * @see EDocument#addListener(EDocumentListener)
@@ -27,7 +27,17 @@ public interface EDocumentListener {
 	default void closed(EDocument document) {
 	}
 
-	/** After a shared engine brought other users' changes into the open document (SH-06). */
+	/**
+	 * Before a shared engine brings other users' changes into the open document (SH-06): the notifications of the
+	 * changed elements follow, then {@link #updated}.
+	 */
+	default void updating(EDocument document) {
+	}
+
+	/**
+	 * After a shared engine brought other users' changes into the open document (SH-06), once the model's adapters
+	 * have been notified of them.
+	 */
 	default void updated(EDocument document) {
 	}
 

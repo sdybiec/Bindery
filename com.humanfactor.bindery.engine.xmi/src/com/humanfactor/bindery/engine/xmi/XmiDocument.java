@@ -53,12 +53,14 @@ import com.humanfactor.bindery.core.EDocumentListeners;
 import com.humanfactor.bindery.core.EDocumentAttachment;
 import com.humanfactor.bindery.core.EDocumentAttachments;
 import com.humanfactor.bindery.core.EDocumentCommandStack;
+import com.humanfactor.bindery.core.EDocumentStackOperation;
 import com.humanfactor.bindery.core.EDocumentEditingDomainFactory;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.bindery.core.types.BinderyTypes;
 import com.humanfactor.emf.partitioning.concurrency.ConflictException;
+import com.humanfactor.emf.partitioning.core.DefaultPartitionManager;
 import com.humanfactor.emf.partitioning.core.PartitionReadException;
 import com.humanfactor.emf.partitioning.eviction.DefaultEvictionManager;
 import com.humanfactor.emf.upgrade.MigrationCancelledException;
@@ -140,10 +142,15 @@ final class XmiDocument implements EDocument {
 		}
 		this.upgrader = upgrading == null || upgrading.isEmpty() ? null
 				: new UpgradingURIHandler(upgrading, () -> this.uri);
-		EDocumentCommandStack commandStack = model == null ? new BasicEDocumentCommandStack()
-				: new PartitionedCommandStack(model.manager());
 		ResourceSet resourceSet = model == null ? null : model.resourceSet();
 		Object factory = options == null ? null : options.get(OPTION_EDITING_DOMAIN_FACTORY);
+		EDocumentStackOperation stackOperation = model == null ? EDocumentStackOperation.NONE
+				: partitionOperation(model.manager());
+		EDocumentCommandStack supplied = factory instanceof EDocumentEditingDomainFactory f
+				? f.createCommandStack(stackOperation)
+				: null;
+		EDocumentCommandStack commandStack = supplied != null ? supplied
+				: new BasicEDocumentCommandStack(stackOperation);
 		if (factory instanceof EDocumentEditingDomainFactory f) {
 			this.editingDomain = f.createEditingDomain(
 					new EDocumentEditingDomainFactory.Parts(adapterFactory, commandStack, resourceSet, this::isReadOnlyHere));
@@ -164,6 +171,20 @@ final class XmiDocument implements EDocument {
 		if (upgrader != null) {
 			upgrader.install(editingDomain.getResourceSet().getURIConverter());
 		}
+	}
+
+	/**
+	 * A partitioned document's stack runs each Execute, Undo and Redo in one Tessera operation, so Tessera
+	 * maintains the partitions when it ends (FS-03). A partition that cannot be read while a command runs
+	 * leaves an unresolved proxy, which Tessera reports as a {@code PartitionReadException} when the operation
+	 * ends; it propagates from the stack's Execute, Undo or Redo.
+	 */
+	private static EDocumentStackOperation partitionOperation(DefaultPartitionManager manager) {
+		return action -> {
+			try (DefaultEvictionManager.Operation operation = manager.operation()) {
+				action.run();
+			}
+		};
 	}
 
 	// --- New and Open (called by the engine) ---

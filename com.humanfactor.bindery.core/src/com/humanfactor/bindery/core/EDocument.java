@@ -60,6 +60,18 @@ public interface EDocument {
 	 */
 	String OPTION_CREDENTIAL_PROVIDER = "com.humanfactor.bindery.core.credentialProvider";
 
+	/**
+	 * New and Open option (ON-06): the path of the branch to open the document on, such as {@code MAIN/release},
+	 * rather than {@link EDocumentBranches#MAIN}. Engines without branches ignore it.
+	 */
+	String OPTION_BRANCH = "com.humanfactor.bindery.core.branch";
+
+	/**
+	 * Save and Commit option (ON-06): the comment the commit records, a string, which
+	 * {@link EDocumentCommit#comment()} returns. Engines without history ignore it.
+	 */
+	String OPTION_COMMIT_COMMENT = "com.humanfactor.bindery.core.commitComment";
+
 	/** @return the document's URI (SPI-02); its scheme names the owning engine */
 	URI getURI();
 
@@ -169,6 +181,48 @@ public interface EDocument {
 	 *         is not in this document
 	 */
 	default EDocumentObjectState getObjectState(EObject object) {
+		return null;
+	}
+
+	/**
+	 * Element locks (ON-10): who holds a lock on each element, and taking and releasing the user's own.
+	 *
+	 * @return the locks, or null if this engine has none, as XMI doesn't
+	 */
+	default EDocumentLocks getLocks() {
+		return null;
+	}
+
+	/**
+	 * Conflicts (SH-09): the elements in conflict, with my values and theirs, and resolving them.
+	 *
+	 * @return the conflicts, or null if this engine doesn't share, as XMI doesn't
+	 */
+	default EDocumentConflicts getConflicts() {
+		return null;
+	}
+
+	/**
+	 * @return the document's past commits (ON-06), or null for engines without history and for a server that keeps
+	 *         none
+	 */
+	default EDocumentHistory getHistory() {
+		return null;
+	}
+
+	/**
+	 * @return queries run on the server (ON-05), or null for engines without them and for a document showing an
+	 *         upgraded copy (SPI-05)
+	 */
+	default EDocumentQueries getQueries() {
+		return null;
+	}
+
+	/**
+	 * @return the branches of the document's repository (ON-06), or null for engines without branches and for a
+	 *         server that keeps none
+	 */
+	default EDocumentBranches getBranches() {
 		return null;
 	}
 

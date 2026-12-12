@@ -94,6 +94,38 @@
       "recovery": "Switch to the open editor"
     },
     {
+      "code": "EDOC-106",
+      "constant": "BRANCH_NOT_FOUND",
+      "name": "Branch not found",
+      "category": "Location and identity",
+      "severity": "error",
+      "engines": [
+        "cdo"
+      ],
+      "message": "Branch {branch} of {uri} was not found.",
+      "placeholders": [
+        "branch",
+        "uri"
+      ],
+      "recovery": "Choose another branch"
+    },
+    {
+      "code": "EDOC-107",
+      "constant": "BRANCH_EXISTS",
+      "name": "Branch exists",
+      "category": "Location and identity",
+      "severity": "error",
+      "engines": [
+        "cdo"
+      ],
+      "message": "{uri} already has a branch named {branch}.",
+      "placeholders": [
+        "branch",
+        "uri"
+      ],
+      "recovery": "Choose another name"
+    },
+    {
       "code": "EDOC-201",
       "constant": "UNKNOWN_CONTENT_TYPE",
       "name": "Unknown content type",
@@ -282,6 +314,22 @@
         "uri"
       ],
       "recovery": "Restore the content, or replace the attachment"
+    },
+    {
+      "code": "EDOC-306",
+      "constant": "QUERY_FAILED",
+      "name": "Query failed",
+      "category": "Loading",
+      "severity": "error",
+      "engines": [
+        "cdo"
+      ],
+      "message": "A query on {uri} could not run: {detail}.",
+      "placeholders": [
+        "detail",
+        "uri"
+      ],
+      "recovery": "Correct the query"
     },
     {
       "code": "EDOC-401",

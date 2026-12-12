@@ -199,6 +199,28 @@ class EDocumentImagesTest {
 				pixels(light.decorate(base, DocumentOverlay.LOCKED_BY_OTHERS)));
 	}
 
+	@Test
+	void conflictOutranksUpgradeNeededAndPendingCommitSharesNoCorner() {
+		EDocument document = (EDocument) java.lang.reflect.Proxy.newProxyInstance(EDocument.class.getClassLoader(),
+				new Class<?>[] { EDocument.class }, (proxy, method, args) -> switch (method.getName()) {
+				case "isOpen", "isUpgradeNeeded" -> true;
+				case "isSaveNeeded", "isReadOnly" -> false;
+				case "getEngine" -> engine("offline");
+				default -> throw new UnsupportedOperationException(method.getName());
+				});
+		ImageDescriptor base = light.get(EDocumentImages.XMI);
+		light.registerOverlayProvider("offline", d -> Set.of(DocumentOverlay.CONFLICT));
+		assertEquals(pixels(light.decorate(base, DocumentOverlay.CONFLICT)), pixels(light.decorate(base, document)),
+				"Conflict outranks Upgrade needed");
+		assertNotEquals(pixels(light.decorate(base, DocumentOverlay.UPGRADE_NEEDED)),
+				pixels(light.decorate(base, DocumentOverlay.CONFLICT)));
+
+		light.registerOverlayProvider("offline", d -> Set.of(DocumentOverlay.PENDING_COMMIT));
+		ImageDescriptor both = light.decorate(light.decorate(base, DocumentOverlay.UPGRADE_NEEDED),
+				DocumentOverlay.PENDING_COMMIT);
+		assertEquals(pixels(both), pixels(light.decorate(base, document)));
+	}
+
 	/** @return an engine stub with short ID {@code id} */
 	static com.humanfactor.bindery.core.EDocumentEngine engine(String id) {
 		return (com.humanfactor.bindery.core.EDocumentEngine) java.lang.reflect.Proxy.newProxyInstance(

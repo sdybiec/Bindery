@@ -384,7 +384,9 @@ class VellumDocumentEngineTest {
 
 		assertEquals(List.of("One", "Saved, not committed"), titles(again));
 		assertFalse(again.isSaveNeeded());
+		assertTrue(((VellumDocument) again).isCommitNeeded(), "Pending commit (04-icons.md)");
 		((VellumDocument) again).commit(null, null);
+		assertFalse(((VellumDocument) again).isCommitNeeded());
 		EDocument seen = other.open(uri(), signedIn(), null);
 		assertEquals(List.of("One", "Saved, not committed"), titles(seen));
 	}
@@ -652,8 +654,10 @@ class VellumDocumentEngineTest {
 		((VellumDocument) theirs).commit(null, null);
 		set(mine, mine.getRoot(), NAME, "Mine");
 		assertEquals(List.of(), mine.getConflicts().getConflicts(), "nothing known before an Update");
+		assertFalse(((VellumDocument) mine).hasConflicts());
 
 		assertThrows(EDocumentException.class, () -> ((VellumDocument) mine).update(null, null));
+		assertTrue(((VellumDocument) mine).hasConflicts(), "Conflict (04-icons.md)");
 
 		List<EDocumentConflict> conflicts = mine.getConflicts().getConflicts();
 		assertEquals(1, conflicts.size(), conflicts::toString);
@@ -688,6 +692,7 @@ class VellumDocumentEngineTest {
 		assertEquals("Theirs", name(mine));
 		assertEquals(List.of("One", "Mine too"), titles(mine), "my change in no conflict is kept");
 		assertEquals(List.of(), mine.getConflicts().getConflicts());
+		assertFalse(((VellumDocument) mine).hasConflicts());
 		assertEquals(EDocumentObjectState.CHANGED, mine.getObjectState(mine.getRoot()),
 				"no longer in conflict; the issue I added is still a change to it");
 		assertEquals(List.of("updated"), heard);

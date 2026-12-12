@@ -175,6 +175,22 @@ public final class VellumDocument implements EDocument {
 		return readOnly;
 	}
 
+	/**
+	 * The Pending commit overlay (04-icons.md): true while the local copy holds changes the server hasn't
+	 * received, saved or not. Answers from the local copy, without asking the server.
+	 */
+	public boolean isCommitNeeded() {
+		return open && !handle.space().pendingOperations().isEmpty();
+	}
+
+	/**
+	 * The Conflict overlay (04-icons.md): true from an Update or Sync that failed with EDOC-702 until the
+	 * conflicts are resolved (SH-09) or another Commit, Update or Sync clears them.
+	 */
+	public boolean hasConflicts() {
+		return open && !conflicts.isEmpty();
+	}
+
 	@Override
 	public EDocumentAttachments getAttachments() {
 		return attachments;

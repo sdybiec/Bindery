@@ -8,7 +8,6 @@
  * SPDX-License-Identifier: EPL-2.0
  */
 package com.humanfactor.bindery.engine.vellum.ui;
-package com.humanfactor.bindery.engine.vellum.ui;
 
 import java.util.List;
 import java.util.Map;

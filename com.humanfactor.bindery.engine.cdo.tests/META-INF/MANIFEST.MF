@@ -11,6 +11,7 @@ Require-Bundle: com.humanfactor.bindery.engine.cdo,
  com.humanfactor.emf.emodel;bundle-version="[1.2.0,2.0.0)",
  org.eclipse.emf.cdo.server,
  org.eclipse.emf.cdo.server.net4j,
+ org.eclipse.emf.cdo.server.ocl,
  org.eclipse.net4j.jvm
 Import-Package: org.junit.jupiter.api;version="5.10.0",
  org.junit.jupiter.api.function;version="5.10.0",

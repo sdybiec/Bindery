@@ -9,6 +9,8 @@
  */
 package com.humanfactor.bindery.engine.cdo.tests;
 
+import org.eclipse.emf.cdo.server.ocl.OCLQueryHandler;
+import org.eclipse.emf.cdo.spi.server.InternalRepository;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
@@ -63,9 +65,20 @@ final class CdoTestServer implements AutoCloseable {
 
 	/** @param history whether the repositories keep past revisions and branches (ON-06) */
 	CdoTestServer(Map<String, String> users, boolean history, String... repositories) {
+		this(users, history, true, repositories);
+	}
+
+	/**
+	 * @param history whether the repositories keep past revisions and branches (ON-06)
+	 * @param queries whether the server runs OCL queries (ON-05), with CDO's OCL query handler
+	 */
+	CdoTestServer(Map<String, String> users, boolean history, boolean queries, String... repositories) {
 		Net4jUtil.prepareContainer(container);
 		JVMUtil.prepareContainer(container);
 		CDONet4jServerUtil.prepareContainer(container);
+		if (queries) {
+			OCLQueryHandler.prepareContainer(container);
+		}
 		LifecycleUtil.activate(container);
 		for (String repository : repositories) {
 			IRepository repo = CDOServerUtil.createRepository(repository, MEMStoreUtil.createMEMStore(),
@@ -73,6 +86,10 @@ final class CdoTestServer implements AutoCloseable {
 							"true", IRepository.Props.SUPPORTING_BRANCHES, "true")
 							: Map.of(IRepository.Props.OVERRIDE_UUID, repository, IRepository.Props.SUPPORTING_AUDITS,
 									"false", IRepository.Props.SUPPORTING_BRANCHES, "false"));
+			if (!queries) {
+				// Under OSGi, CDO finds its OCL query handler through the extension registry: offer none.
+				((InternalRepository) repo).setQueryHandlerProvider(info -> null);
+			}
 			CDOServerUtil.addRepository(container, repo);
 			if (!users.isEmpty()) {
 				// The session manager exists once the repository is active.

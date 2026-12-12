@@ -211,6 +211,14 @@ public interface EDocument {
 	}
 
 	/**
+	 * @return queries run on the server (ON-05), or null for engines without them and for a document showing an
+	 *         upgraded copy (SPI-05)
+	 */
+	default EDocumentQueries getQueries() {
+		return null;
+	}
+
+	/**
 	 * @return the branches of the document's repository (ON-06), or null for engines without branches and for a
 	 *         server that keeps none
 	 */

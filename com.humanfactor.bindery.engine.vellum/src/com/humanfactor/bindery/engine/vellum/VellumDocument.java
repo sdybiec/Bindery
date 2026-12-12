@@ -10,9 +10,12 @@
 package com.humanfactor.bindery.engine.vellum;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
@@ -32,6 +35,8 @@ import com.humanfactor.bindery.core.BasicEDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocumentAttachments;
 import com.humanfactor.bindery.core.EDocumentCommandStack;
+import com.humanfactor.bindery.core.EDocumentConflict;
+import com.humanfactor.bindery.core.EDocumentConflicts;
 import com.humanfactor.bindery.core.EDocumentEditingDomainFactory;
 import com.humanfactor.bindery.core.EDocumentEngine;
 import com.humanfactor.bindery.core.EDocumentError;
@@ -39,18 +44,16 @@ import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentListener;
 import com.humanfactor.bindery.core.EDocumentListeners;
 import com.humanfactor.bindery.core.EDocumentObjectState;
-import com.humanfactor.emf.repository.client.ProjectSpace;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
-import com.humanfactor.emf.repository.client.workspace.ConflictSurface;
+import com.humanfactor.emf.repository.clientkit.emf.EmfConflict;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
 import com.humanfactor.emf.repository.merge.MergeAbortedException;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
-import com.humanfactor.emf.repository.version.Branch;
 
 /**
  * A document on a Vellum server (02-engines.md, Vellum engine): a whole project, open through an EMFStore-NG EMF
@@ -75,6 +78,9 @@ public final class VellumDocument implements EDocument {
 	private boolean open = true;
 	/** Element states by element ID, worked out from the pending operations; null until asked, or after a change. */
 	private Map<String, EDocumentObjectState> states;
+	/** The elements the last Update or Sync conflicted over (SH-09), until they are resolved or the copy moves on. */
+	private List<EmfConflict> conflicts = List.of();
+	private final Conflicts conflictsView = new Conflicts();
 	/** Drops {@link #states} when the model changes, since each edit adds a pending operation. */
 	private final EContentAdapter stateWatcher = new EContentAdapter() {
 		@Override
@@ -229,7 +235,7 @@ public final class VellumDocument implements EDocument {
 		resourceSet.getResources().add(handle.resource());
 		track(handle.resource());
 		handle.resource().eAdapters().add(stateWatcher);
-		forgetStates();
+		forgetSharing();
 		stack().flush();
 		old.close();
 		engine.moved(from, this);
@@ -284,7 +290,7 @@ public final class VellumDocument implements EDocument {
 		}
 		switch (result.status()) {
 		case COMMITTED -> {
-			forgetStates();
+			forgetSharing();
 			sent();
 			keep();
 			listeners.fire(l -> l.committed(this));
@@ -306,7 +312,8 @@ public final class VellumDocument implements EDocument {
 
 	/**
 	 * Update (OFF-01): brings in the server's newer versions and saves the local copy. A conflict with pending
-	 * changes leaves the copy untouched and fails with EDOC-702; resolving conflicts is not offered yet.
+	 * changes leaves the copy untouched and fails with EDOC-702; {@link #getConflicts()} then lists them, and
+	 * resolving them merges the newer versions in (SH-09).
 	 *
 	 * @throws EDocumentException EDOC-702 on conflicts; EDOC-705, EDOC-501, EDOC-502, EDOC-503, EDOC-601 or
 	 *                            EDOC-603; EDOC-301 otherwise
@@ -328,7 +335,7 @@ public final class VellumDocument implements EDocument {
 			// nothing new
 		}
 		case UPDATED, MERGED -> {
-			forgetStates();
+			forgetSharing();
 			stack().flush();
 			if (!readOnly) {
 				keep();
@@ -357,7 +364,7 @@ public final class VellumDocument implements EDocument {
 		} catch (RuntimeException e) {
 			throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
 		}
-		forgetStates();
+		forgetSharing();
 		if (result.status() == SyncResult.Status.CONFLICT) {
 			throw mergeNeeded(null);
 		}
@@ -373,8 +380,9 @@ public final class VellumDocument implements EDocument {
 	/**
 	 * Element state (SH-08), from the operations the server hasn't received, saved or not: an element a pending
 	 * operation created is {@code NEW}, one a pending operation changed is {@code CHANGED}, and the rest are
-	 * {@code CLEAN}. Never {@code CONFLICT}, because an Update that conflicts leaves the copy untouched (EDOC-702),
-	 * and never {@code NOT_LOADED}, because the whole model is loaded (02-engines.md, Vellum engine, Element state).
+	 * {@code CLEAN}. An element the last Update or Sync conflicted over is {@code CONFLICT} until the conflicts are
+	 * resolved (SH-09). Never {@code NOT_LOADED}, because the whole model is loaded (02-engines.md, Vellum engine,
+	 * Element state).
 	 *
 	 * @return the state, or null if the document is closed or {@code object} is not in it
 	 */
@@ -391,6 +399,12 @@ public final class VellumDocument implements EDocument {
 			states = new HashMap<>();
 			for (AbstractOperation operation : handle.space().pendingOperations()) {
 				record(operation);
+			}
+			for (EmfConflict conflict : conflicts) {
+				String conflictId = handle.resource().getID(conflict.element());
+				if (conflictId != null) {
+					states.put(conflictId, EDocumentObjectState.CONFLICT);
+				}
 			}
 		}
 		return states.getOrDefault(id, EDocumentObjectState.CLEAN);
@@ -417,6 +431,18 @@ public final class VellumDocument implements EDocument {
 
 	private synchronized void forgetStates() {
 		states = null;
+	}
+
+	/** After the copy moved on (Commit, Update, Sync, Save As..., resolving): states and conflicts are stale. */
+	private synchronized void forgetSharing() {
+		states = null;
+		conflicts = List.of();
+	}
+
+	/** Conflicts (SH-09), from the last Update or Sync that met them. */
+	@Override
+	public EDocumentConflicts getConflicts() {
+		return conflictsView;
 	}
 
 	@Override
@@ -522,20 +548,87 @@ public final class VellumDocument implements EDocument {
 		engine.signIn(address, options != null && !options.isEmpty() ? options : this.options);
 	}
 
-	/** EDOC-702, counting the conflicts between the pending changes and the server's newer versions. */
+	/**
+	 * EDOC-702, counting the elements in conflict between the pending changes and the server's newer versions, which
+	 * {@link #getConflicts()} then lists (SH-09).
+	 */
 	private EDocumentException mergeNeeded(Throwable cause) {
-		int count;
+		List<EmfConflict> found;
 		try {
-			ProjectSpace space = handle.space();
-			List<AbstractOperation> incoming = engine.server(address, options).client
-					.update(address.project(), Branch.DEFAULT, space.baseVersion()).operations();
-			count = space.onModelThread(() -> new ConflictSurface()
-					.inbox(space.project(), space.pendingOperations(), incoming).decisions().size());
+			found = handle.conflicts();
 		} catch (RuntimeException e) {
 			return engine.failure(e, address, EDocumentError.UNREADABLE, "read");
 		}
-		var diagnostic = engine.diagnostic(EDocumentError.MERGE_NEEDED, getURI()).value("count", count);
+		synchronized (this) {
+			conflicts = found;
+			states = null;
+		}
+		var diagnostic = engine.diagnostic(EDocumentError.MERGE_NEEDED, getURI()).value("count", Math.max(1, found.size()));
 		return (cause == null ? diagnostic : diagnostic.cause(cause)).toException();
+	}
+
+	/**
+	 * Conflicts (SH-09). Resolving merges the server's newer versions in through EMFStore-NG, keeping theirs for each
+	 * element resolved {@code KEEP_THEIRS} or deleted by another user, and mine, on top of theirs, for the rest.
+	 * EMFStore-NG decides changes that conflict with the same incoming change together, so keeping theirs for one
+	 * element of such a group keeps theirs for the whole group (02-engines.md, Vellum engine, Conflict resolution).
+	 */
+	private final class Conflicts implements EDocumentConflicts {
+
+		@Override
+		public List<EDocumentConflict> getConflicts() {
+			List<EmfConflict> found;
+			synchronized (VellumDocument.this) {
+				found = conflicts;
+			}
+			if (!open || readOnly) {
+				return List.of();
+			}
+			List<EDocumentConflict> result = new ArrayList<>();
+			for (EmfConflict conflict : found) {
+				List<EDocumentConflict.FeatureConflict> features = new ArrayList<>();
+				for (EmfConflict.Feature feature : conflict.features()) {
+					features.add(new EDocumentConflict.FeatureConflict(feature.feature(), feature.mine(), feature.theirs()));
+				}
+				result.add(new EDocumentConflict(conflict.element(), conflict.deletedByThem(), features));
+			}
+			return result;
+		}
+
+		/**
+		 * @throws EDocumentException EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603 if the server can't be
+		 *                            reached; EDOC-301 otherwise
+		 * @throws IllegalArgumentException if {@code choices} keeps mine for an element another user deleted
+		 */
+		@Override
+		public void resolve(Map<? extends EObject, EDocumentConflict.Resolution> choices, Monitor monitor)
+				throws EDocumentException {
+			checkOpen();
+			if (readOnly) {
+				return;
+			}
+			Set<EObject> theirs = new HashSet<>();
+			for (EDocumentConflict conflict : getConflicts()) {
+				EDocumentConflict.Resolution choice = choices.get(conflict.element());
+				if (conflict.deleted() && choice == EDocumentConflict.Resolution.KEEP_MINE) {
+					throw new IllegalArgumentException(
+							"Another user deleted " + conflict.element() + "; only theirs can be kept");
+				}
+				if (conflict.deleted() || choice == EDocumentConflict.Resolution.KEEP_THEIRS) {
+					theirs.add(conflict.element());
+				}
+			}
+			connect(options);
+			try {
+				handle.resolveKeepingTheirs(theirs);
+			} catch (RuntimeException e) {
+				throw engine.failure(e, address, EDocumentError.UNREADABLE, "read");
+			}
+			forgetSharing();
+			stack().flush();
+			keep();
+			listeners.fire(l -> l.updated(VellumDocument.this));
+		}
 	}
 
 	private EDocumentCommandStack stack() {

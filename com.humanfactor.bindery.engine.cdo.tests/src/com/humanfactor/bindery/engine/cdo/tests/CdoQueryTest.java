@@ -19,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import org.eclipse.emf.common.util.URI;
@@ -118,6 +120,8 @@ class CdoQueryTest {
 	@Test
 	void on05_anotherUsersCommitIsSeen() throws Exception {
 		EDocument doc = created();
+		// A query sees the document as this client has heard of it, so wait for the commit to arrive.
+		CountDownLatch arrived = CdoSharingTest.updated(doc);
 		CdoDocumentEngine other = new CdoDocumentEngine(() -> engines, CdoTestServer.JVM);
 		try {
 			EDocument theirs = other.open(uri, as("sam"), null);
@@ -126,6 +130,7 @@ class CdoQueryTest {
 		} finally {
 			other.dispose();
 		}
+		assertTrue(arrived.await(10, TimeUnit.SECONDS));
 		assertEquals(Set.of("Apple", "Apricot"), titles(query(doc, STARTS_WITH_A)));
 	}
 

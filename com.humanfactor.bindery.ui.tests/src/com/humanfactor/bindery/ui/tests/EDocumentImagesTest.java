@@ -46,10 +46,14 @@ class EDocumentImagesTest {
 
 	static final List<String> ICONS = List.of(EDocumentImages.XMI, EDocumentImages.SAVE_ON, EDocumentImages.OPEN_FROM);
 	static final List<String> OVERLAYS = List.of("ovr_unsaved", "ovr_read_only", "ovr_upgrade", "ovr_new",
-			"ovr_changed", "ovr_conflict", "ovr_not_loaded", "ovr_locked_by_you", "ovr_locked_by_others");
-	/** Drawings an engine's UI bundle ships, by the bundle (04-icons.md, Engine icons and Action icons). */
-	static final Map<String, String> ENGINE_DRAWINGS = Map.of("cdo", "com.humanfactor.bindery.engine.cdo.ui", "commit",
-			"com.humanfactor.bindery.engine.cdo.ui", "rollback", "com.humanfactor.bindery.engine.cdo.ui");
+			"ovr_changed", "ovr_conflict", "ovr_not_loaded", "ovr_locked_by_you", "ovr_locked_by_others",
+			"ovr_pending_commit");
+	static final String CDO_UI = "com.humanfactor.bindery.engine.cdo.ui";
+	static final String VELLUM_UI = "com.humanfactor.bindery.engine.vellum.ui";
+	/** Drawings engines' UI bundles ship, by the bundles (04-icons.md, Engine icons and Action icons). */
+	static final Map<String, List<String>> ENGINE_DRAWINGS = Map.of("cdo", List.of(CDO_UI), "commit",
+			List.of(CDO_UI, VELLUM_UI), "rollback", List.of(CDO_UI), "vellum", List.of(VELLUM_UI), "update",
+			List.of(VELLUM_UI), "sync", List.of(VELLUM_UI));
 
 	@TempDir
 	Path dir;
@@ -113,13 +117,15 @@ class EDocumentImagesTest {
 				boolean isDark = svg.endsWith("-dark.svg");
 				String name = svg.substring(0, svg.length() - (isDark ? "-dark.svg" : ".svg").length());
 				String png = (isDark ? "icons/dark/" : "icons/") + name + ".png";
-				String other = ENGINE_DRAWINGS.get(name);
-				if (other == null) {
+				List<String> others = ENGINE_DRAWINGS.get(name);
+				if (others == null) {
 					assertNotNull(bundle.getEntry(png), svg + " is exported to " + png);
 				} else {
-					// Another bundle ships it; the checkout has it beside this one.
-					Path file = icons.resolve("../../..").resolve(other).resolve(png);
-					assertTrue(Files.isRegularFile(file), svg + " is exported to " + other + "/" + png);
+					// Other bundles ship it; the checkout has them beside this one.
+					for (String other : others) {
+						Path file = icons.resolve("../../..").resolve(other).resolve(png);
+						assertTrue(Files.isRegularFile(file), svg + " is exported to " + other + "/" + png);
+					}
 				}
 			}
 		}

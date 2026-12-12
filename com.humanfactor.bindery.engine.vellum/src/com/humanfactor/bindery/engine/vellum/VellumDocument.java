@@ -212,7 +212,9 @@ public final class VellumDocument implements EDocument {
 		if (engine.isOpen(target.toURI())) {
 			throw new IllegalStateException("The target document is open: " + newUri);
 		}
-		EDocument created = engine.create(target.toURI(), getRoot(), options, monitor);
+		Map<String, Object> withContent = new HashMap<>(options == null ? this.options : options);
+		withContent.put(EDocumentAttachments.OPTION_CONTENT_SOURCE, attachments);
+		EDocument created = engine.create(target.toURI(), getRoot(), withContent, monitor);
 		VellumDocument copy = (VellumDocument) created;
 		// The new document's handle becomes this document's: the editors keep the same document object.
 		URI from = getURI();
@@ -273,6 +275,7 @@ public final class VellumDocument implements EDocument {
 		checkWritable();
 		keep();
 		connect(options);
+		upload();
 		CommitResult result;
 		try {
 			result = handle.commit("Committed by Bindery");
@@ -282,6 +285,7 @@ public final class VellumDocument implements EDocument {
 		switch (result.status()) {
 		case COMMITTED -> {
 			forgetStates();
+			sent();
 			keep();
 			listeners.fire(l -> l.committed(this));
 		}
@@ -343,6 +347,7 @@ public final class VellumDocument implements EDocument {
 		checkWritable();
 		keep();
 		connect(options);
+		upload();
 		SyncResult result;
 		try {
 			// The policy-taking sync merges changes that don't conflict; the plain one reports any divergence as one.
@@ -356,6 +361,7 @@ public final class VellumDocument implements EDocument {
 		if (result.status() == SyncResult.Status.CONFLICT) {
 			throw mergeNeeded(null);
 		}
+		sent();
 		stack().flush();
 		keep();
 		if (result.status() == SyncResult.Status.MERGED) {
@@ -429,8 +435,27 @@ public final class VellumDocument implements EDocument {
 		return address;
 	}
 
-	/** Writes the local copy and marks the document saved. */
+	/** The server's client, for attachment content; null if there is none. */
+	com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient client() {
+		try {
+			return engine.server(address, options).client;
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	VellumAttachments attachments() {
+		return attachments;
+	}
+
+	/**
+	 * Writes the local copy and marks the document saved, after naming each new attachment digest with a File node
+	 * (SH-05).
+	 */
 	void keep() throws EDocumentException {
+		if (!readOnly) {
+			attachments.name(handle);
+		}
 		try {
 			engine.workspace().keep(address, handle, nsURI);
 		} catch (IOException | RuntimeException e) {
@@ -440,6 +465,28 @@ public final class VellumDocument implements EDocument {
 		}
 		stack().saveIsDone();
 		handle.resource().setModified(false);
+	}
+
+	/** Commit and Sync: uploads the attachment content the server hasn't received (SH-05). */
+	private void upload() throws EDocumentException {
+		try {
+			attachments.upload(handle, engine.server(address, options).client);
+		} catch (IOException e) {
+			String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+			throw engine.diagnostic(EDocumentError.SAVE_FAILED, getURI()).value("detail", detail).cause(e)
+					.toException();
+		} catch (RuntimeException e) {
+			throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
+		}
+	}
+
+	/** Once committed: the uploaded content moves to the local cache. Best effort: it is uploaded again if not. */
+	private void sent() {
+		try {
+			attachments.sent(handle);
+		} catch (IOException e) {
+			// The content stays pending and is uploaded again with the next Commit, which the server ignores.
+		}
 	}
 
 	/** Closes the handle without writing the local copy. */

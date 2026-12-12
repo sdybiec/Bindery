@@ -50,6 +50,8 @@ import com.humanfactor.bindery.core.EDocumentCredentialProvider;
 import com.humanfactor.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.bindery.core.EDocumentEngines;
 import com.humanfactor.bindery.core.EDocumentError;
+import com.humanfactor.bindery.core.types.BinderyTypes;
+import com.humanfactor.bindery.core.EDocumentAttachment;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentObjectState;
 import com.humanfactor.bindery.core.EDocumentListener;
@@ -73,6 +75,7 @@ class VellumDocumentEngineTest {
 	static final EAttribute NAME;
 	static final EReference ISSUES;
 	static final EAttribute TITLE;
+	static final EAttribute SCREENSHOT;
 
 	static {
 		EcoreFactory f = EcoreFactory.eINSTANCE;
@@ -94,7 +97,10 @@ class VellumDocumentEngineTest {
 		ISSUES.setUpperBound(-1);
 		TRACKER.getEStructuralFeatures().add(ISSUES);
 		TITLE = attribute("title");
-		ISSUE.getEStructuralFeatures().add(TITLE);
+		SCREENSHOT = EcoreFactory.eINSTANCE.createEAttribute();
+		SCREENSHOT.setName("screenshot");
+		SCREENSHOT.setEType(BinderyTypes.ATTACHMENT);
+		ISSUE.getEStructuralFeatures().addAll(List.of(TITLE, SCREENSHOT));
 		EPackage.Registry.INSTANCE.put(NS_URI, PACKAGE);
 	}
 
@@ -111,9 +117,17 @@ class VellumDocumentEngineTest {
 
 	@BeforeAll
 	static void startServer() throws Exception {
+		// With a blob store, so attachment content can be stored (SH-05); EMFStore-NG routes /blobs only then.
+		ServerLauncher.Config.Tuning none = ServerLauncher.Config.Tuning.none();
+		ServerLauncher.Config.Tuning withBlobs = new ServerLauncher.Config.Tuning(none.rateLimitMax(),
+				none.rateLimitWindowMillis(), none.admissionMaxConcurrent(), none.logLevel(), none.tracingSampleRate(),
+				none.httpProvider(), none.requestTimeoutMillis(), none.eventsEnabled(), none.presenceEnabled(),
+				none.presenceRelay(), none.speculationEnabled(), none.allowedOrigins(), none.uiDir(),
+				java.nio.file.Files.createTempDirectory("vellum-blobs").toString(), none.region(), none.tenantRegions(),
+				none.projectTenants(), none.operations());
 		server = ServerLauncher.launch(new ServerLauncher.Config(0, 0, -1, null, null, null, Map.of("admin", "admin"),
 				Set.of("admin"), ServerLauncher.Config.Auth.memory(), null, null, 5, 4, null, null, null, null, null,
-				null, 10, null));
+				null, 10, withBlobs));
 	}
 
 	@AfterAll
@@ -140,6 +154,16 @@ class VellumDocumentEngineTest {
 	}
 
 	// --- Helpers ---
+
+	static java.io.InputStream bytes(String text) {
+		return new java.io.ByteArrayInputStream(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+	}
+
+	static String text(java.io.InputStream in) throws java.io.IOException {
+		try (in) {
+			return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+		}
+	}
 
 	static EAttribute attribute(String name) {
 		EAttribute attribute = EcoreFactory.eINSTANCE.createEAttribute();
@@ -362,6 +386,87 @@ class VellumDocumentEngineTest {
 		((VellumDocument) again).commit(null, null);
 		EDocument seen = other.open(uri(), signedIn(), null);
 		assertEquals(List.of("One", "Saved, not committed"), titles(seen));
+	}
+
+	// --- Attachments (SH-05) ---
+
+	@Test
+	void sh05_committedContentReachesAnotherUser() throws Exception {
+		EDocument document = engine.create(uri(), tracker("Orders"), signedIn(), null);
+		EDocumentAttachment shot = document.getAttachments().create(bytes("pixels"), "image/png", "shot.png");
+		assertEquals("pixels", text(document.getAttachments().read(shot)), "readable before Save");
+		EObject issue = issue("With a screenshot");
+		issue.eSet(SCREENSHOT, shot);
+		add(document, issue);
+
+		((VellumDocument) document).commit(null, null);
+
+		EDocument seen = other.open(uri(), signedIn(), null);
+		EDocumentAttachment value = (EDocumentAttachment) issues(seen.getRoot()).get(0).eGet(SCREENSHOT);
+		assertEquals(shot, value);
+		assertTrue(seen.getAttachments().contains(value));
+		assertEquals("pixels", text(seen.getAttachments().read(value)), "fetched from the server");
+	}
+
+	@Test
+	void sh05_savedContentWaitsLocallyThroughAnOfflineSaveUntilCommit() throws Exception {
+		EDocument document = engine.create(uri(), tracker("Orders"), signedIn(), null);
+		document.close(UnsavedChanges.DISCARD, null, null);
+		int dead = freePort();
+		VellumDocumentEngine offline = new VellumDocumentEngine(() -> engines,
+				name -> VellumDocumentEngine.HTTP.connect("localhost:" + dead), () -> dir.resolve("mine"));
+		EDocumentAttachment shot;
+		try {
+			EDocument again = offline.open(uri(), signedIn(), null);
+			shot = again.getAttachments().create(bytes("offline pixels"), "image/png", "shot.png");
+			EObject issue = issue("Saved offline");
+			issue.eSet(SCREENSHOT, shot);
+			add(again, issue);
+			again.save(null, null);
+			again.close(UnsavedChanges.DISCARD, null, null);
+		} finally {
+			offline.dispose();
+		}
+
+		EDocument online = engine.open(uri(), signedIn(), null);
+		assertEquals("offline pixels", text(online.getAttachments().read(shot)), "kept in the local workspace");
+		((VellumDocument) online).commit(null, null);
+		EDocument seen = other.open(uri(), signedIn(), null);
+		assertEquals("offline pixels", text(seen.getAttachments().read(shot)));
+	}
+
+	@Test
+	void sh05_contentNotAtHandFailsSaveWithEdoc404() throws Exception {
+		EDocument document = engine.create(uri(), tracker("Orders"), signedIn(), null);
+		EDocumentAttachment nowhere = new EDocumentAttachment("1".repeat(64), 3, "text/plain", "gone.txt");
+		EObject issue = issue("Points nowhere");
+		issue.eSet(SCREENSHOT, nowhere);
+		add(document, issue);
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> document.save(null, null));
+
+		assertEquals(EDocumentError.ATTACHMENT_NOT_SAVED, error(e));
+		assertFalse(document.getAttachments().contains(nowhere));
+		EDocumentException read = assertThrows(EDocumentException.class,
+				() -> document.getAttachments().read(nowhere));
+		assertEquals(EDocumentError.MISSING_ATTACHMENT, error(read));
+	}
+
+	@Test
+	void spi09_saveOnCarriesAttachmentsFromXmiToVellum() throws Exception {
+		URI file = URI.createFileURI(dir.resolve("Orders.tracker").toString());
+		EDocument xmi = engines.create(file, tracker("Orders"), null, null);
+		EDocumentAttachment shot = xmi.getAttachments().create(bytes("from a file"), "image/png", "shot.png");
+		EObject issue = issue("Moved");
+		issue.eSet(SCREENSHOT, shot);
+		add(xmi, issue);
+		xmi.save(null, null);
+
+		EDocument moved = xmi.saveOn(uri(), signedIn(), null);
+
+		assertEquals("from a file", text(moved.getAttachments().read(shot)));
+		EDocument seen = other.open(uri(), signedIn(), null);
+		assertEquals("from a file", text(seen.getAttachments().read(shot)), "New committed the content");
 	}
 
 	// --- Element state (SH-08) ---

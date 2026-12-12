@@ -32,6 +32,7 @@ import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 
 import com.humanfactor.bindery.core.EDocument;
+import com.humanfactor.bindery.core.EDocumentAttachments;
 import com.humanfactor.bindery.core.EDocumentCredentialProvider;
 import com.humanfactor.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.bindery.core.EDocumentEngine;
@@ -206,7 +207,14 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		}
 		VellumDocument document = new VellumDocument(this, address, handle, metamodel.getNsURI(), options, false);
 		try {
+			if (options != null && options.get(EDocumentAttachments.OPTION_CONTENT_SOURCE) instanceof EDocumentAttachments source) {
+				document.attachments().setSource(source);
+			}
 			document.keep();
+			if (handle.dirty()) {
+				// The model's attachments: New shares their content too, as a second version (SH-05).
+				document.commit(options, monitor);
+			}
 		} catch (EDocumentException | RuntimeException e) {
 			document.dispose();
 			throw e;

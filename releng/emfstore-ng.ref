@@ -2,5 +2,5 @@
 # releng/emfstore-ng.sh builds this commit's client and server bundles into the local Maven repository,
 # where releng/bindery.target finds them. Change it to take a fix from EMFStore-NG; once Vellum
 # releases, the target platform takes a released version instead and this file goes.
-# EMFStore-NG main after pull requests 20 and 21 merged.
-2bff8c3cbec6ea6559b67d5971d9344c8127e8ec
+# EMFStore-NG pull request 23 (a declared share records the metamodel); move to main once it merges.
+4be792fc2ef30d010b3f1c5413280a0bafda9c17

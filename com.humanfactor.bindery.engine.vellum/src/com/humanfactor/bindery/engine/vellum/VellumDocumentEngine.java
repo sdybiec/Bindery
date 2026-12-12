@@ -40,7 +40,6 @@ import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentNamespace;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
-import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.client.health.TransportFailures;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
@@ -48,15 +47,10 @@ import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.KeptHistoryDiffersException;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.Resumed;
-import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
-import com.humanfactor.emf.repository.progress.WorkCounter;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
-import com.humanfactor.emf.repository.version.Branch;
-import com.humanfactor.emf.repository.version.VersionId;
-import com.humanfactor.emf.repository.api.CheckoutResult;
 
 /**
  * The Vellum engine (02-engines.md, Vellum engine): documents are projects on EMFStore-NG servers, reached with its
@@ -406,40 +400,13 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			this.client = client;
 		}
 
-		/** @return an EMF workspace on this server whose shares record {@code nsURI} as the project's metamodel */
+		/**
+		 * @return an EMF workspace on this server that declares {@code nsURI} as the metamodel: a share records it
+		 *         with the project, and every commit carries it, so the server refuses a commit from another
+		 *         metamodel (02-engines.md, Vellum engine, Metamodel)
+		 */
 		EmfWorkspace workspace(String nsURI) {
-			return EmfWorkspace.of(new Connection(client, nsURI));
-		}
-	}
-
-	/**
-	 * EMFStore-NG's HTTP connection, except that a share records the metamodel namespace URI with the project
-	 * (02-engines.md, Vellum engine, Metamodel); {@code ServerConnection.http} records none.
-	 */
-	private record Connection(RepositoryHttpClient client, String nsURI) implements ServerConnection {
-		@Override
-		public RepositoryEndpoint endpoint() {
-			return client;
-		}
-
-		@Override
-		public CheckoutResult checkout(String projectId) {
-			return client.checkout(projectId, Branch.DEFAULT);
-		}
-
-		@Override
-		public CheckoutResult checkoutVersion(String projectId, VersionId version) {
-			return client.checkoutVersion(projectId, version);
-		}
-
-		@Override
-		public VersionId share(String projectId, Project initial, LogMessage log) {
-			return client.share(projectId, initial, log, nsURI);
-		}
-
-		@Override
-		public VersionId share(String projectId, Project initial, LogMessage log, WorkCounter counter) {
-			return client.share(projectId, initial, log, nsURI, null, null, counter);
+			return EmfWorkspace.of(ServerConnection.http(client)).declaring(nsURI);
 		}
 	}
 

@@ -4,7 +4,6 @@ Resolve each in a pull request that updates the affected spec file and removes t
 
 - [ ] **Error catalog.** Review the draft codes, messages, and engine coverage in [03-errors.md](03-errors.md).
 - [ ] **Close behavior.** Confirm the proposed behaviors in [Closing with unsaved changes](02-engines.md#closing-with-unsaved-changes) for the filesystem and offline engines.
-- [ ] **Resolving conflicts in the UI (SH-09).** The engines resolve conflicts through `getConflicts().resolve`, but no spec describes a view or dialog that lists them and lets the user choose Keep Mine or Keep Theirs. Until one is decided, an Update or Sync that conflicts shows EDOC-702, and its editor marks the elements in conflict. Decide what the UI offers, and whether it opens on its own after EDOC-702.
 - [ ] **EMFStore 1.9.0.** EMFStore's last release is 1.9.0 (May 2017). Its client bundles' requirements fall within what Eclipse 2025-09 provides; its server needs `javax.servlet` 3.x. Decide whether Bindery builds the EMFStore engine on it, or drops the engine.
 
 ## Platform and dependencies

@@ -9,7 +9,10 @@
  */
 package com.humanfactor.bindery.core;
 
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EStructuralFeature;
@@ -21,11 +24,21 @@ import org.eclipse.emf.ecore.EStructuralFeature;
  * @param element   the element, with this user's values
  * @param deleted   whether the other user deleted it; then it can only be {@link Resolution#KEEP_THEIRS}
  * @param features  each feature both users changed, with both values; empty when they changed different features
+ * @param linked    the other elements in conflict that are resolved together with this one, because one change of
+ *                  the other user's conflicts with changes to each of them; choosing {@link Resolution#KEEP_THEIRS}
+ *                  for any of them keeps theirs for all. Empty when the element is resolved alone, as on engines
+ *                  that resolve every element alone.
  */
-public record EDocumentConflict(EObject element, boolean deleted, List<FeatureConflict> features) {
+public record EDocumentConflict(EObject element, boolean deleted, List<FeatureConflict> features, Set<EObject> linked) {
 
 	public EDocumentConflict {
 		features = List.copyOf(features);
+		linked = Collections.unmodifiableSet(new LinkedHashSet<>(linked));
+	}
+
+	/** An element resolved alone. */
+	public EDocumentConflict(EObject element, boolean deleted, List<FeatureConflict> features) {
+		this(element, deleted, features, Set.of());
 	}
 
 	/**

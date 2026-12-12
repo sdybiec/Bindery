@@ -70,7 +70,7 @@ public abstract class CdoCommandHandler extends AbstractHandler {
 			try {
 				run(document, shell);
 			} catch (EDocumentException e) {
-				EDocumentDialogs.showError(shell, e);
+				EDocumentDialogs.showError(shell, e, document);
 			}
 		}
 		return null;

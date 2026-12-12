@@ -66,7 +66,7 @@ public abstract class VellumCommandHandler extends AbstractHandler {
 			try {
 				run(document);
 			} catch (EDocumentException e) {
-				EDocumentDialogs.showError(shell, e);
+				EDocumentDialogs.showError(shell, e, document);
 			}
 		}
 		return null;

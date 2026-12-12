@@ -16,11 +16,14 @@ import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.MultiStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.jface.dialogs.ErrorDialog;
+import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 
 import com.humanfactor.bindery.core.EDocument;
+import com.humanfactor.bindery.core.EDocumentConflicts;
 import com.humanfactor.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
@@ -147,6 +150,62 @@ public final class EDocumentDialogs {
 	 */
 	public static void showError(Shell shell, EDocumentException failure) {
 		ErrorDialog.openError(shell, failure.getError().getCatalogName(), null, status(failure));
+	}
+
+	/**
+	 * Shows an action's failure on {@code document} (SPI-07), as {@link #showError(Shell, EDocumentException)}
+	 * does; when it is EDOC-701 or EDOC-702 and the document lists conflicts (SH-09), the dialog offers Resolve...,
+	 * which opens {@link EDocumentConflictDialog}, and Cancel, which leaves the conflicts for later.
+	 *
+	 * @param document the document the action failed on, or null
+	 */
+	public static void showError(Shell shell, EDocumentException failure, EDocument document) {
+		if (!offersResolve(failure, document)) {
+			showError(shell, failure);
+			return;
+		}
+		ResolveErrorDialog dialog = new ResolveErrorDialog(shell, failure);
+		if (dialog.open() == ResolveErrorDialog.RESOLVE_ID) {
+			new EDocumentConflictDialog(shell, document).open();
+		}
+	}
+
+	/** @return whether the error dialog for {@code failure} offers Resolve... (SH-09) */
+	public static boolean offersResolve(EDocumentException failure, EDocument document) {
+		EDocumentError error = failure.getError();
+		if (document == null || !document.isOpen()
+				|| error != EDocumentError.MERGE_NEEDED && error != EDocumentError.COMMIT_REFUSED) {
+			return false;
+		}
+		EDocumentConflicts conflicts = document.getConflicts();
+		return conflicts != null && !conflicts.getConflicts().isEmpty();
+	}
+
+	/** The error dialog with Resolve... and Cancel in place of OK (03-errors.md, Message voice, rule 5). */
+	static final class ResolveErrorDialog extends ErrorDialog {
+		static final int RESOLVE_ID = IDialogConstants.CLIENT_ID + 1;
+
+		ResolveErrorDialog(Shell shell, EDocumentException failure) {
+			super(shell, failure.getError().getCatalogName(), null, status(failure), IStatus.OK | IStatus.INFO
+					| IStatus.WARNING | IStatus.ERROR);
+		}
+
+		@Override
+		protected void createButtonsForButtonBar(Composite parent) {
+			createButton(parent, RESOLVE_ID, "Resolve...", true);
+			createButton(parent, IDialogConstants.CANCEL_ID, IDialogConstants.CANCEL_LABEL, false);
+			createDetailsButton(parent);
+		}
+
+		@Override
+		protected void buttonPressed(int id) {
+			if (id == RESOLVE_ID) {
+				setReturnCode(RESOLVE_ID);
+				close();
+			} else {
+				super.buttonPressed(id);
+			}
+		}
 	}
 
 	/** @return the failure as a status: the message, then the details {@link #showError} shows */

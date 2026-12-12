@@ -606,7 +606,8 @@ public final class VellumDocument implements EDocument {
 				for (EmfConflict.Feature feature : conflict.features()) {
 					features.add(new EDocumentConflict.FeatureConflict(feature.feature(), feature.mine(), feature.theirs()));
 				}
-				result.add(new EDocumentConflict(conflict.element(), conflict.deletedByThem(), features));
+				result.add(new EDocumentConflict(conflict.element(), conflict.deletedByThem(), features,
+						conflict.linked()));
 			}
 			return result;
 		}

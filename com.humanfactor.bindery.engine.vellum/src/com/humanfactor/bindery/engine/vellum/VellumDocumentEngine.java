@@ -1,0 +1,526 @@
+/*
+ * Copyright (c) 2026 Bindery contributors.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package com.humanfactor.bindery.engine.vellum;
+
+import java.net.http.HttpClient;
+import java.net.http.HttpTimeoutException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Supplier;
+
+import org.eclipse.emf.common.util.BasicMonitor;
+import org.eclipse.emf.common.util.Monitor;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
+
+import com.humanfactor.bindery.core.EDocument;
+import com.humanfactor.bindery.core.EDocumentAttachments;
+import com.humanfactor.bindery.core.EDocumentCredentialProvider;
+import com.humanfactor.bindery.core.EDocumentDiagnostic;
+import com.humanfactor.bindery.core.EDocumentEngine;
+import com.humanfactor.bindery.core.EDocumentEngines;
+import com.humanfactor.bindery.core.EDocumentError;
+import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.core.EDocumentNamespace;
+import com.humanfactor.bindery.core.EDocumentWarningHandler;
+import com.humanfactor.emf.repository.client.health.TransportFailures;
+import com.humanfactor.emf.repository.client.workspace.ServerConnection;
+import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace;
+import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
+import com.humanfactor.emf.repository.clientkit.emf.workspace.KeptHistoryDiffersException;
+import com.humanfactor.emf.repository.clientkit.emf.workspace.Resumed;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.security.AccessDeniedException;
+import com.humanfactor.emf.repository.security.AuthenticationException;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+
+/**
+ * The Vellum engine (02-engines.md, Vellum engine): documents are projects on EMFStore-NG servers, reached with its
+ * EMF client over HTTP. A document's URI is {@code vellum://<server>/<project>/<model>}, and for now a document is a
+ * whole project whose model segment is the project ID (SPI-02).
+ * <p>
+ * Each document keeps a local copy in the engine's workspace folder (OFF-03). Save writes the copy and commits
+ * nothing, so it works without the server; Commit, Update and Sync talk to the server (OFF-01). Open resumes the
+ * local copy when there is one, and opens it without the server when the server can't be reached.
+ */
+public final class VellumDocumentEngine implements EDocumentEngine {
+
+	/** The engine's short ID. */
+	public static final String ID = "vellum";
+
+	/** How long a call waits for the server before failing with EDOC-603. */
+	static final Duration TIMEOUT = Duration.ofSeconds(30);
+
+	/**
+	 * Connects to a Vellum server. The default reaches {@code vellum://<server>} at {@code http://<server>}, on port
+	 * 8080 when the address names none; an application can connect another way, such as over HTTPS.
+	 */
+	@FunctionalInterface
+	public interface Connector {
+
+		/**
+		 * @param server the URI's authority: a host and an optional port
+		 * @return a client for the server; nothing is sent until the engine calls it
+		 */
+		RepositoryHttpClient connect(String server);
+	}
+
+	/** Plain HTTP, with a 10-second connect timeout and the engine's request timeout. */
+	public static final Connector HTTP = server -> new RepositoryHttpClient(
+			new VellumAddress(server, null, null).httpURI(),
+			HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()).withRequestTimeout(TIMEOUT);
+
+	private final Supplier<EDocumentEngines> engines;
+	private final Connector connector;
+	private final Supplier<Path> workspaceFolder;
+	private VellumWorkspace workspace;
+	private final Map<String, Server> servers = new HashMap<>();
+	private final Map<URI, VellumDocument> openDocuments = new HashMap<>();
+	private final Set<URI> serverRoots = new LinkedHashSet<>();
+	/** The user name last used on each server (SH-07), to offer when it asks again. */
+	private final Map<String, String> lastUsers = new HashMap<>();
+	/** The credential provider New or Open last gave, for the namespace, whose calls take no options. */
+	private EDocumentCredentialProvider lastProvider;
+	private final VellumNamespace namespace = new VellumNamespace(this);
+
+	/**
+	 * Creates the engine for the shared registry, connecting over HTTP, with its workspace in the bundle's data area;
+	 * this is what the extension point does.
+	 */
+	public VellumDocumentEngine() {
+		this(EDocumentEngines::getDefault, HTTP, VellumDocumentEngine::bundleDataArea);
+	}
+
+	/**
+	 * @param engines         the registry Save On... uses to find the target engine
+	 * @param connector       how to reach servers
+	 * @param workspaceFolder the local workspace folder, asked for when a document first needs it
+	 */
+	public VellumDocumentEngine(Supplier<EDocumentEngines> engines, Connector connector,
+			Supplier<Path> workspaceFolder) {
+		this.engines = engines;
+		this.connector = connector;
+		this.workspaceFolder = workspaceFolder;
+	}
+
+	@Override
+	public String getId() {
+		return ID;
+	}
+
+	@Override
+	public String getName() {
+		return "Vellum";
+	}
+
+	/** Accepts {@code vellum://<server>} and {@code vellum://<server>/<project>/<model>} URIs (SPI-02). */
+	@Override
+	public boolean canHandle(URI uri) {
+		return VellumAddress.parse(uri) != null;
+	}
+
+	@Override
+	public EDocumentNamespace getNamespace() {
+		return namespace;
+	}
+
+	/** The display name is the model's name: for now, the project ID. */
+	@Override
+	public String getDisplayName(URI uri) {
+		VellumAddress address = VellumAddress.parse(uri);
+		return address == null || address.isServer() ? EDocumentEngine.super.getDisplayName(uri) : address.model();
+	}
+
+	/**
+	 * Names a server, {@code vellum://<server>}, as a root of the namespace (SPI-01). Servers a document was created
+	 * or opened on are roots too.
+	 *
+	 * @throws IllegalArgumentException if {@code uri} is not a Vellum address
+	 */
+	public synchronized void addServer(URI uri) {
+		VellumAddress address = VellumAddress.parse(uri);
+		if (address == null) {
+			throw new IllegalArgumentException("Not a Vellum address: " + uri);
+		}
+		serverRoots.add(address.serverAddress().toURI());
+	}
+
+	synchronized List<URI> servers() {
+		return new ArrayList<>(serverRoots);
+	}
+
+	/**
+	 * New (SPI-03): shares a new project seeded with a copy of {@code root} (OFF-01, Share), recording the root's
+	 * package namespace URI as the project's metamodel, and keeps the local copy. If the project already exists, the
+	 * warning handler is asked whether to replace it (EDOC-103); replacing commits the new content as the project's
+	 * next version.
+	 *
+	 * @throws EDocumentException EDOC-102 if {@code uri} is not a Vellum document address; EDOC-101 if its model
+	 *                            segment isn't the project ID; EDOC-103 if replacing was cancelled; EDOC-501,
+	 *                            EDOC-502, EDOC-601 or EDOC-603 if the server can't be used; EDOC-401 otherwise
+	 */
+	@Override
+	public synchronized EDocument create(URI uri, EObject root, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
+		if (root == null) {
+			throw new IllegalArgumentException("A new document needs a root element");
+		}
+		VellumAddress address = checkAddress(uri);
+		VellumDocument open = openDocuments.get(address.toURI());
+		if (open != null) {
+			throw new IllegalStateException("The document is open: " + address.toURI());
+		}
+		Server server = signIn(address, options);
+		EPackage metamodel = root.eClass().getEPackage();
+		EmfWorkspaceProject handle;
+		try {
+			if (server.client.listProjects().contains(address.project())) {
+				EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
+				handle = replace(server, address, root, metamodel);
+			} else {
+				handle = server.workspace(metamodel.getNsURI()).share(address.project(), seed(root), metamodel,
+						"Created by Bindery");
+			}
+		} catch (EDocumentException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw failure(e, address, EDocumentError.SAVE_FAILED, "write");
+		}
+		VellumDocument document = new VellumDocument(this, address, handle, metamodel.getNsURI(), options, false);
+		try {
+			if (options != null && options.get(EDocumentAttachments.OPTION_CONTENT_SOURCE) instanceof EDocumentAttachments source) {
+				document.attachments().setSource(source);
+			}
+			document.keep();
+			if (handle.dirty()) {
+				// The model's attachments: New shares their content too, as a second version (SH-05).
+				document.commit(options, monitor);
+			}
+		} catch (EDocumentException | RuntimeException e) {
+			document.dispose();
+			throw e;
+		}
+		opened(document);
+		return document;
+	}
+
+	/**
+	 * Open (SPI-03): resumes the local copy if there is one, with its saved changes pending, or checks the project
+	 * out and keeps a local copy. When the server can't be reached, the local copy opens as last saved (OFF-01); the
+	 * first Commit, Update or Sync then confirms its history with the server (EDOC-705). If the document is already
+	 * open, returns the open document (EDOC-105).
+	 *
+	 * @throws EDocumentException EDOC-102 or EDOC-101 for an address the engine can't open; EDOC-101 if the server
+	 *                            has no such project; EDOC-201 if its metamodel isn't installed; EDOC-302 if it has
+	 *                            no root element; EDOC-501, EDOC-502, EDOC-601 or EDOC-603 if the server can't be
+	 *                            used and there is no local copy; EDOC-301 otherwise
+	 */
+	@Override
+	public synchronized EDocument open(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		VellumAddress address = checkAddress(uri);
+		VellumDocument open = openDocuments.get(address.toURI());
+		if (open != null) {
+			return open;
+		}
+		boolean readOnly = options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
+		Optional<VellumWorkspace.Kept> kept;
+		try {
+			kept = workspace().find(address);
+		} catch (RuntimeException e) {
+			kept = Optional.empty(); // an unreadable record: check out again rather than trust the copy
+		}
+		EmfWorkspaceProject handle;
+		String nsURI;
+		if (kept.isPresent()) {
+			nsURI = kept.get().nsURI();
+			EPackage metamodel = metamodel(nsURI, address);
+			Server server = server(address, options);
+			try {
+				signIn(address, options);
+			} catch (EDocumentException e) {
+				if (e.getError() != EDocumentError.SERVER_UNREACHABLE && e.getError() != EDocumentError.TIMED_OUT) {
+					throw e;
+				}
+				// Offline: the copy opens from the file alone (02-engines.md, Vellum engine, Actions).
+			}
+			try {
+				Resumed resumed = server.workspace(nsURI).resume(address.project(), metamodel, kept.get().copy());
+				handle = resumed.project();
+			} catch (RuntimeException e) {
+				throw failure(e, address, EDocumentError.UNREADABLE, "read");
+			}
+		} else {
+			Server server = signIn(address, options);
+			try {
+				if (!server.client.listProjects().contains(address.project())) {
+					throw diagnostic(EDocumentError.NOT_FOUND, uri).toException();
+				}
+				nsURI = server.client.metamodelOf(address.project());
+			} catch (EDocumentException e) {
+				throw e;
+			} catch (RuntimeException e) {
+				throw failure(e, address, EDocumentError.UNREADABLE, "read");
+			}
+			if (nsURI == null) {
+				throw diagnostic(EDocumentError.UNREADABLE, uri)
+						.value("detail", "the server records no metamodel for the project").toException();
+			}
+			EPackage metamodel = metamodel(nsURI, address);
+			try {
+				handle = server.workspace(nsURI).checkout(address.project(), metamodel);
+			} catch (RuntimeException e) {
+				throw failure(e, address, EDocumentError.UNREADABLE, "read");
+			}
+		}
+		VellumDocument document = new VellumDocument(this, address, handle, nsURI, options, readOnly);
+		try {
+			if (document.getRoot() == null) {
+				throw diagnostic(EDocumentError.MISSING_ROOT, uri).toException();
+			}
+			if (kept.isEmpty() && !readOnly) {
+				document.keep();
+			}
+		} catch (EDocumentException | RuntimeException e) {
+			document.dispose();
+			throw e;
+		}
+		opened(document);
+		return document;
+	}
+
+	/** Closes every open document without saving. */
+	public synchronized void dispose() {
+		for (VellumDocument document : new ArrayList<>(openDocuments.values())) {
+			document.dispose();
+		}
+		openDocuments.clear();
+		servers.clear();
+	}
+
+	// --- For documents and the namespace ---
+
+	EDocumentEngines getEngines() {
+		return engines.get();
+	}
+
+	synchronized VellumWorkspace workspace() {
+		if (workspace == null) {
+			workspace = new VellumWorkspace(workspaceFolder.get());
+		}
+		return workspace;
+	}
+
+	private void opened(VellumDocument document) {
+		openDocuments.put(document.getURI(), document);
+		serverRoots.add(document.address().serverAddress().toURI());
+	}
+
+	synchronized void moved(URI from, VellumDocument document) {
+		openDocuments.remove(from, document);
+		opened(document);
+	}
+
+	synchronized void closed(VellumDocument document) {
+		openDocuments.remove(document.getURI(), document);
+	}
+
+	synchronized boolean isOpen(URI uri) {
+		return openDocuments.containsKey(uri);
+	}
+
+	VellumAddress checkAddress(URI uri) throws EDocumentException {
+		VellumAddress address = VellumAddress.parse(uri);
+		if (address == null || address.isServer()) {
+			throw diagnostic(EDocumentError.INVALID_URI, uri).value("engine", getName()).toException();
+		}
+		if (!address.isProject()) {
+			// Projects holding several models aren't opened yet (02-engines.md, Vellum engine, URIs).
+			throw diagnostic(EDocumentError.NOT_FOUND, uri).toException();
+		}
+		return address;
+	}
+
+	EDocumentDiagnostic.Builder diagnostic(EDocumentError error, URI uri) {
+		return EDocumentDiagnostic.of(error).document(uri, getDisplayName(uri)).engine(ID);
+	}
+
+	/** @return the metamodel registered for {@code nsURI} */
+	private EPackage metamodel(String nsURI, VellumAddress address) throws EDocumentException {
+		EPackage metamodel = EPackage.Registry.INSTANCE.getEPackage(nsURI);
+		if (metamodel == null) {
+			throw diagnostic(EDocumentError.UNKNOWN_CONTENT_TYPE, address.toURI()).value("nsUri", nsURI).toException();
+		}
+		return metamodel;
+	}
+
+	/** A copy of {@code root}'s tree as a seed project, each element keyed by an XMI ID. */
+	private static Project seed(EObject root) {
+		XMIResource resource = new XMIResourceImpl(org.eclipse.emf.common.util.URI.createURI("seed.xmi"));
+		resource.getContents().add(EcoreUtil.copy(root));
+		return new EmfModelMapper().toProject(resource);
+	}
+
+	/** Replaces an existing project's content with a copy of {@code root}, committed as its next version. */
+	private EmfWorkspaceProject replace(Server server, VellumAddress address, EObject root, EPackage metamodel) {
+		EmfWorkspaceProject handle = server.workspace(metamodel.getNsURI()).checkout(address.project(), metamodel);
+		try {
+			handle.edit(resource -> {
+				resource.getContents().clear();
+				resource.getContents().add(EcoreUtil.copy(root));
+			});
+			handle.push("Replaced by Bindery");
+			return handle;
+		} catch (RuntimeException e) {
+			handle.close();
+			throw e;
+		}
+	}
+
+	// --- Servers and sign-in ---
+
+	/** A server the engine has reached: its client, and whether it has signed in or needs no sign-in. */
+	final class Server {
+		final String name;
+		final RepositoryHttpClient client;
+		boolean signedIn;
+
+		Server(String name, RepositoryHttpClient client) {
+			this.name = name;
+			this.client = client;
+		}
+
+		/**
+		 * @return an EMF workspace on this server that declares {@code nsURI} as the metamodel: a share records it
+		 *         with the project, and every commit carries it, so the server refuses a commit from another
+		 *         metamodel (02-engines.md, Vellum engine, Metamodel)
+		 */
+		EmfWorkspace workspace(String nsURI) {
+			return EmfWorkspace.of(ServerConnection.http(client)).declaring(nsURI);
+		}
+	}
+
+	synchronized Server server(VellumAddress address, Map<String, ?> options) {
+		EDocumentCredentialProvider provider = EDocumentCredentialProvider.from(options);
+		if (provider != null) {
+			lastProvider = provider;
+		}
+		return servers.computeIfAbsent(address.server(), name -> new Server(name, connector.connect(name)));
+	}
+
+	/**
+	 * @return the server, signed in: the first call to a server lists its projects, and if it asks for a sign-in,
+	 *         the credential provider is asked, up to three times (SH-07, OFF-04)
+	 * @throws EDocumentException EDOC-501 if the sign-in was refused or not given; EDOC-601 or EDOC-603
+	 */
+	synchronized Server signIn(VellumAddress address, Map<String, ?> options) throws EDocumentException {
+		Server server = server(address, options);
+		if (server.signedIn) {
+			return server;
+		}
+		URI uri = address.toURI();
+		try {
+			server.client.listProjects();
+			server.signedIn = true;
+			return server;
+		} catch (AuthenticationException e) {
+			// The server asks for a sign-in.
+		} catch (RuntimeException e) {
+			throw failure(e, address, EDocumentError.UNREADABLE, "read");
+		}
+		EDocumentCredentialProvider provider = EDocumentCredentialProvider.from(options);
+		if (provider == null) {
+			provider = lastProvider;
+		}
+		EDocumentDiagnostic reason = diagnostic(EDocumentError.SIGN_IN_NEEDED, uri).value("server", address.server())
+				.build();
+		for (int attempt = 1; provider != null && attempt <= 3; attempt++) {
+			EDocumentCredentialProvider.Request request = new EDocumentCredentialProvider.Request(ID, address.server(),
+					lastUsers.get(address.server()), reason);
+			EDocumentCredentialProvider.Credentials given = provider.ask(request);
+			if (given == null) {
+				break;
+			}
+			try {
+				server.client.login(given.getUserName(), new String(given.getSecret()));
+				lastUsers.put(address.server(), given.getUserName());
+				provider.accepted(request, given);
+				server.signedIn = true;
+				return server;
+			} catch (AuthenticationException e) {
+				provider.rejected(request, given);
+			} catch (RuntimeException e) {
+				throw failure(e, address, EDocumentError.UNREADABLE, "read");
+			} finally {
+				given.clear();
+			}
+		}
+		throw new EDocumentException(reason);
+	}
+
+	/**
+	 * Maps a failure to reach or use a server: a local copy from another history (EDOC-705), an expired session
+	 * (EDOC-503), refused access (EDOC-502), a server that doesn't answer (EDOC-603) or can't be reached (EDOC-601),
+	 * or, failing those, {@code otherwise} with the failure as its detail.
+	 *
+	 * @param permission the access the call needed, for EDOC-502: {@code read} or {@code write}
+	 */
+	EDocumentException failure(Throwable e, VellumAddress address, EDocumentError otherwise, String permission) {
+		URI uri = address.toURI();
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof KeptHistoryDiffersException) {
+				return diagnostic(EDocumentError.DIFFERENT_HISTORY, uri).value("server", address.server()).cause(e)
+						.toException();
+			}
+			if (t instanceof AuthenticationException) {
+				return diagnostic(EDocumentError.SESSION_EXPIRED, uri).value("server", address.server()).cause(e)
+						.toException();
+			}
+			if (t instanceof AccessDeniedException) {
+				return diagnostic(EDocumentError.ACCESS_DENIED, uri).value("permission", permission).cause(e)
+						.toException();
+			}
+			if (t instanceof HttpTimeoutException) {
+				return diagnostic(EDocumentError.TIMED_OUT, uri).value("server", address.server())
+						.value("seconds", TIMEOUT.toSeconds()).cause(e).toException();
+			}
+		}
+		if (TransportFailures.isUnreachable(e)) {
+			return diagnostic(EDocumentError.SERVER_UNREACHABLE, uri).value("server", address.server()).cause(e)
+					.toException();
+		}
+		String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+		return diagnostic(otherwise, uri).value("detail", detail).cause(e).toException();
+	}
+
+	static Monitor monitor(Monitor monitor) {
+		return monitor != null ? monitor : new BasicMonitor();
+	}
+
+	/** The engine bundle's data area, or a folder in the user's home when not running in OSGi. */
+	private static Path bundleDataArea() {
+		org.osgi.framework.Bundle bundle = org.osgi.framework.FrameworkUtil.getBundle(VellumDocumentEngine.class);
+		java.io.File data = bundle == null || bundle.getBundleContext() == null ? null
+				: bundle.getBundleContext().getDataFile("workspace");
+		return data != null ? data.toPath()
+				: Path.of(System.getProperty("user.home"), ".bindery", "vellum", "workspace");
+	}
+}

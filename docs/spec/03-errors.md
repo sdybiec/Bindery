@@ -80,6 +80,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-702 | Merge needed | Warning | Offline | Update found {count} {count:conflict/conflicts} in {uri}. | Resolve the conflicts, then commit |
 | EDOC-703 | Out of date | Error | Offline | {uri} is behind the server. | Update, then commit |
 | EDOC-704 | Locked | Error | CDO | {element} in {uri} is locked by {user}. | Wait, or ask {user} to release it |
+| EDOC-705 | Different history | Error | Offline | Your local copy of {uri} isn't a copy of what {server} holds. Nothing was sent. | Save On... a local file to keep your changes, then open the document from {server} again |
 
 ## Moving between engines (8xx)
 

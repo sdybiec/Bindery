@@ -88,6 +88,8 @@ public enum EDocumentError {
 	OUT_OF_DATE(703, Severity.ERROR, "Out of date", new String[] { "vellum", "emfstore" }),
 	/** EDOC-704 Locked (Conflicts and locks): {element} in {uri} is locked by {user}. */
 	LOCKED(704, Severity.ERROR, "Locked", new String[] { "cdo" }),
+	/** EDOC-705 Different history (Conflicts and locks): Your local copy of {uri} isn't a copy of what {server} holds. Nothing was sent. */
+	DIFFERENT_HISTORY(705, Severity.ERROR, "Different history", new String[] { "vellum", "emfstore" }),
 	/** EDOC-801 Feature not carried (Moving between engines): {target} can't keep the {feature} of {uri}. */
 	FEATURE_NOT_CARRIED(801, Severity.WARNING, "Feature not carried", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-802 Move failed (Moving between engines): {uri} could not be moved to {target}: {detail}. */

@@ -1,0 +1,569 @@
+/*
+ * Copyright (c) 2026 Bindery contributors.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package com.humanfactor.bindery.engine.vellum;
+
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.eclipse.emf.common.command.CommandStack;
+import org.eclipse.emf.common.notify.AdapterFactory;
+import org.eclipse.emf.common.notify.Notification;
+import org.eclipse.emf.common.util.Monitor;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.util.EContentAdapter;
+import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
+import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
+
+import com.humanfactor.bindery.core.AdapterFactoryProvider;
+import com.humanfactor.bindery.core.BasicEDocumentCommandStack;
+import com.humanfactor.bindery.core.EDocument;
+import com.humanfactor.bindery.core.EDocumentAttachments;
+import com.humanfactor.bindery.core.EDocumentCommandStack;
+import com.humanfactor.bindery.core.EDocumentEditingDomainFactory;
+import com.humanfactor.bindery.core.EDocumentEngine;
+import com.humanfactor.bindery.core.EDocumentError;
+import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.core.EDocumentListener;
+import com.humanfactor.bindery.core.EDocumentListeners;
+import com.humanfactor.bindery.core.EDocumentObjectState;
+import com.humanfactor.emf.repository.client.ProjectSpace;
+import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
+import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
+import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.client.workspace.ConflictSurface;
+import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
+import com.humanfactor.emf.repository.merge.MergeAbortedException;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.CompositeOperation;
+import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
+import com.humanfactor.emf.repository.version.Branch;
+
+/**
+ * A document on a Vellum server (02-engines.md, Vellum engine): a whole project, open through an EMFStore-NG EMF
+ * client handle, with a local copy in the engine's workspace. Save writes the local copy and commits nothing;
+ * {@link #commit}, {@link #update} and {@link #sync} are the actions beyond NOSSC (OFF-01).
+ */
+public final class VellumDocument implements EDocument {
+
+	private final VellumDocumentEngine engine;
+	private VellumAddress address;
+	private EmfWorkspaceProject handle;
+	private String nsURI;
+	private final Map<String, ?> options;
+	private final boolean readOnly;
+	/** The first handle's resource set; Save As... moves the new handle's resource into it. */
+	private final ResourceSet resourceSet;
+	private final AdapterFactory adapterFactory;
+	private final boolean ownsAdapterFactory;
+	private final AdapterFactoryEditingDomain editingDomain;
+	private final VellumAttachments attachments;
+	private final EDocumentListeners<EDocumentListener> listeners = new EDocumentListeners<>();
+	private boolean open = true;
+	/** Element states by element ID, worked out from the pending operations; null until asked, or after a change. */
+	private Map<String, EDocumentObjectState> states;
+	/** Drops {@link #states} when the model changes, since each edit adds a pending operation. */
+	private final EContentAdapter stateWatcher = new EContentAdapter() {
+		@Override
+		public void notifyChanged(Notification notification) {
+			super.notifyChanged(notification);
+			if (!notification.isTouch()) {
+				forgetStates();
+			}
+		}
+	};
+
+	VellumDocument(VellumDocumentEngine engine, VellumAddress address, EmfWorkspaceProject handle, String nsURI,
+			Map<String, ?> options, boolean readOnly) {
+		this.engine = engine;
+		this.address = address;
+		this.handle = handle;
+		this.nsURI = nsURI;
+		this.options = options == null ? Map.of() : options;
+		this.readOnly = readOnly;
+		this.resourceSet = handle.resource().getResourceSet();
+		Object provider = this.options.get(OPTION_ADAPTER_FACTORY_PROVIDER);
+		if (provider instanceof AdapterFactoryProvider p) {
+			this.adapterFactory = p.getAdapterFactory();
+			this.ownsAdapterFactory = false;
+		} else {
+			this.adapterFactory = new ComposedAdapterFactory(ComposedAdapterFactory.Descriptor.Registry.INSTANCE);
+			this.ownsAdapterFactory = true;
+		}
+		EDocumentCommandStack commandStack = new BasicEDocumentCommandStack();
+		if (this.options.get(OPTION_EDITING_DOMAIN_FACTORY) instanceof EDocumentEditingDomainFactory factory) {
+			this.editingDomain = factory.createEditingDomain(new EDocumentEditingDomainFactory.Parts(adapterFactory,
+					commandStack, resourceSet, resource -> this.readOnly));
+			if (editingDomain == null || editingDomain.getCommandStack() != commandStack
+					|| editingDomain.getResourceSet() != resourceSet) {
+				throw new IllegalStateException(
+						"The editing domain factory must use the document's command stack and resource set (SPI-06)");
+			}
+		} else {
+			this.editingDomain = new Domain(adapterFactory, commandStack, resourceSet);
+		}
+		this.attachments = new VellumAttachments(this);
+		track(handle.resource());
+		handle.resource().eAdapters().add(stateWatcher);
+	}
+
+	@Override
+	public URI getURI() {
+		return address.toURI();
+	}
+
+	@Override
+	public EDocumentEngine getEngine() {
+		return engine;
+	}
+
+	/** SPI-08: the root element's namespace URI, including its version. */
+	@Override
+	public String getContentType() {
+		EObject root = getRoot();
+		return root == null ? nsURI : root.eClass().getEPackage().getNsURI();
+	}
+
+	@Override
+	public Resource getRootResource() {
+		return handle.resource();
+	}
+
+	@Override
+	public EObject getRoot() {
+		Resource resource = handle.resource();
+		return resource.getContents().isEmpty() ? null : resource.getContents().get(0);
+	}
+
+	@Override
+	public AdapterFactoryEditingDomain getEditingDomain() {
+		return editingDomain;
+	}
+
+	@Override
+	public boolean isOpen() {
+		return open;
+	}
+
+	/** True while there are edits not yet saved to the local copy. Never true for a read-only document. */
+	@Override
+	public boolean isSaveNeeded() {
+		return open && !readOnly && (stack().isSaveNeeded() || handle.resource().isModified());
+	}
+
+	@Override
+	public boolean isReadOnly() {
+		return readOnly;
+	}
+
+	@Override
+	public EDocumentAttachments getAttachments() {
+		return attachments;
+	}
+
+	/**
+	 * Save (SPI-03): writes the local copy and the operations it holds that the server hasn't received
+	 * ({@code keepWithPending}); commits nothing, so it works without the server (02-engines.md, Vellum engine,
+	 * Actions).
+	 *
+	 * @throws EDocumentException EDOC-402 if the document was opened read-only; EDOC-401 if the copy could not be
+	 *                            written
+	 */
+	@Override
+	public void save(Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		checkWritable();
+		keep();
+		listeners.fire(l -> l.saved(this));
+	}
+
+	/**
+	 * Save As... (SPI-03): shares a copy of the model, with its unsaved and uncommitted changes, as a new project on
+	 * the same server, or replaces an existing project's content after asking (EDOC-103). The document then shows
+	 * the new project; the original's local copy keeps its last save.
+	 *
+	 * @throws EDocumentException EDOC-102 if {@code newUri} is not a Vellum address on this document's server (that
+	 *                            is Save On...); EDOC-103 if replacing was cancelled; EDOC-501, EDOC-502, EDOC-601 or
+	 *                            EDOC-603 if the server can't be used; EDOC-401 otherwise
+	 */
+	@Override
+	public void saveAs(URI newUri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		checkOpen();
+		VellumAddress target = engine.checkAddress(newUri);
+		if (!target.server().equals(address.server())) {
+			throw engine.diagnostic(EDocumentError.INVALID_URI, newUri).value("engine", engine.getName()).toException();
+		}
+		if (target.equals(address)) {
+			save(options, monitor);
+			return;
+		}
+		if (engine.isOpen(target.toURI())) {
+			throw new IllegalStateException("The target document is open: " + newUri);
+		}
+		Map<String, Object> withContent = new HashMap<>(options == null ? this.options : options);
+		withContent.put(EDocumentAttachments.OPTION_CONTENT_SOURCE, attachments);
+		EDocument created = engine.create(target.toURI(), getRoot(), withContent, monitor);
+		VellumDocument copy = (VellumDocument) created;
+		// The new document's handle becomes this document's: the editors keep the same document object.
+		URI from = getURI();
+		EmfWorkspaceProject old = handle;
+		Resource oldResource = old.resource();
+		handle = copy.handle;
+		nsURI = copy.nsURI;
+		address = target;
+		copy.handOver();
+		oldResource.eAdapters().remove(stateWatcher);
+		resourceSet.getResources().remove(oldResource);
+		resourceSet.getResources().add(handle.resource());
+		track(handle.resource());
+		handle.resource().eAdapters().add(stateWatcher);
+		forgetStates();
+		stack().flush();
+		old.close();
+		engine.moved(from, this);
+		listeners.fire(l -> l.saved(this));
+	}
+
+	/** Save On... (SPI-09): see {@link com.humanfactor.bindery.core.EDocumentEngines#saveOn}. */
+	@Override
+	public EDocument saveOn(URI target, Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		checkOpen();
+		return engine.getEngines().saveOn(this, target, options, monitor);
+	}
+
+	/**
+	 * Close (SPI-03), as 02-engines.md, Closing with unsaved changes, has it for offline engines: SAVE writes the
+	 * local copy, DISCARD writes nothing, so the next Open resumes the last save. Close never commits. If saving
+	 * fails, the document stays open with its changes.
+	 */
+	@Override
+	public void close(UnsavedChanges unsavedChanges, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
+		if (!open) {
+			return;
+		}
+		if (unsavedChanges == UnsavedChanges.SAVE && isSaveNeeded()) {
+			save(options, monitor);
+		}
+		dispose();
+		engine.closed(this);
+		listeners.fire(l -> l.closed(this));
+	}
+
+	/**
+	 * Commit (OFF-01): saves, then sends the pending changes to the server as a new version. The first Commit after
+	 * an offline Open confirms the copy's history first (EDOC-705).
+	 *
+	 * @throws EDocumentException EDOC-402 if read-only; EDOC-703 if the server has newer versions, so the user runs
+	 *                            Update first; EDOC-405 if the server found the model invalid; EDOC-705 if the local
+	 *                            copy is from another history; EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603;
+	 *                            EDOC-401 otherwise. The changes stay pending in every case.
+	 */
+	public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		checkWritable();
+		keep();
+		connect(options);
+		upload();
+		CommitResult result;
+		try {
+			result = handle.commit("Committed by Bindery");
+		} catch (RuntimeException e) {
+			throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
+		}
+		switch (result.status()) {
+		case COMMITTED -> {
+			forgetStates();
+			sent();
+			keep();
+			listeners.fire(l -> l.committed(this));
+		}
+		case NOTHING_TO_COMMIT -> {
+			// nothing pending
+		}
+		case REJECTED -> {
+			if (result.isStaleBase()) {
+				throw engine.diagnostic(EDocumentError.OUT_OF_DATE, getURI()).toException();
+			}
+			throw engine.diagnostic(EDocumentError.SAVE_FAILED, getURI())
+					.value("detail", "the server refused the commit (" + result.rejectionReason() + ")").toException();
+		}
+		case INVALID -> throw engine.diagnostic(EDocumentError.INVALID_MODEL, getURI())
+				.value("count", result.violations().size()).toException();
+		}
+	}
+
+	/**
+	 * Update (OFF-01): brings in the server's newer versions and saves the local copy. A conflict with pending
+	 * changes leaves the copy untouched and fails with EDOC-702; resolving conflicts is not offered yet.
+	 *
+	 * @throws EDocumentException EDOC-702 on conflicts; EDOC-705, EDOC-501, EDOC-502, EDOC-503, EDOC-601 or
+	 *                            EDOC-603; EDOC-301 otherwise
+	 */
+	public void update(Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		checkOpen();
+		connect(options);
+		UpdateResult result;
+		try {
+			result = handle.update();
+		} catch (MergeAbortedException e) {
+			throw mergeNeeded(e);
+		} catch (RuntimeException e) {
+			throw engine.failure(e, address, EDocumentError.UNREADABLE, "read");
+		}
+		switch (result.status()) {
+		case CONFLICT -> throw mergeNeeded(null);
+		case UP_TO_DATE -> {
+			// nothing new
+		}
+		case UPDATED, MERGED -> {
+			forgetStates();
+			stack().flush();
+			if (!readOnly) {
+				keep();
+			}
+			listeners.fire(l -> l.updated(this));
+		}
+		}
+	}
+
+	/**
+	 * Sync (OFF-01): Update, then Commit, while the server holds the project.
+	 *
+	 * @throws EDocumentException EDOC-702 on conflicts, with nothing committed; otherwise as {@link #commit}
+	 */
+	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		checkWritable();
+		keep();
+		connect(options);
+		upload();
+		SyncResult result;
+		try {
+			// The policy-taking sync merges changes that don't conflict; the plain one reports any divergence as one.
+			result = handle.sync("Committed by Bindery", EmfWorkspaceProject.DEFAULT_MERGE_POLICY);
+		} catch (MergeAbortedException e) {
+			throw mergeNeeded(e);
+		} catch (RuntimeException e) {
+			throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
+		}
+		forgetStates();
+		if (result.status() == SyncResult.Status.CONFLICT) {
+			throw mergeNeeded(null);
+		}
+		sent();
+		stack().flush();
+		keep();
+		if (result.status() == SyncResult.Status.MERGED) {
+			listeners.fire(l -> l.updated(this));
+		}
+		listeners.fire(l -> l.committed(this));
+	}
+
+	/**
+	 * Element state (SH-08), from the operations the server hasn't received, saved or not: an element a pending
+	 * operation created is {@code NEW}, one a pending operation changed is {@code CHANGED}, and the rest are
+	 * {@code CLEAN}. Never {@code CONFLICT}, because an Update that conflicts leaves the copy untouched (EDOC-702),
+	 * and never {@code NOT_LOADED}, because the whole model is loaded (02-engines.md, Vellum engine, Element state).
+	 *
+	 * @return the state, or null if the document is closed or {@code object} is not in it
+	 */
+	@Override
+	public synchronized EDocumentObjectState getObjectState(EObject object) {
+		if (!open || object == null || object.eResource() != handle.resource()) {
+			return null;
+		}
+		String id = handle.resource().getID(object);
+		if (id == null) {
+			return EDocumentObjectState.CLEAN;
+		}
+		if (states == null) {
+			states = new HashMap<>();
+			for (AbstractOperation operation : handle.space().pendingOperations()) {
+				record(operation);
+			}
+		}
+		return states.getOrDefault(id, EDocumentObjectState.CLEAN);
+	}
+
+	/** Marks the elements {@code operation} creates as new, and the one it changes as changed unless new. */
+	private void record(AbstractOperation operation) {
+		if (operation instanceof CompositeOperation) {
+			for (AbstractOperation sub : operation.subOperations()) {
+				record(sub);
+			}
+		} else if (operation instanceof CreateDeleteOperation createDelete) {
+			for (ModelElement element : createDelete.elements()) {
+				if (createDelete.isDelete()) {
+					states.remove(element.id().value());
+				} else {
+					states.put(element.id().value(), EDocumentObjectState.NEW);
+				}
+			}
+		} else if (operation.modelElementId() != null) {
+			states.putIfAbsent(operation.modelElementId().value(), EDocumentObjectState.CHANGED);
+		}
+	}
+
+	private synchronized void forgetStates() {
+		states = null;
+	}
+
+	@Override
+	public void addListener(EDocumentListener listener) {
+		listeners.add(listener);
+	}
+
+	@Override
+	public void removeListener(EDocumentListener listener) {
+		listeners.remove(listener);
+	}
+
+	// --- For the engine and attachments ---
+
+	VellumAddress address() {
+		return address;
+	}
+
+	/** The server's client, for attachment content; null if there is none. */
+	com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient client() {
+		try {
+			return engine.server(address, options).client;
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	VellumAttachments attachments() {
+		return attachments;
+	}
+
+	/**
+	 * Writes the local copy and marks the document saved, after naming each new attachment digest with a File node
+	 * (SH-05).
+	 */
+	void keep() throws EDocumentException {
+		if (!readOnly) {
+			attachments.name(handle);
+		}
+		try {
+			engine.workspace().keep(address, handle, nsURI);
+		} catch (IOException | RuntimeException e) {
+			String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+			throw engine.diagnostic(EDocumentError.SAVE_FAILED, getURI()).value("detail", detail).cause(e)
+					.toException();
+		}
+		stack().saveIsDone();
+		handle.resource().setModified(false);
+	}
+
+	/** Commit and Sync: uploads the attachment content the server hasn't received (SH-05). */
+	private void upload() throws EDocumentException {
+		try {
+			attachments.upload(handle, engine.server(address, options).client);
+		} catch (IOException e) {
+			String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+			throw engine.diagnostic(EDocumentError.SAVE_FAILED, getURI()).value("detail", detail).cause(e)
+					.toException();
+		} catch (RuntimeException e) {
+			throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
+		}
+	}
+
+	/** Once committed: the uploaded content moves to the local cache. Best effort: it is uploaded again if not. */
+	private void sent() {
+		try {
+			attachments.sent(handle);
+		} catch (IOException e) {
+			// The content stays pending and is uploaded again with the next Commit, which the server ignores.
+		}
+	}
+
+	/** Closes the handle without writing the local copy. */
+	void dispose() {
+		if (!open) {
+			return;
+		}
+		open = false;
+		handle.close();
+		if (ownsAdapterFactory && adapterFactory instanceof ComposedAdapterFactory composed) {
+			composed.dispose();
+		}
+	}
+
+	/** Save As...: this document's handle now belongs to another document; release the rest without closing it. */
+	private void handOver() {
+		open = false;
+		engine.closed(this);
+		if (ownsAdapterFactory && adapterFactory instanceof ComposedAdapterFactory composed) {
+			composed.dispose();
+		}
+	}
+
+	// --- Internals ---
+
+	private static void track(XMIResource resource) {
+		resource.setTrackingModification(true);
+		resource.setModified(false);
+	}
+
+	/** Signs in, if the server asks for it, before a call that needs the server. */
+	private void connect(Map<String, ?> options) throws EDocumentException {
+		engine.signIn(address, options != null && !options.isEmpty() ? options : this.options);
+	}
+
+	/** EDOC-702, counting the conflicts between the pending changes and the server's newer versions. */
+	private EDocumentException mergeNeeded(Throwable cause) {
+		int count;
+		try {
+			ProjectSpace space = handle.space();
+			List<AbstractOperation> incoming = engine.server(address, options).client
+					.update(address.project(), Branch.DEFAULT, space.baseVersion()).operations();
+			count = space.onModelThread(() -> new ConflictSurface()
+					.inbox(space.project(), space.pendingOperations(), incoming).decisions().size());
+		} catch (RuntimeException e) {
+			return engine.failure(e, address, EDocumentError.UNREADABLE, "read");
+		}
+		var diagnostic = engine.diagnostic(EDocumentError.MERGE_NEEDED, getURI()).value("count", count);
+		return (cause == null ? diagnostic : diagnostic.cause(cause)).toException();
+	}
+
+	private EDocumentCommandStack stack() {
+		return (EDocumentCommandStack) editingDomain.getCommandStack();
+	}
+
+	private void checkOpen() {
+		if (!open) {
+			throw new IllegalStateException("The document is closed: " + getURI());
+		}
+	}
+
+	private void checkWritable() throws EDocumentException {
+		checkOpen();
+		if (readOnly) {
+			throw engine.diagnostic(EDocumentError.READ_ONLY, getURI()).toException();
+		}
+	}
+
+	private final class Domain extends AdapterFactoryEditingDomain {
+
+		Domain(AdapterFactory adapterFactory, CommandStack commandStack, ResourceSet resourceSet) {
+			super(adapterFactory, commandStack, resourceSet);
+		}
+
+		@Override
+		public boolean isReadOnly(Resource resource) {
+			return readOnly || super.isReadOnly(resource);
+		}
+	}
+}

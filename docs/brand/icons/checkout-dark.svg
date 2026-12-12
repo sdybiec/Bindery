@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" role="img" aria-label="Checkout"><title>Checkout</title><g fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <g stroke="#F4F5F7"><ellipse cx="8" cy="3" rx="5.5" ry="1.5"/>
+        <path d="M2.5 3v2.5c0 .8 2.5 1.5 5.5 1.5s5.5-.7 5.5-1.5V3"/>
+        <path d="M2.5 9.5h4l2 2v3h-6z"/></g>
+      <path d="M12 8.75v5.5M10 12.25l2 2 2-2" stroke="#FB923C" stroke-width="1.5"/></g></svg>

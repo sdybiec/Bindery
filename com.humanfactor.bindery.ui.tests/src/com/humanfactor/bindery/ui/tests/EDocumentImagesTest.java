@@ -53,7 +53,7 @@ class EDocumentImagesTest {
 	/** Drawings engines' UI bundles ship, by the bundles (04-icons.md, Engine icons and Action icons). */
 	static final Map<String, List<String>> ENGINE_DRAWINGS = Map.of("cdo", List.of(CDO_UI), "commit",
 			List.of(CDO_UI, VELLUM_UI), "rollback", List.of(CDO_UI), "vellum", List.of(VELLUM_UI), "update",
-			List.of(VELLUM_UI), "sync", List.of(VELLUM_UI));
+			List.of(VELLUM_UI), "sync", List.of(VELLUM_UI), "checkout", List.of(VELLUM_UI), "share", List.of(VELLUM_UI));
 
 	@TempDir
 	Path dir;

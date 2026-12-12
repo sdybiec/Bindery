@@ -36,6 +36,8 @@ public enum EDocumentError {
 	BRANCH_NOT_FOUND(106, Severity.ERROR, "Branch not found", new String[] { "cdo" }),
 	/** EDOC-107 Branch exists (Location and identity): {uri} already has a branch named {branch}. */
 	BRANCH_EXISTS(107, Severity.ERROR, "Branch exists", new String[] { "cdo" }),
+	/** EDOC-108 No local copy (Location and identity): There's no local copy of {uri}. */
+	NO_LOCAL_COPY(108, Severity.ERROR, "No local copy", new String[] { "vellum", "emfstore" }),
 	/** EDOC-201 Unknown content type (Content type and migration): {uri} uses metamodel {nsUri}, which is not installed. */
 	UNKNOWN_CONTENT_TYPE(201, Severity.ERROR, "Unknown content type", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-202 Upgrade needed (Content type and migration): {uri} uses version {from} of its metamodel. The current version is {to}. */
@@ -90,6 +92,8 @@ public enum EDocumentError {
 	LOCKED(704, Severity.ERROR, "Locked", new String[] { "cdo" }),
 	/** EDOC-705 Different history (Conflicts and locks): Your local copy of {uri} isn't a copy of what {server} holds. Nothing was sent. */
 	DIFFERENT_HISTORY(705, Severity.ERROR, "Different history", new String[] { "vellum", "emfstore" }),
+	/** EDOC-706 Not shared (Conflicts and locks): {uri} isn't on {server} yet. Nothing was sent. */
+	NOT_SHARED(706, Severity.ERROR, "Not shared", new String[] { "vellum", "emfstore" }),
 	/** EDOC-801 Feature not carried (Moving between engines): {target} can't keep the {feature} of {uri}. */
 	FEATURE_NOT_CARRIED(801, Severity.WARNING, "Feature not carried", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-802 Move failed (Moving between engines): {uri} could not be moved to {target}: {detail}. */

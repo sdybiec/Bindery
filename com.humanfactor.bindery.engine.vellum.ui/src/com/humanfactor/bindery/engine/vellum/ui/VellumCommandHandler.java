@@ -56,7 +56,29 @@ public abstract class VellumCommandHandler extends AbstractHandler {
 		}
 	}
 
+	/**
+	 * Share: publishes a document New made without sharing to its server (02-engines.md, Vellum engine, Checkout and
+	 * Share). Enabled only for such a document. The command is placed in no menu; an application that turns off
+	 * sharing on New adds it where it wants.
+	 */
+	public static final class Share extends VellumCommandHandler {
+		@Override
+		void run(VellumDocument document) throws EDocumentException {
+			document.share(null, null);
+		}
+
+		@Override
+		boolean applies(VellumDocument document) {
+			return !document.isShared();
+		}
+	}
+
 	abstract void run(VellumDocument document) throws EDocumentException;
+
+	/** @return whether the command applies to {@code document}, an open, writable Vellum document */
+	boolean applies(VellumDocument document) {
+		return true;
+	}
 
 	@Override
 	public Object execute(ExecutionEvent event) {
@@ -77,7 +99,8 @@ public abstract class VellumCommandHandler extends AbstractHandler {
 		Object editor = evaluationContext instanceof IEvaluationContext context
 				? context.getVariable(ISources.ACTIVE_EDITOR_NAME)
 				: null;
-		setBaseEnabled(document(editor) != null);
+		VellumDocument document = document(editor);
+		setBaseEnabled(document != null && applies(document));
 	}
 
 	/** @return the open, writable Vellum document {@code editor} shows, or {@code null} */

@@ -126,6 +126,22 @@
       "recovery": "Choose another name"
     },
     {
+      "code": "EDOC-108",
+      "constant": "NO_LOCAL_COPY",
+      "name": "No local copy",
+      "category": "Location and identity",
+      "severity": "error",
+      "engines": [
+        "vellum",
+        "emfstore"
+      ],
+      "message": "There's no local copy of {uri}.",
+      "placeholders": [
+        "uri"
+      ],
+      "recovery": "Check it out from {server}"
+    },
+    {
       "code": "EDOC-201",
       "constant": "UNKNOWN_CONTENT_TYPE",
       "name": "Unknown content type",
@@ -607,6 +623,23 @@
         "uri"
       ],
       "recovery": "Save On... a local file to keep your changes, then open the document from {server} again"
+    },
+    {
+      "code": "EDOC-706",
+      "constant": "NOT_SHARED",
+      "name": "Not shared",
+      "category": "Conflicts and locks",
+      "severity": "error",
+      "engines": [
+        "vellum",
+        "emfstore"
+      ],
+      "message": "{uri} isn't on {server} yet. Nothing was sent.",
+      "placeholders": [
+        "server",
+        "uri"
+      ],
+      "recovery": "Share it, then commit"
     },
     {
       "code": "EDOC-801",

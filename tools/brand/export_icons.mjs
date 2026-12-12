@@ -87,6 +87,25 @@ const ICONS = {
         <path d="M2.5 3v2.5c0 .8 2.5 1.5 5.5 1.5s5.5-.7 5.5-1.5V3"/></g>
       <path d="M5 9v5.25M3 12.25l2 2 2-2M11 14.25V9M9 11l2-2 2 2" stroke="${c.thread}" stroke-width="1.5"/></g>`,
   },
+  // Checkout: the server's store, and an arrow bringing a model down into a local page. The offline engines share it.
+  checkout: {
+    size: [16, 16], title: 'Checkout', bundles: ['com.humanfactor.bindery.engine.vellum.ui'],
+    body: c => `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <g stroke="${c.ink}"><ellipse cx="8" cy="3" rx="5.5" ry="1.5"/>
+        <path d="M2.5 3v2.5c0 .8 2.5 1.5 5.5 1.5s5.5-.7 5.5-1.5V3"/>
+        <path d="M2.5 9.5h4l2 2v3h-6z"/></g>
+      <path d="M12 8.75v5.5M10 12.25l2 2 2-2" stroke="${c.thread}" stroke-width="1.5"/></g>`,
+  },
+  // Share: a local page, and an arrow sending it up into the server's store for the first time. The offline engines
+  // share it.
+  share: {
+    size: [16, 16], title: 'Share', bundles: ['com.humanfactor.bindery.engine.vellum.ui'],
+    body: c => `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <g stroke="${c.ink}"><ellipse cx="8" cy="3" rx="5.5" ry="1.5"/>
+        <path d="M2.5 3v2.5c0 .8 2.5 1.5 5.5 1.5s5.5-.7 5.5-1.5V3"/>
+        <path d="M2.5 9.5h4l2 2v3h-6z"/></g>
+      <path d="M12 14.25v-5.5M10 10.75l2-2 2 2" stroke="${c.thread}" stroke-width="1.5"/></g>`,
+  },
   // Document overlays, 7 x 8 px.
   ovr_unsaved: {
     size: [7, 8], title: 'Unsaved',

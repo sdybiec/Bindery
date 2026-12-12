@@ -15,6 +15,12 @@
             name="%updateName" description="%updateDescription"/>
       <command id="com.humanfactor.bindery.engine.vellum.ui.sync" categoryId="com.humanfactor.bindery.ui.category"
             name="%syncName" description="%syncDescription"/>
+      <!-- Checkout and Share are in no menu: an application that turns off checking out on Open or sharing on
+           New places them (02-engines.md, Vellum engine, Checkout and Share). -->
+      <command id="com.humanfactor.bindery.engine.vellum.ui.checkout" categoryId="com.humanfactor.bindery.ui.category"
+            name="%checkoutName" description="%checkoutDescription"/>
+      <command id="com.humanfactor.bindery.engine.vellum.ui.share" categoryId="com.humanfactor.bindery.ui.category"
+            name="%shareName" description="%shareDescription"/>
    </extension>
 
    <extension point="org.eclipse.ui.handlers">
@@ -24,6 +30,10 @@
             class="com.humanfactor.bindery.engine.vellum.ui.VellumCommandHandler$Update"/>
       <handler commandId="com.humanfactor.bindery.engine.vellum.ui.sync"
             class="com.humanfactor.bindery.engine.vellum.ui.VellumCommandHandler$Sync"/>
+      <handler commandId="com.humanfactor.bindery.engine.vellum.ui.checkout"
+            class="com.humanfactor.bindery.engine.vellum.ui.VellumCheckoutHandler"/>
+      <handler commandId="com.humanfactor.bindery.engine.vellum.ui.share"
+            class="com.humanfactor.bindery.engine.vellum.ui.VellumCommandHandler$Share"/>
    </extension>
 
    <extension point="org.eclipse.ui.commandImages">
@@ -31,6 +41,8 @@
       <image commandId="com.humanfactor.bindery.engine.vellum.ui.commit" icon="icons/commit.png"/>
       <image commandId="com.humanfactor.bindery.engine.vellum.ui.update" icon="icons/update.png"/>
       <image commandId="com.humanfactor.bindery.engine.vellum.ui.sync" icon="icons/sync.png"/>
+      <image commandId="com.humanfactor.bindery.engine.vellum.ui.checkout" icon="icons/checkout.png"/>
+      <image commandId="com.humanfactor.bindery.engine.vellum.ui.share" icon="icons/share.png"/>
    </extension>
 
    <extension point="org.eclipse.ui.menus">

@@ -31,7 +31,7 @@ Shown in the Save On... and Open From... dialogs, the namespace browser, and edi
 | Sync | Offline | Each offline engine's UI bundle |
 | Rollback | CDO | `com.humanfactor.bindery.engine.cdo.ui` |
 
-The offline engines share one drawing per action, so Commit looks the same on Vellum and EMFStore, and CDO's Commit uses it too. The Vellum engine has no Checkout or Share commands, so its UI bundle ships no Checkout or Share icons: Open checks a model out when there is no local copy, and New shares it (02-engines.md, Vellum engine). Save On... draws an arrow carrying the document down into a store, and Open From... one bringing it up out of a store.
+The offline engines share one drawing per action, so Commit looks the same on Vellum and EMFStore, and CDO's Commit uses it too. Checkout draws the server's store and an arrow bringing a model down beside a local page; Share the same page with the arrow going up. The Vellum UI bundle ships both with its Checkout and Share commands, which it places in no menu (02-engines.md, Vellum engine, Checkout and Share). Save On... draws an arrow carrying the document down into a store, and Open From... one bringing it up out of a store.
 
 ## State overlays
 

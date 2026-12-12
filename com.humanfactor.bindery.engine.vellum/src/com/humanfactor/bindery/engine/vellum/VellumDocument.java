@@ -191,6 +191,55 @@ public final class VellumDocument implements EDocument {
 		return open && !conflicts.isEmpty();
 	}
 
+	/**
+	 * Whether the server holds the document's project: false for a document New made without sharing until
+	 * {@link #share} (02-engines.md, Vellum engine, Checkout and Share). Answers without asking the server.
+	 */
+	public boolean isShared() {
+		return handle.isShared();
+	}
+
+	/**
+	 * Share (OFF-01): publishes a document that exists only in the local workspace to its server, as the project's
+	 * first version, with its attachment content (SH-05), and keeps the local copy. If the server already has a
+	 * project of that name, the warning handler is asked whether to replace its content (EDOC-103); replacing
+	 * commits the document as that project's next version. Does nothing for a document that is already shared.
+	 *
+	 * @throws EDocumentException EDOC-402 if read-only; EDOC-103 if replacing was cancelled; EDOC-501, EDOC-502,
+	 *                            EDOC-601 or EDOC-603 if the server can't be used; EDOC-401 otherwise. The document
+	 *                            stays local, with its changes, in every case.
+	 */
+	public void share(Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		checkWritable();
+		if (handle.isShared()) {
+			return;
+		}
+		keep();
+		connect(options);
+		boolean exists;
+		try {
+			exists = engine.server(address, options).client.listProjects().contains(address.project());
+		} catch (RuntimeException e) {
+			throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
+		}
+		if (exists) {
+			Map<String, Object> withContent = new HashMap<>(options == null ? this.options : options);
+			withContent.put(EDocumentAttachments.OPTION_CONTENT_SOURCE, attachments);
+			adopt(engine.publish(address, getRoot(), withContent, monitor));
+		} else {
+			upload();
+			try {
+				handle.share("Shared by Bindery");
+			} catch (RuntimeException e) {
+				throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
+			}
+			forgetSharing();
+			sent();
+			keep();
+		}
+		listeners.fire(l -> l.committed(this));
+	}
+
 	@Override
 	public EDocumentAttachments getAttachments() {
 		return attachments;
@@ -237,9 +286,17 @@ public final class VellumDocument implements EDocument {
 		Map<String, Object> withContent = new HashMap<>(options == null ? this.options : options);
 		withContent.put(EDocumentAttachments.OPTION_CONTENT_SOURCE, attachments);
 		EDocument created = engine.create(target.toURI(), getRoot(), withContent, monitor);
-		VellumDocument copy = (VellumDocument) created;
-		// The new document's handle becomes this document's: the editors keep the same document object.
+		adopt((VellumDocument) created);
+		listeners.fire(l -> l.saved(this));
+	}
+
+	/**
+	 * Takes over {@code copy}'s project, which then closes: the editors keep the same document object, now showing
+	 * the copy's project.
+	 */
+	private void adopt(VellumDocument copy) {
 		URI from = getURI();
+		VellumAddress target = copy.address;
 		EmfWorkspaceProject old = handle;
 		Resource oldResource = old.resource();
 		handle = copy.handle;
@@ -255,7 +312,6 @@ public final class VellumDocument implements EDocument {
 		stack().flush();
 		old.close();
 		engine.moved(from, this);
-		listeners.fire(l -> l.saved(this));
 	}
 
 	/** Save On... (SPI-09): see {@link com.humanfactor.bindery.core.EDocumentEngines#saveOn}. */
@@ -290,11 +346,13 @@ public final class VellumDocument implements EDocument {
 	 *
 	 * @throws EDocumentException EDOC-402 if read-only; EDOC-703 if the server has newer versions, so the user runs
 	 *                            Update first; EDOC-405 if the server found the model invalid; EDOC-705 if the local
-	 *                            copy is from another history; EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603;
-	 *                            EDOC-401 otherwise. The changes stay pending in every case.
+	 *                            copy is from another history; EDOC-706 if the document was never shared; EDOC-501,
+	 *                            EDOC-502, EDOC-503, EDOC-601 or EDOC-603; EDOC-401 otherwise. The changes stay
+	 *                            pending in every case.
 	 */
 	public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
+		checkShared();
 		keep();
 		connect(options);
 		upload();
@@ -331,11 +389,12 @@ public final class VellumDocument implements EDocument {
 	 * changes leaves the copy untouched and fails with EDOC-702; {@link #getConflicts()} then lists them, and
 	 * resolving them merges the newer versions in (SH-09).
 	 *
-	 * @throws EDocumentException EDOC-702 on conflicts; EDOC-705, EDOC-501, EDOC-502, EDOC-503, EDOC-601 or
-	 *                            EDOC-603; EDOC-301 otherwise
+	 * @throws EDocumentException EDOC-702 on conflicts; EDOC-706 if the document was never shared; EDOC-705,
+	 *                            EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603; EDOC-301 otherwise
 	 */
 	public void update(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkOpen();
+		checkShared();
 		connect(options);
 		UpdateResult result;
 		try {
@@ -368,6 +427,7 @@ public final class VellumDocument implements EDocument {
 	 */
 	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
+		checkShared();
 		keep();
 		connect(options);
 		upload();
@@ -655,6 +715,13 @@ public final class VellumDocument implements EDocument {
 	private void checkOpen() {
 		if (!open) {
 			throw new IllegalStateException("The document is closed: " + getURI());
+		}
+	}
+
+	/** EDOC-706 for Commit, Update and Sync of a document the server doesn't hold yet. */
+	private void checkShared() throws EDocumentException {
+		if (!handle.isShared()) {
+			throw engine.diagnostic(EDocumentError.NOT_SHARED, getURI()).value("server", address.server()).toException();
 		}
 	}
 

@@ -52,6 +52,7 @@ import com.humanfactor.bindery.core.EDocumentEngines;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.types.BinderyTypes;
 import com.humanfactor.bindery.core.EDocumentAttachment;
+import com.humanfactor.bindery.core.EDocumentConflict;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentObjectState;
 import com.humanfactor.bindery.core.EDocumentListener;
@@ -639,6 +640,106 @@ class VellumDocumentEngineTest {
 		assertEquals(EDocumentError.MERGE_NEEDED, error(e));
 		assertEquals(1, e.getDiagnostic().getValues().get("count"));
 		assertEquals("Mine", name(mine));
+	}
+
+	// --- Conflicts (SH-09) ---
+
+	@Test
+	void sh09_anUpdateConflictListsBothValuesAndMarksTheElement() throws Exception {
+		EDocument mine = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		EDocument theirs = other.open(uri(), signedIn(), null);
+		set(theirs, theirs.getRoot(), NAME, "Theirs");
+		((VellumDocument) theirs).commit(null, null);
+		set(mine, mine.getRoot(), NAME, "Mine");
+		assertEquals(List.of(), mine.getConflicts().getConflicts(), "nothing known before an Update");
+
+		assertThrows(EDocumentException.class, () -> ((VellumDocument) mine).update(null, null));
+
+		List<EDocumentConflict> conflicts = mine.getConflicts().getConflicts();
+		assertEquals(1, conflicts.size(), conflicts::toString);
+		EDocumentConflict conflict = conflicts.get(0);
+		assertSame(mine.getRoot(), conflict.element());
+		assertFalse(conflict.deleted());
+		assertEquals(List.of(new EDocumentConflict.FeatureConflict(NAME, "Mine", "Theirs")), conflict.features());
+		assertEquals(EDocumentObjectState.CONFLICT, mine.getObjectState(mine.getRoot()));
+		assertEquals(EDocumentObjectState.CLEAN, mine.getObjectState(issues(mine.getRoot()).get(0)));
+		assertEquals("Mine", name(mine), "listing conflicts changes nothing");
+	}
+
+	@Test
+	void sh09_keepingTheirsTakesTheirValueThenCommits() throws Exception {
+		EDocument mine = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		EDocument theirs = other.open(uri(), signedIn(), null);
+		set(theirs, theirs.getRoot(), NAME, "Theirs");
+		((VellumDocument) theirs).commit(null, null);
+		set(mine, mine.getRoot(), NAME, "Mine");
+		add(mine, issue("Mine too"));
+		assertThrows(EDocumentException.class, () -> ((VellumDocument) mine).update(null, null));
+		List<String> heard = new ArrayList<>();
+		mine.addListener(new EDocumentListener() {
+			@Override
+			public void updated(EDocument document) {
+				heard.add("updated");
+			}
+		});
+
+		mine.getConflicts().resolve(Map.of(mine.getRoot(), EDocumentConflict.Resolution.KEEP_THEIRS), null);
+
+		assertEquals("Theirs", name(mine));
+		assertEquals(List.of("One", "Mine too"), titles(mine), "my change in no conflict is kept");
+		assertEquals(List.of(), mine.getConflicts().getConflicts());
+		assertEquals(EDocumentObjectState.CHANGED, mine.getObjectState(mine.getRoot()),
+				"no longer in conflict; the issue I added is still a change to it");
+		assertEquals(List.of("updated"), heard);
+		assertFalse(mine.getEditingDomain().getCommandStack().canUndo(), "resolving empties the command stack");
+		assertFalse(mine.isSaveNeeded(), "resolving keeps the local copy");
+		((VellumDocument) mine).commit(null, null);
+		((VellumDocument) theirs).update(null, null);
+		assertEquals("Theirs", name(theirs));
+		assertEquals(List.of("One", "Mine too"), titles(theirs));
+	}
+
+	@Test
+	void sh09_keepingMineByDefaultPutsMineOnTopOfTheirOtherChanges() throws Exception {
+		EDocument mine = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		EDocument theirs = other.open(uri(), signedIn(), null);
+		set(theirs, theirs.getRoot(), NAME, "Theirs");
+		add(theirs, issue("Theirs too"));
+		((VellumDocument) theirs).commit(null, null);
+		set(mine, mine.getRoot(), NAME, "Mine");
+		assertThrows(EDocumentException.class, () -> ((VellumDocument) mine).update(null, null));
+
+		mine.getConflicts().resolve(Map.of(), null);
+
+		assertEquals("Mine", name(mine));
+		assertEquals(List.of("One", "Theirs too"), titles(mine));
+		assertEquals(EDocumentObjectState.CHANGED, mine.getObjectState(mine.getRoot()), "mine waits for Commit");
+		((VellumDocument) mine).commit(null, null);
+		((VellumDocument) theirs).update(null, null);
+		assertEquals("Mine", name(theirs));
+	}
+
+	@Test
+	void sh09_anElementAnotherUserDeletedCanOnlyGo() throws Exception {
+		EDocument mine = engine.create(uri(), tracker("Orders", "One", "Two"), signedIn(), null);
+		EDocument theirs = other.open(uri(), signedIn(), null);
+		execute(theirs, org.eclipse.emf.edit.command.RemoveCommand.create(theirs.getEditingDomain(), theirs.getRoot(),
+				ISSUES, issues(theirs.getRoot()).get(0)));
+		((VellumDocument) theirs).commit(null, null);
+		EObject one = issues(mine.getRoot()).get(0);
+		set(mine, one, TITLE, "One, retitled");
+		assertThrows(EDocumentException.class, () -> ((VellumDocument) mine).update(null, null));
+
+		List<EDocumentConflict> conflicts = mine.getConflicts().getConflicts();
+		assertEquals(1, conflicts.size(), conflicts::toString);
+		assertSame(one, conflicts.get(0).element());
+		assertTrue(conflicts.get(0).deleted());
+		assertThrows(IllegalArgumentException.class, () -> mine.getConflicts()
+				.resolve(Map.of(one, EDocumentConflict.Resolution.KEEP_MINE), null));
+
+		mine.getConflicts().resolve(Map.of(), null);
+
+		assertEquals(List.of("Two"), titles(mine));
 	}
 
 	// --- Save As... and Save On... (SPI-03, SPI-09) ---

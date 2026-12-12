@@ -160,7 +160,9 @@ Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore en
 | Update | Brings in the server's newer versions (`update`); a conflict leaves the copy untouched and opens conflict resolution |
 | Sync | Update, then Commit, while the server holds the project (`sync`) |
 
-**Element state (SH-08).** The engine works out each element's state from the operations the server hasn't received, saved or not: an element a pending operation created is `NEW`, one a pending operation changed is `CHANGED`, and the rest are `CLEAN`, so states survive Save, Close and Open and clear on Commit. An element is never `CONFLICT`, because an Update that conflicts leaves the copy untouched (EDOC-702) until conflict resolution is offered, and never `NOT_LOADED`, because the engine loads the whole model.
+**Element state (SH-08).** The engine works out each element's state from the operations the server hasn't received, saved or not: an element a pending operation created is `NEW`, one a pending operation changed is `CHANGED`, and the rest are `CLEAN`, so states survive Save, Close and Open and clear on Commit. An element the last Update or Sync conflicted over is `CONFLICT` until the conflicts are resolved or the copy moves on (Commit, Update, Sync); this isn't kept with the local copy, so after Close and Open the next Update finds the conflicts again. An element is never `NOT_LOADED`, because the engine loads the whole model.
+
+**Conflict resolution (SH-09).** An Update or Sync that conflicts leaves the copy untouched, fails with EDOC-702, and records what it conflicted over: EMFStore-NG works out the merge it would run, without applying it, and `getConflicts()` lists each element whose pending changes conflict, whether another user deleted it, and for each feature both users changed, my value and the server's newest. `{count}` in EDOC-702 is the number of those elements. `resolve(choices)` merges the server's newer versions in through EMFStore-NG, keeping theirs for each element resolved `KEEP_THEIRS` and mine, on top of theirs, for the rest; an element another user deleted stays deleted either way, and only `KEEP_THEIRS` may be chosen for it. EMFStore-NG decides changes that conflict with the same incoming change together, so choosing `KEEP_THEIRS` for one element of such a group keeps theirs for the whole group. Resolving needs the server, saves the local copy, empties the command stack, tells listeners `updated`, and leaves my kept changes pending for the next Commit. If another user committed in the meantime, conflicts with their changes are resolved as `KEEP_MINE`.
 
 **Upgrading (SPI-05).** When Open finds a model stored under an older version of its metamodel, the engine asks first (EDOC-202), as the XMI engine does, then upgrades the checked-out copy with Cambium through Vellum's upgrade-on-checkout hook (`WorkspaceActions.upgradeOnCheckout`), which upgrades the model's XMI stream. Until EMFStore-NG confirms that the server accepts a commit of an upgraded model rather than refusing it for metamodel skew, the upgraded document opens read-only ([open-questions.md](open-questions.md)); after that, it opens writable and needs a save.
 
@@ -283,7 +285,7 @@ Close never discards changes silently. When a document has unsaved changes, Clos
 | Queries run on the server | No | Not specified | No | Yes, in OCL (ON-05) |
 | Authentication and access control | File permissions only | Yes | Yes | Yes |
 | Element state (SH-08) | No | Yes | Yes | Yes |
-| Conflict details and resolution (SH-09) | No | Not yet | Not yet | Yes |
+| Conflict details and resolution (SH-09) | No | Yes | Not yet | Yes |
 | Element locks (ON-10) | No | No | No | Yes |
 | Change notification | No | While connected | Polls while connected; Out of date overlay | Yes |
 | Actions beyond NOSSC | No | Checkout, Share, Commit, Update, Sync | Checkout, Share, Commit, Update, Sync | Commit, Rollback |

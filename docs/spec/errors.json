@@ -316,6 +316,22 @@
       "recovery": "Restore the content, or replace the attachment"
     },
     {
+      "code": "EDOC-306",
+      "constant": "QUERY_FAILED",
+      "name": "Query failed",
+      "category": "Loading",
+      "severity": "error",
+      "engines": [
+        "cdo"
+      ],
+      "message": "A query on {uri} could not run: {detail}.",
+      "placeholders": [
+        "detail",
+        "uri"
+      ],
+      "recovery": "Correct the query"
+    },
+    {
       "code": "EDOC-401",
       "constant": "SAVE_FAILED",
       "name": "Save failed",

@@ -35,6 +35,8 @@ import org.eclipse.net4j.util.collection.Pair;
 import com.humanfactor.bindery.core.EDocumentBranches;
 import com.humanfactor.bindery.core.EDocumentCommit;
 import com.humanfactor.bindery.core.EDocumentHistory;
+import com.humanfactor.bindery.core.EDocumentQueries;
+import org.eclipse.emf.cdo.view.CDOQuery;
 import org.eclipse.emf.cdo.CDOState;
 import org.eclipse.emf.cdo.common.commit.CDOChangeSetData;
 import org.eclipse.emf.cdo.common.revision.CDOIDAndVersion;
@@ -153,6 +155,7 @@ public final class CdoDocument implements EDocument {
 	private final boolean past;
 	private final History history = new History();
 	private final Branches branches = new Branches();
+	private final Queries queries = new Queries();
 	/** While the document changes branch or merges one: listeners hear updating and updated from it, not from CDO. */
 	private volatile boolean moving;
 	/** A merge's conflicts, until each is resolved or the merge is committed or rolled back (ON-06). */
@@ -600,6 +603,12 @@ public final class CdoDocument implements EDocument {
 	@Override
 	public EDocumentBranches getBranches() {
 		return open && !past && session.getRepositoryInfo().isSupportingBranches() ? branches : null;
+	}
+
+	/** Queries run on the server (ON-05), or null for a document showing an upgraded copy (SPI-05). */
+	@Override
+	public EDocumentQueries getQueries() {
+		return open && upgradedCopy == null ? queries : null;
 	}
 
 	// --- For attachments and the engine ---
@@ -1560,6 +1569,91 @@ public final class CdoDocument implements EDocument {
 	}
 
 	/** The repository's branches, and moving the document between them (ON-06). */
+	/** Queries run on the server (ON-05), with CDO's OCL query handler. */
+	private final class Queries implements EDocumentQueries {
+
+		/** CDO's name for its OCL query language. */
+		private static final String OCL = "ocl";
+
+		/** How CDO's OCL query handler begins the message of an expression it can't parse or evaluate. */
+		private static final String OCL_FAILURE = "Problem executing OCL query";
+
+		@Override
+		public List<EObject> query(String expression, EObject context, Map<String, ?> parameters, Monitor monitor)
+				throws EDocumentException {
+			checkOpen();
+			Objects.requireNonNull(expression, "expression");
+			CDOObject self = null;
+			if (context != null) {
+				self = inView(context);
+				if (self == null) {
+					throw new IllegalArgumentException("Not an element of " + uri + ": " + context);
+				}
+			}
+			try {
+				// A transaction sends its uncommitted changes, so the server sees the document as the user does.
+				CDOQuery query = view instanceof CDOTransaction transaction
+						? transaction.createQuery(OCL, expression, self, true)
+						: view.createQuery(OCL, expression, self);
+				if (parameters != null) {
+					parameters.forEach(query::setParameter);
+				}
+				List<EObject> result = new ArrayList<>();
+				for (Object value : query.getResult(Object.class)) {
+					if (value instanceof EObject element && inDocument(element)) {
+						result.add(element);
+					}
+				}
+				return result;
+			} catch (RuntimeException e) {
+				EDocumentException failure = engine.failure(e, uri, address.server());
+				if (failure.getError() != EDocumentError.UNREADABLE) {
+					throw failure;
+				}
+				throw engine.diagnostic(EDocumentError.QUERY_FAILED, uri).value("detail", queryDetail(e)).cause(e)
+						.toException();
+			} catch (Error e) {
+				// CDO answers a result that isn't an element, such as a count, with an Error.
+				throw engine.diagnostic(EDocumentError.QUERY_FAILED, uri)
+						.value("detail", "it doesn't evaluate to elements").cause(e).toException();
+			}
+		}
+
+		/** @return whether {@code element} is in this document's resource, not another in the repository */
+		private boolean inDocument(EObject element) {
+			CDOObject cdo = inView(element);
+			return cdo != null && cdo.cdoResource() == rootResource && cdo.cdoState() != CDOState.TRANSIENT;
+		}
+
+		/**
+		 * @return what in the expression failed: the innermost message of {@code e}, or, for a failure the server
+		 *         sends back with its stack trace in the message, the message of its last cause; for a failure
+		 *         that isn't the OCL query handler's, that the server doesn't run OCL queries
+		 */
+		private String queryDetail(Throwable e) {
+			String detail = null;
+			boolean ocl = false;
+			for (Throwable t = e; t != null && t != t.getCause(); t = t.getCause()) {
+				if (t.getMessage() != null && !t.getMessage().isBlank()) {
+					detail = t.getMessage();
+					ocl |= detail.contains(OCL_FAILURE);
+				}
+			}
+			if (!ocl) {
+				// Not from CDO's OCL query handler: the server has none for the document's repository.
+				return "the server doesn't run OCL queries";
+			}
+			String line = detail.lines().filter(l -> l.startsWith("Caused by: ")).reduce((a, b) -> b)
+					.map(l -> l.substring("Caused by: ".length())).orElse(detail.lines().findFirst().orElse(detail));
+			// Drop the exception's class name, so the message names the problem only.
+			int colon = line.indexOf(": ");
+			if (colon > 0 && line.substring(0, colon).matches("[\\w.$]+")) {
+				line = line.substring(colon + 2);
+			}
+			return line.strip();
+		}
+	}
+
 	private final class Branches implements EDocumentBranches {
 
 		@Override

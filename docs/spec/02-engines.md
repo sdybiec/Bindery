@@ -183,13 +183,14 @@ An online sharable engine assumes a reliable connection to its server and gives 
 | ON-02 | Refuses commits that conflict with changes already committed, and reports locks other users hold. |
 | ON-03 | Pushes each committed change to every connected client in near real time. |
 | ON-04 | Loads objects from the server only when they are needed, so large models need no partitioning. |
+| ON-05 | Runs queries on the server, loading only the elements they match. |
 | ON-06 | Lists each document's past commits and opens it as of any of them, read-only, and works on branches: opening a document on one, creating, switching and merging them. |
 | ON-07 | Implements Open and Close by opening and closing server sessions and views. |
 | ON-08 | Authenticates users and controls their access to documents. |
 | ON-09 | Adds Commit and Rollback beyond NOSSC. Save also commits the current transaction. |
 | ON-10 | Reports which user holds a lock on each element, and lets the user lock and unlock elements. |
 
-ON-05 (queries run on the server) is withdrawn: CDO provides it, but Bindery does not expose it until an application needs it. ON-06 was withdrawn on the same grounds and is reinstated, under its own ID, now that an application needs it.
+ON-05 and ON-06 were withdrawn until an application needed them, and are reinstated under their own IDs now that one does.
 
 ### CDO engine
 
@@ -225,6 +226,8 @@ ON-05 (queries run on the server) is withdrawn: CDO provides it, but Bindery doe
 - `createBranch(name, from, monitor)` creates a branch under the document's branch, from its current state, or, when `from` is a past commit of `getCommits`, under the branch that commit was made on, as the commit left it, and returns its path. The document stays on its branch. A name the branch already has fails with EDOC-107.
 - `switchTo(branch, monitor)` shows the document as it is on another branch; the document must have no uncommitted changes. Listeners hear `updating`, then the notifications of the elements that differ, then `updated` (SPI-11), as for other users' commits, and the command stack is emptied. A branch the repository doesn't have fails with EDOC-106, and one without the document with EDOC-101; either leaves the document on its branch.
 - `merge(branch, monitor)` merges another branch's current state into the document's uncommitted changes, with CDO's per-feature merger, so the user reviews the result and commits it, or rolls it back. Changes made on one branch only are taken. Where both changed the same feature of an element, or the other branch deleted an element this one changed, the merge keeps this branch's value and reports the element in `getConflicts()` (SH-09): its features with this branch's value as mine and the other's as theirs, or as deleted, in which case it stays where it was in its parent. An element this branch deleted that the other changed stays deleted. Listeners hear `updating` and `updated` around the merge, the command stack is emptied, and the reported elements are `CONFLICT` (SH-08) until they are resolved. `resolve(choices)` sets each element resolved `KEEP_THEIRS` to the other branch's values, or removes it if that branch deleted it; `KEEP_MINE` keeps this branch's, and for a merge it may be chosen for a deleted element. Commit and Rollback end the merge: Commit keeps this branch's value for any element not yet resolved, and Rollback discards the whole merge. A branch the repository doesn't have fails with EDOC-106.
+
+**Server queries (ON-05).** `EDocument.getQueries()` returns an `EDocumentQueries`, or null for engines without server queries and for a read-only document showing an upgraded copy (SPI-05), whose elements aren't on the server. `query(expression, context, parameters, monitor)` runs an OCL expression on the server with CDO's OCL query handler and returns the elements of the document it evaluates to, in no particular order, loading only those. The expression is evaluated with `context`, an element of the document, as `self`, or with no `self` when `context` is null, and `parameters` gives the values of the variables it names. It sees the document as the user does: its branch, or its past commit (ON-06), with the uncommitted changes, which the query sends to the server. Elements of other documents in the repository, and results that aren't elements, such as a count, are left out. An expression the server can't parse or evaluate, and a server without CDO's OCL query handler (`org.eclipse.emf.cdo.server.ocl`), fail with EDOC-306.
 
 **Connection lost (EDOC-602).** A dropped connection leaves each open document as it was: the transaction stays open with its uncommitted changes, and loaded objects can still be read and edited. The next call that needs the server, such as Save, loading an object not yet loaded, or the namespace, connects again once through the engine's `Connector`, signs in again, and reopens the session's transactions, after which other users' commits reach the documents again. If the server still can't be reached, the call fails at once with EDOC-602 rather than waiting, and the document stays open with its changes, so the user can Retry, or Save On... a local file. Signing in again asks the credential provider that New or Open was given, offering the user name that last signed in, because Bindery keeps no password. Rollback and Close with Discard work without the server: the server released the dropped session's locks with it. The engine builds this on the recovering session that CDO's `org.eclipse.emf.cdo.net4j` bundle exports to its friends, which Bindery uses as internal API; CDO's own reconnecting session is TCP-only and retries in a loop inside the call.
 
@@ -270,6 +273,7 @@ Close never discards changes silently. When a document has unsaved changes, Clos
 | Blobs and images | Yes | Yes | Yes | Yes |
 | Version history | No | Yes | Yes | Yes, through audit views (ON-06) |
 | Branches | No | Not specified | Not specified | Yes (ON-06) |
+| Queries run on the server | No | Not specified | No | Yes, in OCL (ON-05) |
 | Authentication and access control | File permissions only | Yes | Yes | Yes |
 | Element state (SH-08) | No | Yes | Yes | Yes |
 | Conflict details and resolution (SH-09) | No | Not yet | Not yet | Yes |

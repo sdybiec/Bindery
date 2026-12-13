@@ -11,8 +11,8 @@ package com.humanfactor.bindery.core;
 
 /**
  * Hears what happens to one open document (SPI-11). Every method does nothing by default. Methods are
- * called after the work is done, except {@link #updating}, which comes before it, on the thread that did it, which for {@link #updating}, {@link #updated} and
- * {@link #locksChanged} may not be the UI thread.
+ * called after the work is done, except {@link #updating}, which comes before it, on the thread that did it, which for {@link #updating}, {@link #updated},
+ * {@link #locksChanged} and {@link #serverChanged} may not be the UI thread.
  *
  * @see EDocument#addListener(EDocumentListener)
  * @see EDocumentEnginesListener
@@ -51,5 +51,14 @@ public interface EDocumentListener {
 	 * Locked by someone else overlays (04-icons.md) when it hears this.
 	 */
 	default void locksChanged(EDocument document) {
+	}
+
+	/**
+	 * After a shared engine learned that its server holds changes the open document hasn't brought in, such as another
+	 * user's commit, without asking for them: the document doesn't change until the user runs Update or Sync. An
+	 * editor redraws its Out of date overlay (04-icons.md) when it hears this. Vellum's documents report it while
+	 * connected (02-engines.md, Vellum engine, Change notification).
+	 */
+	default void serverChanged(EDocument document) {
 	}
 }

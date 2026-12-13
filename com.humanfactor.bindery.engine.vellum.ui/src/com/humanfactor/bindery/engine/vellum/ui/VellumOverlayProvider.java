@@ -29,17 +29,20 @@ public final class VellumOverlayProvider implements EDocumentOverlayProvider {
 		if (!(document instanceof VellumDocument vellum)) {
 			return Set.of();
 		}
-		return overlays(vellum.isCommitNeeded(), vellum.hasConflicts());
+		return overlays(vellum.isCommitNeeded(), vellum.hasConflicts(), vellum.isOutOfDate());
 	}
 
-	/** @return the overlays for pending changes and unresolved conflicts */
-	public static Set<DocumentOverlay> overlays(boolean commitNeeded, boolean conflicts) {
+	/** @return the overlays for pending changes, unresolved conflicts and newer versions on the server */
+	public static Set<DocumentOverlay> overlays(boolean commitNeeded, boolean conflicts, boolean outOfDate) {
 		Set<DocumentOverlay> overlays = EnumSet.noneOf(DocumentOverlay.class);
 		if (commitNeeded) {
 			overlays.add(DocumentOverlay.PENDING_COMMIT);
 		}
 		if (conflicts) {
 			overlays.add(DocumentOverlay.CONFLICT);
+		}
+		if (outOfDate) {
+			overlays.add(DocumentOverlay.OUT_OF_DATE);
 		}
 		return overlays;
 	}

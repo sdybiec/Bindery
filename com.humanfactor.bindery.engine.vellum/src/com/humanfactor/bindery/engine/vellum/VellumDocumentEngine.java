@@ -504,6 +504,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	private void opened(VellumDocument document) {
 		openDocuments.put(document.getURI(), document);
 		serverRoots.add(document.address().serverAddress().toURI());
+		document.watch(); // change notification, while connected
 	}
 
 	synchronized void moved(URI from, VellumDocument document) {

@@ -58,6 +58,10 @@ import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.clientkit.emf.EmfConflict;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
+import com.humanfactor.emf.repository.event.VersionEvent;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.merge.MergeAbortedException;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
@@ -94,6 +98,14 @@ public final class VellumDocument implements EDocument {
 	/** The elements the last Update or Sync conflicted over (SH-09), until they are resolved or the copy moves on. */
 	private List<EmfConflict> conflicts = List.of();
 	private final Conflicts conflictsView = new Conflicts();
+	/** Change notification: the project being watched, or null; set before its stream connects. */
+	private VellumAddress watched;
+	/** The version-event stream of {@link #watched} once connected, or null. */
+	private AutoCloseable watch;
+	/** The newest version of the watched project's branch the server announced, or null. */
+	private volatile VersionId announced;
+	/** Counts announcements, so the head asked for after connecting doesn't replace a newer announcement. */
+	private long announcements;
 	/** Drops {@link #states} when the model changes, since each edit adds a pending operation. */
 	private final EContentAdapter stateWatcher = new EContentAdapter() {
 		@Override
@@ -249,6 +261,17 @@ public final class VellumDocument implements EDocument {
 	}
 
 	/**
+	 * The Out of date overlay (04-icons.md): true while the server has announced a version of the project the local
+	 * copy isn't based on, such as another user's commit, until Update or Sync brings it in. Only a document watching
+	 * its project can tell, while connected (02-engines.md, Vellum engine, Change notification); answers without
+	 * asking the server.
+	 */
+	public boolean isOutOfDate() {
+		VersionId latest = announced;
+		return open && latest != null && handle.isShared() && !latest.equals(handle.baseVersion());
+	}
+
+	/**
 	 * The Conflict overlay (04-icons.md): true from an Update or Sync that failed with EDOC-702 until the
 	 * conflicts are resolved (SH-09) or another Commit, Update or Sync clears them.
 	 */
@@ -301,6 +324,7 @@ public final class VellumDocument implements EDocument {
 			forgetSharing();
 			sent();
 			keep();
+			watch();
 		}
 		listeners.fire(l -> l.committed(this));
 	}
@@ -661,11 +685,110 @@ public final class VellumDocument implements EDocument {
 		}
 	}
 
+	/**
+	 * Change notification: starts watching the project's version events on a background thread, unless the document
+	 * is already watching it or was never shared. Best effort: if the server can't be reached, or wants a sign-in the
+	 * document hasn't made yet, the document isn't watching, and the next action that reaches the server tries again.
+	 * Once connected, it asks the server's head once, so a version committed before the stream connected, or while
+	 * the document was offline, is seen too.
+	 */
+	void watch() {
+		VellumAddress target;
+		synchronized (this) {
+			if (!open || !handle.isShared() || address.equals(watched)) {
+				return;
+			}
+			stopWatching();
+			watched = address;
+			target = address;
+		}
+		Thread.ofVirtual().name("Vellum change notification " + target.toURI()).start(() -> subscribe(target));
+	}
+
+	private void subscribe(VellumAddress target) {
+		RepositoryHttpClient client;
+		AutoCloseable stream;
+		try {
+			client = engine.server(target, options).client;
+			stream = client.subscribeVersionEvents(target.project(), event -> announce(target, event));
+		} catch (RuntimeException e) {
+			synchronized (this) {
+				if (target.equals(watched)) {
+					watched = null; // not connected: the next action that reaches the server tries again
+				}
+			}
+			return;
+		}
+		long before;
+		synchronized (this) {
+			if (!open || !target.equals(watched)) {
+				closeQuietly(stream);
+				return;
+			}
+			watch = stream;
+			before = announcements;
+		}
+		VersionId head;
+		try {
+			head = client.headOf(target.project(), Branch.DEFAULT);
+		} catch (RuntimeException e) {
+			return; // the stream still announces what comes next
+		}
+		synchronized (this) {
+			if (announcements != before) {
+				return; // a newer announcement arrived meanwhile
+			}
+		}
+		announce(target, head);
+	}
+
+	private void announce(VellumAddress target, VersionEvent event) {
+		if (Branch.DEFAULT.equals(event.branch())) {
+			synchronized (this) {
+				announcements++;
+			}
+			announce(target, event.version());
+		}
+	}
+
+	private void announce(VellumAddress target, VersionId version) {
+		boolean was;
+		synchronized (this) {
+			if (!open || version == null || !target.equals(watched)) {
+				return;
+			}
+			was = isOutOfDate();
+			announced = version;
+		}
+		if (!was && isOutOfDate()) {
+			listeners.fire(l -> l.serverChanged(this));
+		}
+	}
+
+	private synchronized void stopWatching() {
+		closeQuietly(watch);
+		watch = null;
+		watched = null;
+		announced = null;
+	}
+
+	private static void closeQuietly(AutoCloseable stream) {
+		if (stream == null) {
+			return;
+		}
+		try {
+			stream.close();
+		} catch (Exception e) {
+			// closing a stream that already ended
+		}
+	}
+
 	/** Closes the handle without writing the local copy. */
 	void dispose() {
 		if (!open) {
 			return;
 		}
+		stopWatching();
 		open = false;
 		handle.close();
 		if (ownsAdapterFactory && adapterFactory instanceof ComposedAdapterFactory composed) {
@@ -675,6 +798,7 @@ public final class VellumDocument implements EDocument {
 
 	/** Save As...: this document's handle now belongs to another document; release the rest without closing it. */
 	private void handOver() {
+		stopWatching();
 		open = false;
 		engine.closed(this);
 		if (ownsAdapterFactory && adapterFactory instanceof ComposedAdapterFactory composed) {
@@ -692,6 +816,7 @@ public final class VellumDocument implements EDocument {
 	/** Signs in, if the server asks for it, before a call that needs the server. */
 	private void connect(Map<String, ?> options) throws EDocumentException {
 		engine.signIn(address, options != null && !options.isEmpty() ? options : this.options);
+		watch(); // signed in: watching works now if it didn't before
 	}
 
 	/**

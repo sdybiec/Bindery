@@ -47,7 +47,7 @@ class EDocumentImagesTest {
 	static final List<String> ICONS = List.of(EDocumentImages.XMI, EDocumentImages.SAVE_ON, EDocumentImages.OPEN_FROM);
 	static final List<String> OVERLAYS = List.of("ovr_unsaved", "ovr_read_only", "ovr_upgrade", "ovr_new",
 			"ovr_changed", "ovr_conflict", "ovr_not_loaded", "ovr_locked_by_you", "ovr_locked_by_others",
-			"ovr_pending_commit");
+			"ovr_pending_commit", "ovr_out_of_date");
 	static final String CDO_UI = "com.humanfactor.bindery.engine.cdo.ui";
 	static final String VELLUM_UI = "com.humanfactor.bindery.engine.vellum.ui";
 	/** Drawings engines' UI bundles ship, by the bundles (04-icons.md, Engine icons and Action icons). */
@@ -225,6 +225,29 @@ class EDocumentImagesTest {
 		ImageDescriptor both = light.decorate(light.decorate(base, DocumentOverlay.UPGRADE_NEEDED),
 				DocumentOverlay.PENDING_COMMIT);
 		assertEquals(pixels(both), pixels(light.decorate(base, document)));
+	}
+
+	@Test
+	void outOfDateOutranksUpgradeNeededAndConflictOutranksOutOfDate() {
+		EDocument document = (EDocument) java.lang.reflect.Proxy.newProxyInstance(EDocument.class.getClassLoader(),
+				new Class<?>[] { EDocument.class }, (proxy, method, args) -> switch (method.getName()) {
+				case "isOpen", "isUpgradeNeeded" -> true;
+				case "isSaveNeeded", "isReadOnly" -> false;
+				case "getEngine" -> engine("offline");
+				default -> throw new UnsupportedOperationException(method.getName());
+				});
+		ImageDescriptor base = light.get(EDocumentImages.XMI);
+		light.registerOverlayProvider("offline", d -> Set.of(DocumentOverlay.OUT_OF_DATE));
+		assertEquals(pixels(light.decorate(base, DocumentOverlay.OUT_OF_DATE)), pixels(light.decorate(base, document)),
+				"Out of date outranks Upgrade needed");
+		assertNotEquals(pixels(light.decorate(base, DocumentOverlay.UPGRADE_NEEDED)),
+				pixels(light.decorate(base, DocumentOverlay.OUT_OF_DATE)));
+
+		light.registerOverlayProvider("offline", d -> Set.of(DocumentOverlay.OUT_OF_DATE, DocumentOverlay.CONFLICT));
+		assertEquals(pixels(light.decorate(base, DocumentOverlay.CONFLICT)), pixels(light.decorate(base, document)),
+				"Conflict outranks Out of date");
+		assertNotEquals(pixels(light.decorate(base, DocumentOverlay.OUT_OF_DATE)),
+				pixels(light.decorate(base, DocumentOverlay.CONFLICT)));
 	}
 
 	/** @return an engine stub with short ID {@code id} */

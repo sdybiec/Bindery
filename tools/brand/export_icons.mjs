@@ -172,7 +172,10 @@ function svg(name, theme) {
 
 const svgDir = 'docs/brand/icons';
 const pngDirs = name => (ICONS[name].bundles ?? ['com.humanfactor.bindery.ui']).map(b => join(b, 'icons'));
+// The same SVGs ship in web/icons, for TypeScript apps (00-overview.md, Sapwood).
+const webDir = 'web/icons';
 mkdirSync(svgDir, { recursive: true });
+mkdirSync(webDir, { recursive: true });
 for (const name of Object.keys(ICONS)) {
   for (const dir of pngDirs(name)) {
     mkdirSync(join(dir, 'dark'), { recursive: true });
@@ -186,7 +189,9 @@ for (const scale of [1, 2]) {
     for (const theme of Object.keys(THEMES)) {
       const text = svg(name, theme);
       if (scale === 1) {
-        writeFileSync(join(svgDir, `${name}${theme === 'dark' ? '-dark' : ''}.svg`), text);
+        for (const dir of [svgDir, webDir]) {
+          writeFileSync(join(dir, `${name}${theme === 'dark' ? '-dark' : ''}.svg`), text);
+        }
       }
       const [w, h] = ICONS[name].size;
       await page.setViewportSize({ width: w, height: h });
@@ -200,4 +205,4 @@ for (const scale of [1, 2]) {
   await page.close();
 }
 await browser.close();
-console.log(`Wrote ${Object.keys(ICONS).length * 2} SVGs to ${svgDir} and their PNGs to each bundle's icons folder`);
+console.log(`Wrote ${Object.keys(ICONS).length * 2} SVGs to ${svgDir} and ${webDir}, and their PNGs to each bundle's icons folder`);

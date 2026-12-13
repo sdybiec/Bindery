@@ -41,6 +41,7 @@ import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentNamespace;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
+import com.humanfactor.bindery.engine.xmi.XmiUpgrading;
 import com.humanfactor.emf.repository.client.health.TransportFailures;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
@@ -117,6 +118,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	private EDocumentCredentialProvider lastProvider;
 	private final VellumNamespace namespace = new VellumNamespace(this);
 	private boolean checkoutOnOpen = true;
+	private final Supplier<XmiUpgrading> upgrading;
 	private boolean shareOnNew = true;
 
 	/**
@@ -134,9 +136,22 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	 */
 	public VellumDocumentEngine(Supplier<EDocumentEngines> engines, Connector connector,
 			Supplier<Path> workspaceFolder) {
+		this(engines, connector, workspaceFolder, XmiUpgrading::getDefault);
+	}
+
+	/**
+	 * @param engines         the registry Save On... uses to find the target engine
+	 * @param connector       how to reach servers
+	 * @param workspaceFolder the local workspace folder, asked for when a document first needs it
+	 * @param upgrading       the Cambium upgraders Open asks whether a project needs an upgrade (SPI-05); the XMI
+	 *                        engine's, by default
+	 */
+	public VellumDocumentEngine(Supplier<EDocumentEngines> engines, Connector connector,
+			Supplier<Path> workspaceFolder, Supplier<XmiUpgrading> upgrading) {
 		this.engines = engines;
 		this.connector = connector;
 		this.workspaceFolder = workspaceFolder;
+		this.upgrading = upgrading;
 	}
 
 	@Override
@@ -355,7 +370,8 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		}
 		if (kept.isPresent()) {
 			String nsURI = kept.get().nsURI();
-			EPackage metamodel = metamodel(nsURI, address);
+			XmiUpgrading.Upgrade upgrade = upgradeFor(nsURI, address, options, readOnly);
+			EPackage metamodel = upgrade == null ? metamodel(nsURI, address) : sourcePackage(upgrade, address);
 			Server server = server(address, options);
 			if (kept.get().copy().version() != null) {
 				try {
@@ -374,12 +390,12 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			} catch (RuntimeException e) {
 				throw failure(e, address, EDocumentError.UNREADABLE, "read");
 			}
-			return opened(address, handle, nsURI, options, readOnly, false);
+			return opened(address, handle, nsURI, options, readOnly || upgrade != null, false, upgrade, monitor);
 		}
 		if (!flag(options, OPTION_CHECKOUT_ON_OPEN, checkoutOnOpen)) {
 			throw diagnostic(EDocumentError.NO_LOCAL_COPY, uri).value("server", address.server()).toException();
 		}
-		return checkOut(address, options, readOnly);
+		return checkOut(address, options, readOnly, monitor);
 	}
 
 	/**
@@ -401,10 +417,10 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
 		}
 		boolean readOnly = options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
-		return checkOut(address, options, readOnly);
+		return checkOut(address, options, readOnly, monitor);
 	}
 
-	private VellumDocument checkOut(VellumAddress address, Map<String, ?> options, boolean readOnly)
+	private VellumDocument checkOut(VellumAddress address, Map<String, ?> options, boolean readOnly, Monitor monitor)
 			throws EDocumentException {
 		URI uri = address.toURI();
 		Server server = signIn(address, options);
@@ -423,22 +439,34 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			throw diagnostic(EDocumentError.UNREADABLE, uri)
 					.value("detail", "the server records no metamodel for the project").toException();
 		}
-		EPackage metamodel = metamodel(nsURI, address);
+		XmiUpgrading.Upgrade upgrade = upgradeFor(nsURI, address, options, readOnly);
+		EPackage metamodel = upgrade == null ? metamodel(nsURI, address) : sourcePackage(upgrade, address);
 		EmfWorkspaceProject handle;
 		try {
 			handle = server.workspace(nsURI).checkout(address.project(), metamodel);
 		} catch (RuntimeException e) {
 			throw failure(e, address, EDocumentError.UNREADABLE, "read");
 		}
-		return opened(address, handle, nsURI, options, readOnly, !readOnly);
+		// An upgraded copy is read-only and keeps no local copy: the stored version is the server's to migrate.
+		boolean shown = readOnly || upgrade != null;
+		return opened(address, handle, nsURI, options, shown, !shown, upgrade, monitor);
 	}
 
 	private VellumDocument opened(VellumAddress address, EmfWorkspaceProject handle, String nsURI,
 			Map<String, ?> options, boolean readOnly, boolean keep) throws EDocumentException {
+		return opened(address, handle, nsURI, options, readOnly, keep, null, null);
+	}
+
+	private VellumDocument opened(VellumAddress address, EmfWorkspaceProject handle, String nsURI,
+			Map<String, ?> options, boolean readOnly, boolean keep, XmiUpgrading.Upgrade upgrade, Monitor monitor)
+			throws EDocumentException {
 		VellumDocument document = new VellumDocument(this, address, handle, nsURI, options, readOnly);
 		try {
 			if (document.getRoot() == null) {
 				throw diagnostic(EDocumentError.MISSING_ROOT, address.toURI()).toException();
+			}
+			if (upgrade != null) {
+				document.showUpgraded(upgrade, monitor);
 			}
 			if (keep) {
 				document.keep();
@@ -505,6 +533,55 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 
 	EDocumentDiagnostic.Builder diagnostic(EDocumentError error, URI uri) {
 		return EDocumentDiagnostic.of(error).document(uri, getDisplayName(uri)).engine(ID);
+	}
+
+	// --- Upgrading (SPI-05) ---
+
+	/**
+	 * The upgrade a project stored under {@code nsURI} needs, or {@code null} if it is current or no Cambium upgrader
+	 * knows it. Asks first (EDOC-202) unless the document opens read-only anyway: the engine only offers the upgraded
+	 * copy, read-only, because the server refuses a commit under another metamodel until the project is migrated there
+	 * (02-engines.md, Vellum engine, Upgrading).
+	 *
+	 * @throws EDocumentException EDOC-204 if the version is newer than any the upgraders know; EDOC-202 if the user
+	 *                            declined
+	 */
+	private XmiUpgrading.Upgrade upgradeFor(String nsURI, VellumAddress address, Map<String, ?> options,
+			boolean readOnly) throws EDocumentException {
+		XmiUpgrading upgrading = this.upgrading.get();
+		if (upgrading == null || upgrading.isEmpty()) {
+			return null;
+		}
+		String newer = upgrading.newerVersion(nsURI);
+		if (newer != null) {
+			throw diagnostic(EDocumentError.NEWER_VERSION, address.toURI()).value("version", newer).toException();
+		}
+		XmiUpgrading.Upgrade upgrade = upgrading.find(nsURI);
+		if (upgrade != null && !readOnly) {
+			EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.UPGRADE_NEEDED, address.toURI())
+					.value("from", upgrade.fromVersion()).value("to", upgrade.toVersion()).build());
+		}
+		return upgrade;
+	}
+
+	/**
+	 * @return the root package of the version {@code upgrade} starts from, which the project is checked out under
+	 * @throws EDocumentException EDOC-201 if neither the upgrader nor the package registry has it
+	 */
+	private EPackage sourcePackage(XmiUpgrading.Upgrade upgrade, VellumAddress address) throws EDocumentException {
+		EPackage.Registry packages = new org.eclipse.emf.ecore.impl.EPackageRegistryImpl(EPackage.Registry.INSTANCE);
+		try {
+			upgrade.registerSourcePackages(packages);
+		} catch (com.humanfactor.emf.upgrade.NewerVersionException e) {
+			throw diagnostic(EDocumentError.NEWER_VERSION, address.toURI())
+					.value("version", XmiUpgrading.version(e.getContentType())).cause(e).toException();
+		}
+		EPackage source = packages.getEPackage(upgrade.from());
+		if (source == null) {
+			throw diagnostic(EDocumentError.UNKNOWN_CONTENT_TYPE, address.toURI()).value("nsUri", upgrade.from())
+					.toException();
+		}
+		return source;
 	}
 
 	/** @return the metamodel registered for {@code nsURI} */

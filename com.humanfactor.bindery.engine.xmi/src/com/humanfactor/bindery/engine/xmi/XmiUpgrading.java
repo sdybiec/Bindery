@@ -126,7 +126,7 @@ public final class XmiUpgrading {
 		 *
 		 * @throws NewerVersionException if Cambium finds the version newer than any it knows
 		 */
-		void registerSourcePackages(EPackage.Registry registry) throws NewerVersionException {
+		public void registerSourcePackages(EPackage.Registry registry) throws NewerVersionException {
 			List<EPackage> packages;
 			try {
 				packages = upgrader.getEPackages(from);

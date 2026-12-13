@@ -9,7 +9,10 @@
  */
 package com.humanfactor.bindery.engine.vellum;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -25,8 +28,11 @@ import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.EContentAdapter;
 import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 
@@ -44,6 +50,9 @@ import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentListener;
 import com.humanfactor.bindery.core.EDocumentListeners;
 import com.humanfactor.bindery.core.EDocumentObjectState;
+import com.humanfactor.bindery.engine.xmi.XmiUpgrading;
+import com.humanfactor.emf.upgrade.MigrationCancelledException;
+import com.humanfactor.emf.upgrade.NewerVersionException;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
@@ -68,6 +77,10 @@ public final class VellumDocument implements EDocument {
 	private String nsURI;
 	private final Map<String, ?> options;
 	private final boolean readOnly;
+	/** The upgrade Open found the project needs (SPI-05), or {@code null}; the document is then read-only. */
+	private XmiUpgrading.Upgrade upgrade;
+	/** The upgraded copy shown in place of the checked-out model while {@link #upgrade} is set. */
+	private Resource upgradedCopy;
 	/** The first handle's resource set; Save As... moves the new handle's resource into it. */
 	private final ResourceSet resourceSet;
 	private final AdapterFactory adapterFactory;
@@ -143,15 +156,67 @@ public final class VellumDocument implements EDocument {
 		return root == null ? nsURI : root.eClass().getEPackage().getNsURI();
 	}
 
+	/**
+	 * The checked-out model, or for a project stored under an older version of its metamodel, the upgraded copy
+	 * (SPI-05).
+	 */
 	@Override
 	public Resource getRootResource() {
-		return handle.resource();
+		return upgradedCopy != null ? upgradedCopy : handle.resource();
 	}
 
 	@Override
 	public EObject getRoot() {
-		Resource resource = handle.resource();
+		Resource resource = getRootResource();
 		return resource.getContents().isEmpty() ? null : resource.getContents().get(0);
+	}
+
+	/**
+	 * SPI-05: whether the project is stored under an older version of its metamodel, so the document shows an
+	 * upgraded copy, read-only, until the server's project is migrated (02-engines.md, Vellum engine, Upgrading).
+	 */
+	@Override
+	public boolean isUpgradeNeeded() {
+		return upgradedCopy != null;
+	}
+
+	/**
+	 * Shows the model upgraded by Cambium in place of the checked-out one, which stays as the server holds it.
+	 *
+	 * @throws EDocumentException EDOC-202 if the upgrade's progress was cancelled; EDOC-204 if Cambium finds the
+	 *                            version newer than any it knows; EDOC-203 if the upgrade failed
+	 */
+	void showUpgraded(XmiUpgrading.Upgrade upgrade, Monitor monitor) throws EDocumentException {
+		URI uri = getURI();
+		try {
+			XMIResource copy = new XMIResourceImpl(uri);
+			copy.getContents().addAll(EcoreUtil.copyAll(handle.resource().getContents()));
+			ByteArrayOutputStream xmi = new ByteArrayOutputStream();
+			copy.save(xmi, null);
+			InputStream upgradedXmi = upgrade.upgrader().upgradeModel(new ByteArrayInputStream(xmi.toByteArray()), uri,
+					upgrade.from(), upgrade.to(), monitor);
+			Resource upgraded = new XMIResourceImpl(uri);
+			new ResourceSetImpl().getResources().add(upgraded);
+			try (InputStream in = upgradedXmi) {
+				upgraded.load(in, null);
+			}
+			if (upgraded.getContents().isEmpty()) {
+				throw new IOException("the upgraded model has no root element");
+			}
+			this.upgrade = upgrade;
+			this.upgradedCopy = upgraded;
+		} catch (MigrationCancelledException e) {
+			// Cancelling the upgrade's progress is declining it, as Cancel at the question is.
+			throw engine.diagnostic(EDocumentError.UPGRADE_NEEDED, uri).value("from", upgrade.fromVersion())
+					.value("to", upgrade.toVersion()).cause(e).toException();
+		} catch (NewerVersionException e) {
+			throw engine.diagnostic(EDocumentError.NEWER_VERSION, uri)
+					.value("version", XmiUpgrading.version(e.getContentType())).cause(e).toException();
+		} catch (Exception e) {
+			throw engine.diagnostic(EDocumentError.UPGRADE_FAILED, uri).value("from", upgrade.fromVersion())
+					.value("to", upgrade.toVersion()).value("detail", XmiUpgrading.failureDetail(e)).cause(e)
+					.toException();
+		}
 	}
 
 	@Override
@@ -302,6 +367,8 @@ public final class VellumDocument implements EDocument {
 		handle = copy.handle;
 		nsURI = copy.nsURI;
 		address = target;
+		upgrade = null; // Save As... stored the upgraded copy: the new project is at the current version
+		upgradedCopy = null;
 		copy.handOver();
 		oldResource.eAdapters().remove(stateWatcher);
 		resourceSet.getResources().remove(oldResource);
@@ -414,6 +481,9 @@ public final class VellumDocument implements EDocument {
 			stack().flush();
 			if (!readOnly) {
 				keep();
+			}
+			if (upgrade != null) {
+				showUpgraded(upgrade, monitor); // the newer versions, upgraded in turn
 			}
 			listeners.fire(l -> l.updated(this));
 		}

@@ -9,7 +9,10 @@
  */
 package com.humanfactor.bindery.engine.vellum;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -25,8 +28,11 @@ import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.EContentAdapter;
 import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 
@@ -44,6 +50,9 @@ import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentListener;
 import com.humanfactor.bindery.core.EDocumentListeners;
 import com.humanfactor.bindery.core.EDocumentObjectState;
+import com.humanfactor.bindery.engine.xmi.XmiUpgrading;
+import com.humanfactor.emf.upgrade.MigrationCancelledException;
+import com.humanfactor.emf.upgrade.NewerVersionException;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
@@ -68,6 +77,10 @@ public final class VellumDocument implements EDocument {
 	private String nsURI;
 	private final Map<String, ?> options;
 	private final boolean readOnly;
+	/** The upgrade Open found the project needs (SPI-05), or {@code null}; the document is then read-only. */
+	private XmiUpgrading.Upgrade upgrade;
+	/** The upgraded copy shown in place of the checked-out model while {@link #upgrade} is set. */
+	private Resource upgradedCopy;
 	/** The first handle's resource set; Save As... moves the new handle's resource into it. */
 	private final ResourceSet resourceSet;
 	private final AdapterFactory adapterFactory;
@@ -143,15 +156,67 @@ public final class VellumDocument implements EDocument {
 		return root == null ? nsURI : root.eClass().getEPackage().getNsURI();
 	}
 
+	/**
+	 * The checked-out model, or for a project stored under an older version of its metamodel, the upgraded copy
+	 * (SPI-05).
+	 */
 	@Override
 	public Resource getRootResource() {
-		return handle.resource();
+		return upgradedCopy != null ? upgradedCopy : handle.resource();
 	}
 
 	@Override
 	public EObject getRoot() {
-		Resource resource = handle.resource();
+		Resource resource = getRootResource();
 		return resource.getContents().isEmpty() ? null : resource.getContents().get(0);
+	}
+
+	/**
+	 * SPI-05: whether the project is stored under an older version of its metamodel, so the document shows an
+	 * upgraded copy, read-only, until the server's project is migrated (02-engines.md, Vellum engine, Upgrading).
+	 */
+	@Override
+	public boolean isUpgradeNeeded() {
+		return upgradedCopy != null;
+	}
+
+	/**
+	 * Shows the model upgraded by Cambium in place of the checked-out one, which stays as the server holds it.
+	 *
+	 * @throws EDocumentException EDOC-202 if the upgrade's progress was cancelled; EDOC-204 if Cambium finds the
+	 *                            version newer than any it knows; EDOC-203 if the upgrade failed
+	 */
+	void showUpgraded(XmiUpgrading.Upgrade upgrade, Monitor monitor) throws EDocumentException {
+		URI uri = getURI();
+		try {
+			XMIResource copy = new XMIResourceImpl(uri);
+			copy.getContents().addAll(EcoreUtil.copyAll(handle.resource().getContents()));
+			ByteArrayOutputStream xmi = new ByteArrayOutputStream();
+			copy.save(xmi, null);
+			InputStream upgradedXmi = upgrade.upgrader().upgradeModel(new ByteArrayInputStream(xmi.toByteArray()), uri,
+					upgrade.from(), upgrade.to(), monitor);
+			Resource upgraded = new XMIResourceImpl(uri);
+			new ResourceSetImpl().getResources().add(upgraded);
+			try (InputStream in = upgradedXmi) {
+				upgraded.load(in, null);
+			}
+			if (upgraded.getContents().isEmpty()) {
+				throw new IOException("the upgraded model has no root element");
+			}
+			this.upgrade = upgrade;
+			this.upgradedCopy = upgraded;
+		} catch (MigrationCancelledException e) {
+			// Cancelling the upgrade's progress is declining it, as Cancel at the question is.
+			throw engine.diagnostic(EDocumentError.UPGRADE_NEEDED, uri).value("from", upgrade.fromVersion())
+					.value("to", upgrade.toVersion()).cause(e).toException();
+		} catch (NewerVersionException e) {
+			throw engine.diagnostic(EDocumentError.NEWER_VERSION, uri)
+					.value("version", XmiUpgrading.version(e.getContentType())).cause(e).toException();
+		} catch (Exception e) {
+			throw engine.diagnostic(EDocumentError.UPGRADE_FAILED, uri).value("from", upgrade.fromVersion())
+					.value("to", upgrade.toVersion()).value("detail", XmiUpgrading.failureDetail(e)).cause(e)
+					.toException();
+		}
 	}
 
 	@Override
@@ -173,6 +238,71 @@ public final class VellumDocument implements EDocument {
 	@Override
 	public boolean isReadOnly() {
 		return readOnly;
+	}
+
+	/**
+	 * The Pending commit overlay (04-icons.md): true while the local copy holds changes the server hasn't
+	 * received, saved or not. Answers from the local copy, without asking the server.
+	 */
+	public boolean isCommitNeeded() {
+		return open && !handle.space().pendingOperations().isEmpty();
+	}
+
+	/**
+	 * The Conflict overlay (04-icons.md): true from an Update or Sync that failed with EDOC-702 until the
+	 * conflicts are resolved (SH-09) or another Commit, Update or Sync clears them.
+	 */
+	public boolean hasConflicts() {
+		return open && !conflicts.isEmpty();
+	}
+
+	/**
+	 * Whether the server holds the document's project: false for a document New made without sharing until
+	 * {@link #share} (02-engines.md, Vellum engine, Checkout and Share). Answers without asking the server.
+	 */
+	public boolean isShared() {
+		return handle.isShared();
+	}
+
+	/**
+	 * Share (OFF-01): publishes a document that exists only in the local workspace to its server, as the project's
+	 * first version, with its attachment content (SH-05), and keeps the local copy. If the server already has a
+	 * project of that name, the warning handler is asked whether to replace its content (EDOC-103); replacing
+	 * commits the document as that project's next version. Does nothing for a document that is already shared.
+	 *
+	 * @throws EDocumentException EDOC-402 if read-only; EDOC-103 if replacing was cancelled; EDOC-501, EDOC-502,
+	 *                            EDOC-601 or EDOC-603 if the server can't be used; EDOC-401 otherwise. The document
+	 *                            stays local, with its changes, in every case.
+	 */
+	public void share(Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		checkWritable();
+		if (handle.isShared()) {
+			return;
+		}
+		keep();
+		connect(options);
+		boolean exists;
+		try {
+			exists = engine.server(address, options).client.listProjects().contains(address.project());
+		} catch (RuntimeException e) {
+			throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
+		}
+		if (exists) {
+			Map<String, Object> withContent = new HashMap<>(options == null ? this.options : options);
+			withContent.put(EDocumentAttachments.OPTION_CONTENT_SOURCE, attachments);
+			adopt(engine.publish(address, getRoot(), withContent, monitor));
+		} else {
+			upload();
+			try {
+				handle.share("Shared by Bindery");
+			} catch (RuntimeException e) {
+				throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
+			}
+			forgetSharing();
+			sent();
+			keep();
+		}
+		listeners.fire(l -> l.committed(this));
 	}
 
 	@Override
@@ -221,14 +351,24 @@ public final class VellumDocument implements EDocument {
 		Map<String, Object> withContent = new HashMap<>(options == null ? this.options : options);
 		withContent.put(EDocumentAttachments.OPTION_CONTENT_SOURCE, attachments);
 		EDocument created = engine.create(target.toURI(), getRoot(), withContent, monitor);
-		VellumDocument copy = (VellumDocument) created;
-		// The new document's handle becomes this document's: the editors keep the same document object.
+		adopt((VellumDocument) created);
+		listeners.fire(l -> l.saved(this));
+	}
+
+	/**
+	 * Takes over {@code copy}'s project, which then closes: the editors keep the same document object, now showing
+	 * the copy's project.
+	 */
+	private void adopt(VellumDocument copy) {
 		URI from = getURI();
+		VellumAddress target = copy.address;
 		EmfWorkspaceProject old = handle;
 		Resource oldResource = old.resource();
 		handle = copy.handle;
 		nsURI = copy.nsURI;
 		address = target;
+		upgrade = null; // Save As... stored the upgraded copy: the new project is at the current version
+		upgradedCopy = null;
 		copy.handOver();
 		oldResource.eAdapters().remove(stateWatcher);
 		resourceSet.getResources().remove(oldResource);
@@ -239,7 +379,6 @@ public final class VellumDocument implements EDocument {
 		stack().flush();
 		old.close();
 		engine.moved(from, this);
-		listeners.fire(l -> l.saved(this));
 	}
 
 	/** Save On... (SPI-09): see {@link com.humanfactor.bindery.core.EDocumentEngines#saveOn}. */
@@ -274,11 +413,13 @@ public final class VellumDocument implements EDocument {
 	 *
 	 * @throws EDocumentException EDOC-402 if read-only; EDOC-703 if the server has newer versions, so the user runs
 	 *                            Update first; EDOC-405 if the server found the model invalid; EDOC-705 if the local
-	 *                            copy is from another history; EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603;
-	 *                            EDOC-401 otherwise. The changes stay pending in every case.
+	 *                            copy is from another history; EDOC-706 if the document was never shared; EDOC-501,
+	 *                            EDOC-502, EDOC-503, EDOC-601 or EDOC-603; EDOC-401 otherwise. The changes stay
+	 *                            pending in every case.
 	 */
 	public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
+		checkShared();
 		keep();
 		connect(options);
 		upload();
@@ -315,11 +456,12 @@ public final class VellumDocument implements EDocument {
 	 * changes leaves the copy untouched and fails with EDOC-702; {@link #getConflicts()} then lists them, and
 	 * resolving them merges the newer versions in (SH-09).
 	 *
-	 * @throws EDocumentException EDOC-702 on conflicts; EDOC-705, EDOC-501, EDOC-502, EDOC-503, EDOC-601 or
-	 *                            EDOC-603; EDOC-301 otherwise
+	 * @throws EDocumentException EDOC-702 on conflicts; EDOC-706 if the document was never shared; EDOC-705,
+	 *                            EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603; EDOC-301 otherwise
 	 */
 	public void update(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkOpen();
+		checkShared();
 		connect(options);
 		UpdateResult result;
 		try {
@@ -340,6 +482,9 @@ public final class VellumDocument implements EDocument {
 			if (!readOnly) {
 				keep();
 			}
+			if (upgrade != null) {
+				showUpgraded(upgrade, monitor); // the newer versions, upgraded in turn
+			}
 			listeners.fire(l -> l.updated(this));
 		}
 		}
@@ -352,6 +497,7 @@ public final class VellumDocument implements EDocument {
 	 */
 	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
+		checkShared();
 		keep();
 		connect(options);
 		upload();
@@ -590,7 +736,8 @@ public final class VellumDocument implements EDocument {
 				for (EmfConflict.Feature feature : conflict.features()) {
 					features.add(new EDocumentConflict.FeatureConflict(feature.feature(), feature.mine(), feature.theirs()));
 				}
-				result.add(new EDocumentConflict(conflict.element(), conflict.deletedByThem(), features));
+				result.add(new EDocumentConflict(conflict.element(), conflict.deletedByThem(), features,
+						conflict.linked()));
 			}
 			return result;
 		}
@@ -638,6 +785,13 @@ public final class VellumDocument implements EDocument {
 	private void checkOpen() {
 		if (!open) {
 			throw new IllegalStateException("The document is closed: " + getURI());
+		}
+	}
+
+	/** EDOC-706 for Commit, Update and Sync of a document the server doesn't hold yet. */
+	private void checkShared() throws EDocumentException {
+		if (!handle.isShared()) {
+			throw engine.diagnostic(EDocumentError.NOT_SHARED, getURI()).value("server", address.server()).toException();
 		}
 	}
 

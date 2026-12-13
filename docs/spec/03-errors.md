@@ -1,6 +1,6 @@
 # Error catalog (SPI-07)
 
-Every engine reports persistence failures with the 36 codes below, so applications handle the same situation the same way on any engine. This catalog is a first draft. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
+Every engine reports persistence failures with the 39 codes below, so applications handle the same situation the same way on any engine. This catalog is a first draft. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
 
 ## Rules for every error
 
@@ -24,6 +24,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-105 | Already open | Info | All | {uri} is already open. | Switch to the open editor |
 | EDOC-106 | Branch not found | Error | CDO | Branch {branch} of {uri} was not found. | Choose another branch |
 | EDOC-107 | Branch exists | Error | CDO | {uri} already has a branch named {branch}. | Choose another name |
+| EDOC-108 | No local copy | Error | Offline | There's no local copy of {uri}. | Check it out from {server} |
 
 ## Content type and migration (2xx)
 
@@ -81,6 +82,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-703 | Out of date | Error | Offline | {uri} is behind the server. | Update, then commit |
 | EDOC-704 | Locked | Error | CDO | {element} in {uri} is locked by {user}. | Wait, or ask {user} to release it |
 | EDOC-705 | Different history | Error | Offline | Your local copy of {uri} isn't a copy of what {server} holds. Nothing was sent. | Save On... a local file to keep your changes, then open the document from {server} again |
+| EDOC-706 | Not shared | Error | Offline | {uri} isn't on {server} yet. Nothing was sent. | Share it, then commit |
 
 ## Moving between engines (8xx)
 

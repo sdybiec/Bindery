@@ -41,6 +41,7 @@ import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentNamespace;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
+import com.humanfactor.bindery.engine.xmi.XmiUpgrading;
 import com.humanfactor.emf.repository.client.health.TransportFailures;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
@@ -66,6 +67,21 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 
 	/** The engine's short ID. */
 	public static final String ID = "vellum";
+
+	/**
+	 * Whether Open checks a project out when there is no local copy (02-engines.md, Vellum engine, Checkout and
+	 * Share): a {@link Boolean}, {@code true} by default. With {@code false}, Open of a model with no local copy fails
+	 * with EDOC-108, and the application checks it out with {@link #checkout}. Overrides
+	 * {@link #setCheckoutOnOpen} for one call.
+	 */
+	public static final String OPTION_CHECKOUT_ON_OPEN = "com.humanfactor.bindery.engine.vellum.checkoutOnOpen";
+
+	/**
+	 * Whether New shares the new project on the server (02-engines.md, Vellum engine, Checkout and Share): a
+	 * {@link Boolean}, {@code true} by default. With {@code false}, New makes a document that exists only in the local
+	 * workspace until {@link VellumDocument#share}. Overrides {@link #setShareOnNew} for one call.
+	 */
+	public static final String OPTION_SHARE_ON_NEW = "com.humanfactor.bindery.engine.vellum.shareOnNew";
 
 	/** How long a call waits for the server before failing with EDOC-603. */
 	static final Duration TIMEOUT = Duration.ofSeconds(30);
@@ -101,6 +117,9 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	/** The credential provider New or Open last gave, for the namespace, whose calls take no options. */
 	private EDocumentCredentialProvider lastProvider;
 	private final VellumNamespace namespace = new VellumNamespace(this);
+	private boolean checkoutOnOpen = true;
+	private final Supplier<XmiUpgrading> upgrading;
+	private boolean shareOnNew = true;
 
 	/**
 	 * Creates the engine for the shared registry, connecting over HTTP, with its workspace in the bundle's data area;
@@ -117,9 +136,22 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	 */
 	public VellumDocumentEngine(Supplier<EDocumentEngines> engines, Connector connector,
 			Supplier<Path> workspaceFolder) {
+		this(engines, connector, workspaceFolder, XmiUpgrading::getDefault);
+	}
+
+	/**
+	 * @param engines         the registry Save On... uses to find the target engine
+	 * @param connector       how to reach servers
+	 * @param workspaceFolder the local workspace folder, asked for when a document first needs it
+	 * @param upgrading       the Cambium upgraders Open asks whether a project needs an upgrade (SPI-05); the XMI
+	 *                        engine's, by default
+	 */
+	public VellumDocumentEngine(Supplier<EDocumentEngines> engines, Connector connector,
+			Supplier<Path> workspaceFolder, Supplier<XmiUpgrading> upgrading) {
 		this.engines = engines;
 		this.connector = connector;
 		this.workspaceFolder = workspaceFolder;
+		this.upgrading = upgrading;
 	}
 
 	@Override
@@ -164,6 +196,37 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		serverRoots.add(address.serverAddress().toURI());
 	}
 
+	/**
+	 * Sets whether Open checks a project out when there is no local copy, for calls that don't pass
+	 * {@link #OPTION_CHECKOUT_ON_OPEN}. {@code true} at first.
+	 */
+	public synchronized void setCheckoutOnOpen(boolean checkoutOnOpen) {
+		this.checkoutOnOpen = checkoutOnOpen;
+	}
+
+	/** @return whether Open checks a project out when there is no local copy and no option says otherwise */
+	public synchronized boolean isCheckoutOnOpen() {
+		return checkoutOnOpen;
+	}
+
+	/**
+	 * Sets whether New shares the new project on the server, for calls that don't pass {@link #OPTION_SHARE_ON_NEW}.
+	 * {@code true} at first.
+	 */
+	public synchronized void setShareOnNew(boolean shareOnNew) {
+		this.shareOnNew = shareOnNew;
+	}
+
+	/** @return whether New shares the new project when no option says otherwise */
+	public synchronized boolean isShareOnNew() {
+		return shareOnNew;
+	}
+
+	private static boolean flag(Map<String, ?> options, String key, boolean otherwise) {
+		Object value = options == null ? null : options.get(key);
+		return value instanceof Boolean b ? b : otherwise;
+	}
+
 	synchronized List<URI> servers() {
 		return new ArrayList<>(serverRoots);
 	}
@@ -173,6 +236,10 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	 * package namespace URI as the project's metamodel, and keeps the local copy. If the project already exists, the
 	 * warning handler is asked whether to replace it (EDOC-103); replacing commits the new content as the project's
 	 * next version.
+	 * <p>
+	 * When sharing on New is off ({@link #OPTION_SHARE_ON_NEW}), the document exists only in the local workspace,
+	 * without the server, until {@link VellumDocument#share}; the warning handler is asked first if a local copy is
+	 * already there (EDOC-103).
 	 *
 	 * @throws EDocumentException EDOC-102 if {@code uri} is not a Vellum document address; EDOC-101 if its model
 	 *                            segment isn't the project ID; EDOC-103 if replacing was cancelled; EDOC-501,
@@ -189,6 +256,20 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		if (open != null) {
 			throw new IllegalStateException("The document is open: " + address.toURI());
 		}
+		VellumDocument document = flag(options, OPTION_SHARE_ON_NEW, shareOnNew)
+				? publish(address, root, options, monitor)
+				: createLocal(address, root, options);
+		opened(document);
+		return document;
+	}
+
+	/**
+	 * Shares a new project at {@code address} seeded with a copy of {@code root}, or replaces an existing project's
+	 * content after asking (EDOC-103), and keeps the local copy; the document isn't registered as open.
+	 */
+	VellumDocument publish(VellumAddress address, EObject root, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
+		URI uri = address.toURI();
 		Server server = signIn(address, options);
 		EPackage metamodel = root.eClass().getEPackage();
 		EmfWorkspaceProject handle;
@@ -219,20 +300,59 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			document.dispose();
 			throw e;
 		}
-		opened(document);
 		return document;
+	}
+
+	/** New without sharing: a project in the local workspace only, written as the local copy. */
+	private VellumDocument createLocal(VellumAddress address, EObject root, Map<String, ?> options)
+			throws EDocumentException {
+		URI uri = address.toURI();
+		if (hasLocalCopy(address)) {
+			EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
+		}
+		EPackage metamodel = root.eClass().getEPackage();
+		EmfWorkspaceProject handle;
+		try {
+			handle = server(address, options).workspace(metamodel.getNsURI()).createLocal(address.project(), seed(root),
+					metamodel);
+		} catch (RuntimeException e) {
+			throw failure(e, address, EDocumentError.SAVE_FAILED, "write");
+		}
+		VellumDocument document = new VellumDocument(this, address, handle, metamodel.getNsURI(), options, false);
+		try {
+			if (options != null && options.get(EDocumentAttachments.OPTION_CONTENT_SOURCE) instanceof EDocumentAttachments source) {
+				document.attachments().setSource(source);
+			}
+			document.keep();
+		} catch (EDocumentException | RuntimeException e) {
+			document.dispose();
+			throw e;
+		}
+		return document;
+	}
+
+	private boolean hasLocalCopy(VellumAddress address) {
+		try {
+			return workspace().find(address).isPresent();
+		} catch (RuntimeException e) {
+			return true; // a record that can't be read is still a copy the user may want
+		}
 	}
 
 	/**
 	 * Open (SPI-03): resumes the local copy if there is one, with its saved changes pending, or checks the project
 	 * out and keeps a local copy. When the server can't be reached, the local copy opens as last saved (OFF-01); the
-	 * first Commit, Update or Sync then confirms its history with the server (EDOC-705). If the document is already
-	 * open, returns the open document (EDOC-105).
+	 * first Commit, Update or Sync then confirms its history with the server (EDOC-705). A local copy that was never
+	 * shared opens without the server. If the document is already open, returns the open document (EDOC-105).
+	 * <p>
+	 * When checking out on Open is off ({@link #OPTION_CHECKOUT_ON_OPEN}), a model with no local copy fails with
+	 * EDOC-108; {@link #checkout} checks it out.
 	 *
-	 * @throws EDocumentException EDOC-102 or EDOC-101 for an address the engine can't open; EDOC-101 if the server
-	 *                            has no such project; EDOC-201 if its metamodel isn't installed; EDOC-302 if it has
-	 *                            no root element; EDOC-501, EDOC-502, EDOC-601 or EDOC-603 if the server can't be
-	 *                            used and there is no local copy; EDOC-301 otherwise
+	 * @throws EDocumentException EDOC-102 or EDOC-101 for an address the engine can't open; EDOC-108 if there is no
+	 *                            local copy and checking out on Open is off; EDOC-101 if the server has no such
+	 *                            project; EDOC-201 if its metamodel isn't installed; EDOC-302 if it has no root
+	 *                            element; EDOC-501, EDOC-502, EDOC-601 or EDOC-603 if the server can't be used and
+	 *                            there is no local copy; EDOC-301 otherwise
 	 */
 	@Override
 	public synchronized EDocument open(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
@@ -248,55 +368,107 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		} catch (RuntimeException e) {
 			kept = Optional.empty(); // an unreadable record: check out again rather than trust the copy
 		}
-		EmfWorkspaceProject handle;
-		String nsURI;
 		if (kept.isPresent()) {
-			nsURI = kept.get().nsURI();
-			EPackage metamodel = metamodel(nsURI, address);
+			String nsURI = kept.get().nsURI();
+			XmiUpgrading.Upgrade upgrade = upgradeFor(nsURI, address, options, readOnly);
+			EPackage metamodel = upgrade == null ? metamodel(nsURI, address) : sourcePackage(upgrade, address);
 			Server server = server(address, options);
-			try {
-				signIn(address, options);
-			} catch (EDocumentException e) {
-				if (e.getError() != EDocumentError.SERVER_UNREACHABLE && e.getError() != EDocumentError.TIMED_OUT) {
-					throw e;
+			if (kept.get().copy().version() != null) {
+				try {
+					signIn(address, options);
+				} catch (EDocumentException e) {
+					if (e.getError() != EDocumentError.SERVER_UNREACHABLE && e.getError() != EDocumentError.TIMED_OUT) {
+						throw e;
+					}
+					// Offline: the copy opens from the file alone (02-engines.md, Vellum engine, Actions).
 				}
-				// Offline: the copy opens from the file alone (02-engines.md, Vellum engine, Actions).
 			}
+			EmfWorkspaceProject handle;
 			try {
 				Resumed resumed = server.workspace(nsURI).resume(address.project(), metamodel, kept.get().copy());
 				handle = resumed.project();
 			} catch (RuntimeException e) {
 				throw failure(e, address, EDocumentError.UNREADABLE, "read");
 			}
-		} else {
-			Server server = signIn(address, options);
-			try {
-				if (!server.client.listProjects().contains(address.project())) {
-					throw diagnostic(EDocumentError.NOT_FOUND, uri).toException();
-				}
-				nsURI = server.client.metamodelOf(address.project());
-			} catch (EDocumentException e) {
-				throw e;
-			} catch (RuntimeException e) {
-				throw failure(e, address, EDocumentError.UNREADABLE, "read");
-			}
-			if (nsURI == null) {
-				throw diagnostic(EDocumentError.UNREADABLE, uri)
-						.value("detail", "the server records no metamodel for the project").toException();
-			}
-			EPackage metamodel = metamodel(nsURI, address);
-			try {
-				handle = server.workspace(nsURI).checkout(address.project(), metamodel);
-			} catch (RuntimeException e) {
-				throw failure(e, address, EDocumentError.UNREADABLE, "read");
-			}
+			return opened(address, handle, nsURI, options, readOnly || upgrade != null, false, upgrade, monitor);
 		}
+		if (!flag(options, OPTION_CHECKOUT_ON_OPEN, checkoutOnOpen)) {
+			throw diagnostic(EDocumentError.NO_LOCAL_COPY, uri).value("server", address.server()).toException();
+		}
+		return checkOut(address, options, readOnly, monitor);
+	}
+
+	/**
+	 * Checkout (OFF-01): checks the project out from the server into the local workspace and opens it, whether or not
+	 * Open would (02-engines.md, Vellum engine, Checkout and Share). A local copy already there is replaced after
+	 * asking (EDOC-103), losing its saved changes that weren't committed.
+	 *
+	 * @throws IllegalStateException if the document is open
+	 * @throws EDocumentException    EDOC-102 or EDOC-101 for an address the engine can't open; EDOC-103 if replacing
+	 *                               the local copy was cancelled; otherwise as {@link #open} when it checks out
+	 */
+	public synchronized EDocument checkout(URI uri, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
+		VellumAddress address = checkAddress(uri);
+		if (openDocuments.containsKey(address.toURI())) {
+			throw new IllegalStateException("The document is open: " + address.toURI());
+		}
+		if (hasLocalCopy(address)) {
+			EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
+		}
+		boolean readOnly = options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
+		return checkOut(address, options, readOnly, monitor);
+	}
+
+	private VellumDocument checkOut(VellumAddress address, Map<String, ?> options, boolean readOnly, Monitor monitor)
+			throws EDocumentException {
+		URI uri = address.toURI();
+		Server server = signIn(address, options);
+		String nsURI;
+		try {
+			if (!server.client.listProjects().contains(address.project())) {
+				throw diagnostic(EDocumentError.NOT_FOUND, uri).toException();
+			}
+			nsURI = server.client.metamodelOf(address.project());
+		} catch (EDocumentException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			throw failure(e, address, EDocumentError.UNREADABLE, "read");
+		}
+		if (nsURI == null) {
+			throw diagnostic(EDocumentError.UNREADABLE, uri)
+					.value("detail", "the server records no metamodel for the project").toException();
+		}
+		XmiUpgrading.Upgrade upgrade = upgradeFor(nsURI, address, options, readOnly);
+		EPackage metamodel = upgrade == null ? metamodel(nsURI, address) : sourcePackage(upgrade, address);
+		EmfWorkspaceProject handle;
+		try {
+			handle = server.workspace(nsURI).checkout(address.project(), metamodel);
+		} catch (RuntimeException e) {
+			throw failure(e, address, EDocumentError.UNREADABLE, "read");
+		}
+		// An upgraded copy is read-only and keeps no local copy: the stored version is the server's to migrate.
+		boolean shown = readOnly || upgrade != null;
+		return opened(address, handle, nsURI, options, shown, !shown, upgrade, monitor);
+	}
+
+	private VellumDocument opened(VellumAddress address, EmfWorkspaceProject handle, String nsURI,
+			Map<String, ?> options, boolean readOnly, boolean keep) throws EDocumentException {
+		return opened(address, handle, nsURI, options, readOnly, keep, null, null);
+	}
+
+	private VellumDocument opened(VellumAddress address, EmfWorkspaceProject handle, String nsURI,
+			Map<String, ?> options, boolean readOnly, boolean keep, XmiUpgrading.Upgrade upgrade, Monitor monitor)
+			throws EDocumentException {
 		VellumDocument document = new VellumDocument(this, address, handle, nsURI, options, readOnly);
 		try {
 			if (document.getRoot() == null) {
-				throw diagnostic(EDocumentError.MISSING_ROOT, uri).toException();
+				throw diagnostic(EDocumentError.MISSING_ROOT, address.toURI()).toException();
 			}
-			if (kept.isEmpty() && !readOnly) {
+			if (upgrade != null) {
+				document.showUpgraded(upgrade, monitor);
+			}
+			if (keep) {
 				document.keep();
 			}
 		} catch (EDocumentException | RuntimeException e) {
@@ -361,6 +533,55 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 
 	EDocumentDiagnostic.Builder diagnostic(EDocumentError error, URI uri) {
 		return EDocumentDiagnostic.of(error).document(uri, getDisplayName(uri)).engine(ID);
+	}
+
+	// --- Upgrading (SPI-05) ---
+
+	/**
+	 * The upgrade a project stored under {@code nsURI} needs, or {@code null} if it is current or no Cambium upgrader
+	 * knows it. Asks first (EDOC-202) unless the document opens read-only anyway: the engine only offers the upgraded
+	 * copy, read-only, because the server refuses a commit under another metamodel until the project is migrated there
+	 * (02-engines.md, Vellum engine, Upgrading).
+	 *
+	 * @throws EDocumentException EDOC-204 if the version is newer than any the upgraders know; EDOC-202 if the user
+	 *                            declined
+	 */
+	private XmiUpgrading.Upgrade upgradeFor(String nsURI, VellumAddress address, Map<String, ?> options,
+			boolean readOnly) throws EDocumentException {
+		XmiUpgrading upgrading = this.upgrading.get();
+		if (upgrading == null || upgrading.isEmpty()) {
+			return null;
+		}
+		String newer = upgrading.newerVersion(nsURI);
+		if (newer != null) {
+			throw diagnostic(EDocumentError.NEWER_VERSION, address.toURI()).value("version", newer).toException();
+		}
+		XmiUpgrading.Upgrade upgrade = upgrading.find(nsURI);
+		if (upgrade != null && !readOnly) {
+			EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.UPGRADE_NEEDED, address.toURI())
+					.value("from", upgrade.fromVersion()).value("to", upgrade.toVersion()).build());
+		}
+		return upgrade;
+	}
+
+	/**
+	 * @return the root package of the version {@code upgrade} starts from, which the project is checked out under
+	 * @throws EDocumentException EDOC-201 if neither the upgrader nor the package registry has it
+	 */
+	private EPackage sourcePackage(XmiUpgrading.Upgrade upgrade, VellumAddress address) throws EDocumentException {
+		EPackage.Registry packages = new org.eclipse.emf.ecore.impl.EPackageRegistryImpl(EPackage.Registry.INSTANCE);
+		try {
+			upgrade.registerSourcePackages(packages);
+		} catch (com.humanfactor.emf.upgrade.NewerVersionException e) {
+			throw diagnostic(EDocumentError.NEWER_VERSION, address.toURI())
+					.value("version", XmiUpgrading.version(e.getContentType())).cause(e).toException();
+		}
+		EPackage source = packages.getEPackage(upgrade.from());
+		if (source == null) {
+			throw diagnostic(EDocumentError.UNKNOWN_CONTENT_TYPE, address.toURI()).value("nsUri", upgrade.from())
+					.toException();
+		}
+		return source;
 	}
 
 	/** @return the metamodel registered for {@code nsURI} */

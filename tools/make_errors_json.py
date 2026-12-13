@@ -27,7 +27,8 @@ for line in open(src, encoding="utf-8"):
         "severity": sev.lower(),
         "engines": ENGINES[eng],
         "message": msg,
-        "placeholders": sorted(set(re.findall(r"\{(\w+)(?::[^}]*)?\}", msg))),
+        # Message and recovery are both filled from the same values (SPI-07), so both name placeholders.
+        "placeholders": sorted(set(re.findall(r"\{(\w+)(?::[^}]*)?\}", msg + " " + rec))),
         "recovery": rec,
     })
 

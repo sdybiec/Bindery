@@ -140,9 +140,13 @@ public class EDocumentEditorSupport {
 		if (adapterFactories != null) {
 			options.put(EDocument.OPTION_ADAPTER_FACTORY_PROVIDER, adapterFactories);
 		}
+		// A failure on the editor's document offers Resolve... where it left conflicts to resolve (SH-09).
+		EDocumentEditorSupport[] made = new EDocumentEditorSupport[1];
 		EDocumentEditorSupport support = new EDocumentEditorSupport(EDocumentEngines.getDefault(),
-				EDocumentDialogs.locationChooser(shell), EDocumentDialogs.closeConfirmer(shell), options, e -> EDocumentDialogs.showError(shell.get(), e),
+				EDocumentDialogs.locationChooser(shell), EDocumentDialogs.closeConfirmer(shell), options,
+				e -> EDocumentDialogs.showError(shell.get(), e, made[0] == null ? null : made[0].getDocument()),
 				() -> PlatformUI.isWorkbenchRunning() && PlatformUI.getWorkbench().isClosing());
+		made[0] = support;
 		support.setRecentDocuments(EDocumentRecentDocuments.getDefault());
 		return support;
 	}

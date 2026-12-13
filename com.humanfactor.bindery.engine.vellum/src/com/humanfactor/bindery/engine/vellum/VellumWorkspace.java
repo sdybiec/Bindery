@@ -38,6 +38,9 @@ final class VellumWorkspace {
 	/** The copy's file name in a project's folder. */
 	static final String COPY = "model.xmi";
 
+	/** The record's version for a copy that was never shared: it has no version on any server. */
+	static final String LOCAL = "local";
+
 	/** The record's file name in a project's folder. */
 	static final String RECORD = "model.record";
 
@@ -69,6 +72,9 @@ final class VellumWorkspace {
 			if (version.isEmpty() || nsURI == null) {
 				return Optional.empty();
 			}
+			if (LOCAL.equals(version)) {
+				return Optional.of(new Kept(new KeptCopy(address.project(), null, folder.resolve(COPY), null), nsURI));
+			}
 			return Optional.of(new Kept(new KeptCopy(address.project(), VersionId.of(version), folder.resolve(COPY),
 					lineage), nsURI));
 		} catch (IOException e) {
@@ -78,7 +84,7 @@ final class VellumWorkspace {
 
 	/**
 	 * Save: writes {@code handle}'s model and the operations it holds that the server hasn't received, then the
-	 * record.
+	 * record. A project that was never shared records {@link #LOCAL} as its version.
 	 *
 	 * @throws IOException          if a file could not be written
 	 * @throws UncheckedIOException if EMFStore-NG could not write the copy
@@ -90,7 +96,8 @@ final class VellumWorkspace {
 		Files.deleteIfExists(record);
 		KeptCopy kept = handle.keepWithPending(folder.resolve(COPY));
 		Path partial = folder.resolve(RECORD + ".part");
-		Files.writeString(partial, kept.version().value() + "\n" + (kept.lineage() == null ? "" : kept.lineage()) + "\n"
+		String version = kept.version() == null ? LOCAL : kept.version().value();
+		Files.writeString(partial, version + "\n" + (kept.lineage() == null ? "" : kept.lineage()) + "\n"
 				+ nsURI + "\n", StandardCharsets.UTF_8);
 		Files.move(partial, record, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 	}

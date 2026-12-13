@@ -384,7 +384,9 @@ class VellumDocumentEngineTest {
 
 		assertEquals(List.of("One", "Saved, not committed"), titles(again));
 		assertFalse(again.isSaveNeeded());
+		assertTrue(((VellumDocument) again).isCommitNeeded(), "Pending commit (04-icons.md)");
 		((VellumDocument) again).commit(null, null);
+		assertFalse(((VellumDocument) again).isCommitNeeded());
 		EDocument seen = other.open(uri(), signedIn(), null);
 		assertEquals(List.of("One", "Saved, not committed"), titles(seen));
 	}
@@ -652,8 +654,10 @@ class VellumDocumentEngineTest {
 		((VellumDocument) theirs).commit(null, null);
 		set(mine, mine.getRoot(), NAME, "Mine");
 		assertEquals(List.of(), mine.getConflicts().getConflicts(), "nothing known before an Update");
+		assertFalse(((VellumDocument) mine).hasConflicts());
 
 		assertThrows(EDocumentException.class, () -> ((VellumDocument) mine).update(null, null));
+		assertTrue(((VellumDocument) mine).hasConflicts(), "Conflict (04-icons.md)");
 
 		List<EDocumentConflict> conflicts = mine.getConflicts().getConflicts();
 		assertEquals(1, conflicts.size(), conflicts::toString);
@@ -688,6 +692,7 @@ class VellumDocumentEngineTest {
 		assertEquals("Theirs", name(mine));
 		assertEquals(List.of("One", "Mine too"), titles(mine), "my change in no conflict is kept");
 		assertEquals(List.of(), mine.getConflicts().getConflicts());
+		assertFalse(((VellumDocument) mine).hasConflicts());
 		assertEquals(EDocumentObjectState.CHANGED, mine.getObjectState(mine.getRoot()),
 				"no longer in conflict; the issue I added is still a change to it");
 		assertEquals(List.of("updated"), heard);
@@ -808,6 +813,159 @@ class VellumDocumentEngineTest {
 		assertTrue(engine.getNamespace().getChildren(root).contains(uri()));
 		assertTrue(engine.getNamespace().exists(uri()));
 		assertFalse(engine.getNamespace().exists(uri("no-such-project")));
+	}
+
+	// --- Checkout and Share (OFF-01) ---
+
+	static Map<String, Object> with(Map<String, Object> options, String key, Object value) {
+		Map<String, Object> all = new java.util.HashMap<>(options);
+		all.put(key, value);
+		return all;
+	}
+
+	@Test
+	void off01_withCheckoutOnOpenOffOpenWithoutALocalCopyFailsWithEdoc108() throws Exception {
+		engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		other.setCheckoutOnOpen(false);
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> other.open(uri(), signedIn(), null));
+		assertEquals(EDocumentError.NO_LOCAL_COPY, error(e));
+		assertEquals(host(), e.getDiagnostic().getValues().get("server"));
+
+		// The option overrides the engine's setting for one call.
+		assertEquals(List.of("One"),
+				titles(other.open(uri(), with(signedIn(), VellumDocumentEngine.OPTION_CHECKOUT_ON_OPEN, true), null)));
+	}
+
+	@Test
+	void off01_checkoutChecksOutAndLaterOpensResumeTheLocalCopy() throws Exception {
+		engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		other.setCheckoutOnOpen(false);
+
+		EDocument checkedOut = other.checkout(uri(), signedIn(), null);
+		assertEquals(List.of("One"), titles(checkedOut));
+		add(checkedOut, issue("Mine"));
+		checkedOut.save(null, null);
+		assertThrows(IllegalStateException.class, () -> other.checkout(uri(), signedIn(), null), "open");
+		checkedOut.close(UnsavedChanges.DISCARD, null, null);
+
+		assertEquals(List.of("One", "Mine"), titles(other.open(uri(), signedIn(), null)), "the local copy");
+	}
+
+	@Test
+	void off01_checkoutOverALocalCopyAsksAndReplacesIt() throws Exception {
+		EDocument document = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		add(document, issue("Saved, not committed"));
+		document.save(null, null);
+		document.close(UnsavedChanges.DISCARD, null, null);
+
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> engine.checkout(uri(), signedIn(Decision.CANCEL, asked), null));
+		assertEquals(EDocumentError.ALREADY_EXISTS, error(e));
+		assertEquals(List.of(EDocumentError.ALREADY_EXISTS), asked.stream().map(EDocumentDiagnostic::getError).toList());
+
+		EDocument fresh = engine.checkout(uri(), signedIn(Decision.CONTINUE, asked), null);
+		assertEquals(List.of("One"), titles(fresh), "the server's version replaced the local copy");
+		assertFalse(((VellumDocument) fresh).isCommitNeeded());
+	}
+
+	@Test
+	void off01_withShareOnNewOffNewStaysLocalUntilShare() throws Exception {
+		engine.setShareOnNew(false);
+		VellumDocument document = (VellumDocument) engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+
+		assertFalse(document.isShared());
+		assertFalse(engine.getNamespace().exists(uri()), "nothing on the server");
+		EDocumentException commit = assertThrows(EDocumentException.class, () -> document.commit(null, null));
+		assertEquals(EDocumentError.NOT_SHARED, error(commit));
+		assertEquals(host(), commit.getDiagnostic().getValues().get("server"));
+		assertEquals(EDocumentError.NOT_SHARED,
+				error(assertThrows(EDocumentException.class, () -> document.update(null, null))));
+		assertEquals(EDocumentError.NOT_SHARED,
+				error(assertThrows(EDocumentException.class, () -> document.sync(null, null))));
+
+		add(document, issue("Two"));
+		List<String> events = new ArrayList<>();
+		document.addListener(new EDocumentListener() {
+			@Override
+			public void committed(EDocument d) {
+				events.add("committed");
+			}
+		});
+		document.share(signedIn(), null);
+
+		assertTrue(document.isShared());
+		assertFalse(document.isSaveNeeded());
+		assertFalse(document.isCommitNeeded());
+		assertEquals(List.of("committed"), events);
+		assertEquals(List.of("One", "Two"), titles(other.open(uri(), signedIn(), null)));
+		// Shared now: Commit sends the next change.
+		add(document, issue("Three"));
+		document.commit(signedIn(), null);
+		EDocument seen = other.open(uri(), signedIn(), null);
+		((VellumDocument) seen).update(signedIn(), null);
+		assertEquals(List.of("One", "Two", "Three"), titles(seen));
+	}
+
+	@Test
+	void off01_aLocalDocumentSavesAndReopensWithoutTheServer() throws Exception {
+		int dead = freePort();
+		VellumDocumentEngine offline = new VellumDocumentEngine(() -> engines,
+				name -> VellumDocumentEngine.HTTP.connect("localhost:" + dead), () -> dir.resolve("mine"));
+		try {
+			Map<String, Object> local = Map.of(VellumDocumentEngine.OPTION_SHARE_ON_NEW, false);
+			EDocument document = offline.create(uri(), tracker("Orders", "One"), local, null);
+			add(document, issue("Two"));
+			document.save(null, null);
+			document.close(UnsavedChanges.DISCARD, null, null);
+
+			EDocument again = offline.open(uri(), Map.of(), null);
+			assertEquals(List.of("One", "Two"), titles(again));
+			assertFalse(((VellumDocument) again).isShared());
+			again.close(UnsavedChanges.DISCARD, null, null);
+		} finally {
+			offline.dispose();
+		}
+
+		// Online, the same local copy shares.
+		VellumDocument online = (VellumDocument) engine.open(uri(), signedIn(), null);
+		online.share(signedIn(), null);
+		assertEquals(List.of("One", "Two"), titles(other.open(uri(), signedIn(), null)));
+	}
+
+	@Test
+	void off01_newLocalOverALocalCopyAsks() throws Exception {
+		Map<String, Object> local = Map.of(VellumDocumentEngine.OPTION_SHARE_ON_NEW, false);
+		engine.create(uri(), tracker("Orders"), local, null).close(UnsavedChanges.DISCARD, null, null);
+
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+		EDocumentException e = assertThrows(EDocumentException.class, () -> engine.create(uri(), tracker("Again"),
+				with(signedIn(Decision.CANCEL, asked), VellumDocumentEngine.OPTION_SHARE_ON_NEW, false), null));
+		assertEquals(EDocumentError.ALREADY_EXISTS, error(e));
+		assertEquals("Orders", name(engine.open(uri(), Map.of(), null)), "the copy is unchanged");
+	}
+
+	@Test
+	void off01_sharingOntoAnExistingProjectAsksAndReplacesItsContent() throws Exception {
+		engine.create(uri(), tracker("Theirs", "Old"), signedIn(), null).close(UnsavedChanges.DISCARD, null, null);
+		VellumDocument document = (VellumDocument) other.create(uri(), tracker("Mine", "New"),
+				Map.of(VellumDocumentEngine.OPTION_SHARE_ON_NEW, false), null);
+
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> document.share(signedIn(Decision.CANCEL, asked), null));
+		assertEquals(EDocumentError.ALREADY_EXISTS, error(e));
+		assertFalse(document.isShared(), "still local");
+
+		document.share(signedIn(Decision.CONTINUE, asked), null);
+		assertTrue(document.isShared());
+		assertSame(document, other.open(uri(), signedIn(), null), "the same document object");
+		assertEquals(List.of("New"), titles(document));
+		EDocument seen = engine.open(uri(), signedIn(), null);
+		((VellumDocument) seen).update(signedIn(), null);
+		assertEquals("Mine", name(seen));
+		assertEquals(List.of("New"), titles(seen));
 	}
 
 	static int freePort() throws Exception {

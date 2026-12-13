@@ -34,6 +34,8 @@
     <module>com.humanfactor.bindery.ui.tests</module>
     <module>com.humanfactor.bindery.engine.cdo.ui</module>
     <module>com.humanfactor.bindery.engine.cdo.ui.tests</module>
+    <module>com.humanfactor.bindery.engine.vellum.ui</module>
+    <module>com.humanfactor.bindery.engine.vellum.ui.tests</module>
     <module>com.humanfactor.bindery.codegen</module>
     <module>com.humanfactor.bindery.codegen.tests</module>
     <module>com.humanfactor.bindery.feature</module>

@@ -12,7 +12,6 @@ package com.humanfactor.bindery.ui;
 import java.net.URL;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 import org.eclipse.core.runtime.CoreException;
@@ -62,18 +61,29 @@ public final class EDocumentImages {
 		/** The document can't be saved in place. */
 		READ_ONLY("ovr_read_only", IDecoration.BOTTOM_LEFT),
 		/** The document uses an older metamodel version. */
-		UPGRADE_NEEDED("ovr_upgrade", IDecoration.TOP_RIGHT),
+		UPGRADE_NEEDED("ovr_upgrade", IDecoration.TOP_RIGHT, 0),
+		/** An Update found conflicts still to resolve (offline engines, SH-09); outranks {@link #UPGRADE_NEEDED}. */
+		CONFLICT("ovr_conflict", IDecoration.TOP_RIGHT, 2),
+		/** Saved locally, not yet committed (offline engines). */
+		PENDING_COMMIT("ovr_pending_commit", IDecoration.BOTTOM_RIGHT, 1),
 		/** You hold a lock in the document (CDO). */
-		LOCKED_BY_YOU("ovr_locked_by_you", IDecoration.BOTTOM_RIGHT),
+		LOCKED_BY_YOU("ovr_locked_by_you", IDecoration.BOTTOM_RIGHT, 0),
 		/** Another user holds a lock in the document (CDO); outranks {@link #LOCKED_BY_YOU}. */
-		LOCKED_BY_OTHERS("ovr_locked_by_others", IDecoration.BOTTOM_RIGHT);
+		LOCKED_BY_OTHERS("ovr_locked_by_others", IDecoration.BOTTOM_RIGHT, 2);
 
 		final String image;
 		final int corner;
+		/** Of two overlays for one corner, the higher rank is drawn. */
+		final int rank;
 
 		DocumentOverlay(String image, int corner) {
+			this(image, corner, 0);
+		}
+
+		DocumentOverlay(String image, int corner, int rank) {
 			this.image = image;
 			this.corner = corner;
+			this.rank = rank;
 		}
 	}
 
@@ -218,24 +228,28 @@ public final class EDocumentImages {
 		if (document == null || !document.isOpen()) {
 			return base;
 		}
-		ImageDescriptor[] overlays = new ImageDescriptor[6];
+		DocumentOverlay[] chosen = new DocumentOverlay[6];
 		if (document.isSaveNeeded()) {
-			put(overlays, DocumentOverlay.UNSAVED);
+			choose(chosen, DocumentOverlay.UNSAVED);
 		}
 		if (document.isReadOnly()) {
-			put(overlays, DocumentOverlay.READ_ONLY);
+			choose(chosen, DocumentOverlay.READ_ONLY);
 		}
 		if (document.isUpgradeNeeded()) {
-			put(overlays, DocumentOverlay.UPGRADE_NEEDED);
+			choose(chosen, DocumentOverlay.UPGRADE_NEEDED);
 		}
 		EDocumentOverlayProvider provider = overlayProvider(document.getEngine().getId());
 		if (provider != null) {
-			Set<DocumentOverlay> given = provider.getOverlays(document);
-			for (DocumentOverlay overlay : given) {
-				// Locked by someone else outranks Locked by you: it is the lock that refuses a commit (EDOC-704).
-				if (overlay != DocumentOverlay.LOCKED_BY_YOU || !given.contains(DocumentOverlay.LOCKED_BY_OTHERS)) {
-					put(overlays, overlay);
-				}
+			// Where two compete for a corner the higher rank is drawn: Conflict over Upgrade needed, and Locked
+			// by someone else over Locked by you, since it is the lock that refuses a commit (EDOC-704).
+			for (DocumentOverlay overlay : provider.getOverlays(document)) {
+				choose(chosen, overlay);
+			}
+		}
+		ImageDescriptor[] overlays = new ImageDescriptor[6];
+		for (DocumentOverlay overlay : chosen) {
+			if (overlay != null) {
+				put(overlays, overlay);
 			}
 		}
 		return overlay(base, overlays);
@@ -266,6 +280,13 @@ public final class EDocumentImages {
 	public ImageDescriptor getOverlay(EDocumentObjectState state) {
 		String image = state == null ? null : ELEMENT_OVERLAYS.get(state);
 		return image == null ? null : get(image);
+	}
+
+	private static void choose(DocumentOverlay[] chosen, DocumentOverlay overlay) {
+		DocumentOverlay there = chosen[overlay.corner];
+		if (there == null || overlay.rank > there.rank) {
+			chosen[overlay.corner] = overlay;
+		}
 	}
 
 	private void put(ImageDescriptor[] overlays, DocumentOverlay overlay) {

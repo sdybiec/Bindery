@@ -98,6 +98,7 @@ import org.eclipse.emf.edit.provider.IItemLabelProvider;
 import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
 import org.eclipse.net4j.util.event.IEvent;
 import org.eclipse.net4j.util.event.IListener;
+import org.eclipse.net4j.util.event.ThrowableEvent;
 
 import com.humanfactor.bindery.core.AdapterFactoryProvider;
 import com.humanfactor.bindery.core.BasicEDocumentCommandStack;
@@ -813,7 +814,10 @@ public final class CdoDocument implements EDocument {
 			incoming = true;
 			listeners.fire(l -> l.updating(this));
 		}
-		if (event instanceof CDOViewAdaptersNotifiedEvent && incoming && !moving) {
+		// CDO stops notifying when it fails part way, such as CDO 4.28 on a single reference to a class of a dynamic
+		// model, and then reports the failure instead of saying the adapters were notified: the update has ended all
+		// the same, so listeners aren't left waiting for updated.
+		if ((event instanceof CDOViewAdaptersNotifiedEvent || event instanceof ThrowableEvent) && incoming && !moving) {
 			incoming = false;
 			if (open) {
 				listeners.fire(l -> l.updated(this));

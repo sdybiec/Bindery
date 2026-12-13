@@ -133,6 +133,42 @@ class CdoSharingTest {
 				"ON-03: the feature's old and new values, inside updating and updated");
 	}
 
+	@Test
+	void spi11_updatedEvenWhenCdoFailsToNotify() throws Exception {
+		EDocument[] docs = shared();
+		EDocument mine = docs[0];
+		List<String> heard = new CopyOnWriteArrayList<>();
+		CountDownLatch done = new CountDownLatch(1);
+		mine.addListener(new EDocumentListener() {
+			@Override
+			public void updating(EDocument document) {
+				heard.add("updating");
+			}
+
+			@Override
+			public void updated(EDocument document) {
+				heard.add("updated");
+				done.countDown();
+			}
+		});
+
+		// CDO builds notifications only for elements with adapters, as a view's labels are, and CDO 4.28 throws
+		// while it builds one for a single reference to a class of a dynamic model.
+		issue(mine, 0).eAdapters().add(new AdapterImpl());
+		set(docs[1], issue(docs[1], 0), Tracker.DUPLICATE_OF, issue(docs[1], 1));
+		docs[1].save(null, null);
+
+		assertTrue(done.await(10, TimeUnit.SECONDS), "updated, so listeners aren't left waiting");
+		assertEquals(List.of("updating", "updated"), heard);
+		assertEquals(issue(mine, 1), issue(mine, 0).eGet(Tracker.DUPLICATE_OF), "the change itself arrived");
+
+		set(docs[1], issue(docs[1], 1), Tracker.TITLE, "Dos");
+		CountDownLatch next = updated(mine);
+		docs[1].save(null, null);
+		assertTrue(next.await(10, TimeUnit.SECONDS), "later commits arrive as usual");
+		assertEquals("Dos", issue(mine, 1).eGet(Tracker.TITLE));
+	}
+
 	// --- Locks (ON-10, EDOC-704) ---
 
 	@Test

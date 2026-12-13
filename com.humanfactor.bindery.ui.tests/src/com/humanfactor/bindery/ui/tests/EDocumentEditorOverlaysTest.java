@@ -225,6 +225,21 @@ class EDocumentEditorOverlaysTest {
 		assertTrue(samePixels(engine, titles.get(2)));
 	}
 
+	@Test
+	void spi11_theTabRedrawsWhenTheServerChanges() throws Exception {
+		images.registerOverlayProvider("xmi", document -> java.util.Set.copyOf(locks));
+		EDocument document = sharedDocument("Hello");
+		support.setDocument(document);
+		support.setTitleImageListener(titles::add);
+		assertEquals(1, titles.size());
+
+		locks.add(DocumentOverlay.OUT_OF_DATE);
+		listeners.forEach(listener -> listener.serverChanged(document));
+		assertEquals(2, titles.size(), "another user committed");
+		ImageDescriptor engine = images.getEngineImage(document);
+		assertTrue(samePixels(images.decorate(engine, DocumentOverlay.OUT_OF_DATE), titles.get(1)));
+	}
+
 	/** Whether {@code image} shows what {@code descriptor} draws. */
 	static boolean samePixels(ImageDescriptor descriptor, Image image) {
 		Image drawn = descriptor.createImage();

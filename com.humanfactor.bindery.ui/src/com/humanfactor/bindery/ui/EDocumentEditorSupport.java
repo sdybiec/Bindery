@@ -102,6 +102,11 @@ public class EDocumentEditorSupport {
 		public void locksChanged(EDocument changed) {
 			stateChanged();
 		}
+
+		@Override
+		public void serverChanged(EDocument changed) {
+			stateChanged();
+		}
 	};
 
 	/**

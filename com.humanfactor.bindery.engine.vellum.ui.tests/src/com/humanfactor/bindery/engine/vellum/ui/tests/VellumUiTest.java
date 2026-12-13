@@ -95,12 +95,13 @@ class VellumUiTest {
 	}
 
 	@Test
-	void pendingCommitAndConflictOverlays() {
-		assertEquals(Set.of(), VellumOverlayProvider.overlays(false, false));
-		assertEquals(Set.of(DocumentOverlay.PENDING_COMMIT), VellumOverlayProvider.overlays(true, false));
-		assertEquals(Set.of(DocumentOverlay.CONFLICT), VellumOverlayProvider.overlays(false, true));
-		assertEquals(Set.of(DocumentOverlay.PENDING_COMMIT, DocumentOverlay.CONFLICT),
-				VellumOverlayProvider.overlays(true, true));
+	void pendingCommitConflictAndOutOfDateOverlays() {
+		assertEquals(Set.of(), VellumOverlayProvider.overlays(false, false, false));
+		assertEquals(Set.of(DocumentOverlay.PENDING_COMMIT), VellumOverlayProvider.overlays(true, false, false));
+		assertEquals(Set.of(DocumentOverlay.CONFLICT), VellumOverlayProvider.overlays(false, true, false));
+		assertEquals(Set.of(DocumentOverlay.OUT_OF_DATE), VellumOverlayProvider.overlays(false, false, true));
+		assertEquals(Set.of(DocumentOverlay.PENDING_COMMIT, DocumentOverlay.CONFLICT, DocumentOverlay.OUT_OF_DATE),
+				VellumOverlayProvider.overlays(true, true, true));
 	}
 
 	@Test

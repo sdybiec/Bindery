@@ -62,7 +62,9 @@ public final class EDocumentImages {
 		READ_ONLY("ovr_read_only", IDecoration.BOTTOM_LEFT),
 		/** The document uses an older metamodel version. */
 		UPGRADE_NEEDED("ovr_upgrade", IDecoration.TOP_RIGHT, 0),
-		/** An Update found conflicts still to resolve (offline engines, SH-09); outranks {@link #UPGRADE_NEEDED}. */
+		/** The server has changes the document hasn't brought in (offline engines); outranks {@link #UPGRADE_NEEDED}. */
+		OUT_OF_DATE("ovr_out_of_date", IDecoration.TOP_RIGHT, 1),
+		/** An Update found conflicts still to resolve (offline engines, SH-09); outranks {@link #OUT_OF_DATE}. */
 		CONFLICT("ovr_conflict", IDecoration.TOP_RIGHT, 2),
 		/** Saved locally, not yet committed (offline engines). */
 		PENDING_COMMIT("ovr_pending_commit", IDecoration.BOTTOM_RIGHT, 1),

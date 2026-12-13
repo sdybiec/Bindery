@@ -127,6 +127,12 @@ const ICONS = {
     body: c => `<g fill="none" stroke="${c.ink}" stroke-linecap="round"><circle cx="3.5" cy="2.25" r="1.6"/>
       <path d="M3.5 3.85V7.5M3.5 5.75h1.75M3.5 7.25h1.25"/></g>`,
   },
+  // Offline engines' Out of date: the server has newer changes; a thread arrow coming down from a bar, the reverse
+  // of Pending commit, so it doesn't read as Upgrade needed's rising arrow in the same corner.
+  ovr_out_of_date: {
+    size: [7, 8], title: 'Out of date',
+    body: c => `<path d="M0.75 1h5.5M3.5 3v4.25M1.5 5.25l2 2 2-2" fill="none" stroke="${c.thread}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`,
+  },
   // Offline engines' Pending commit: saved locally, waiting to go up; an ink arrow rising to a bar.
   ovr_pending_commit: {
     size: [7, 8], title: 'Pending commit',

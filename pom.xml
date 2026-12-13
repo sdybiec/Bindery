@@ -77,6 +77,8 @@
             <systemProperties>
               <!-- Tests check the code against the spec's machine-readable files. -->
               <bindery.spec.dir>${bindery.spec.dir}</bindery.spec.dir>
+              <!-- The XMI engine's tests write the Sapwood interop fixtures here (tools/sapwood/interop.mjs). -->
+              <bindery.interop.dir>${maven.multiModuleProjectDirectory}/target/sapwood-interop</bindery.interop.dir>
             </systemProperties>
           </configuration>
         </plugin>

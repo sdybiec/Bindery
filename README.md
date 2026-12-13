@@ -94,7 +94,14 @@ The build also writes a p2 repository of Bindery's bundles to `releng/com.humanf
 
 To work in Eclipse, import the bundles with File > Import > General > Existing Projects into Workspace, then open `releng/bindery.target` and click "Set as Active Target Platform". Each project's `.classpath` and `.settings` pin it to Java 21 and UTF-8 source; Tycho compiles with the same settings.
 
-After changing the error catalog in `docs/spec/03-errors.md`, regenerate `errors.json`, then the `EDocumentError` enum and its messages, as [tools/README.md](tools/README.md) describes.
+After changing the error catalog in `docs/spec/03-errors.md`, regenerate `errors.json`, then the `EDocumentError` enum and its messages and the TypeScript catalog in `web/`, as [tools/README.md](tools/README.md) describes.
+
+### Sapwood
+
+Sapwood brings EMF to TypeScript and the browser. Two pieces keep Bindery and Sapwood apps in step (`docs/spec/00-overview.md`, Sapwood):
+
+- `web/` is a small TypeScript package with Bindery's error catalog, the message filling that matches Java's, and the icons as SVG. Run its tests with `npm --prefix web test` (Node.js 22.18 or later).
+- An interop check reads the documents Bindery's XMI engine writes with Sapwood. After the Maven build, build the pinned Sapwood with `releng/sapwood.sh` (Sapwood is private, so cloning it needs access), then run `node tools/sapwood/interop.mjs`.
 
 ## License
 

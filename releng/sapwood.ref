@@ -1,0 +1,5 @@
+# The Sapwood commit the interop check reads Bindery's documents with (00-overview.md, Sapwood).
+# releng/sapwood.sh builds this commit's @sapwood/core and @sapwood/xmi packages into .sapwood, where
+# tools/sapwood/interop.mjs finds them. Change it to check against a newer Sapwood; once Sapwood
+# publishes its packages, the check takes a released version instead and this file goes.
+289fdd7e30419597518c71a96a4f4d8f47724e87

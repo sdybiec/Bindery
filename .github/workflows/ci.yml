@@ -31,6 +31,14 @@ jobs:
             || { echo "::error file=docs/spec/errors.json::Out of date. Run tools/make_errors_json.py."; exit 1; }
       - name: EDocumentError matches errors.json
         run: python3 -I tools/make_error_java.py --check docs/spec/errors.json com.humanfactor.bindery.core
+      # The TypeScript catalog in web/ is generated from errors.json too, and ships the brand's icons.
+      - name: web/src/errors.ts matches errors.json
+        run: python3 -I tools/make_errors_ts.py --check docs/spec/errors.json web/src/errors.ts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: web tests
+        run: npm --prefix web test
 
   # A pull request that changes only documentation (anything under docs/, and Markdown files) skips the build;
   # the spec job above still checks the error catalog. Pushes to main always build. If this job fails, the
@@ -100,6 +108,31 @@ jobs:
           else
             mvn -B -ntp clean verify
           fi
+      # Sapwood (TypeScript EMF) reads the documents the XMI tests wrote to target/sapwood-interop, at the commit
+      # releng/sapwood.ref pins (00-overview.md, Sapwood). Linux only: the check compares bytes, and the fixtures
+      # are the same on every platform.
+      - name: Read the Sapwood pin
+        id: sapwood
+        if: runner.os == 'Linux'
+        run: echo "ref=$(grep -v '^#' releng/sapwood.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+      - name: Check out Sapwood
+        if: runner.os == 'Linux'
+        uses: actions/checkout@v4
+        with:
+          repository: sdybiec/Sapwood
+          ref: ${{ steps.sapwood.outputs.ref }}
+          path: .sapwood
+          persist-credentials: false
+      - name: Set up Node.js 22
+        if: runner.os == 'Linux'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Sapwood reads Bindery's documents
+        if: runner.os == 'Linux'
+        run: |
+          releng/sapwood.sh
+          node tools/sapwood/interop.mjs
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v4

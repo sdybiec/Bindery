@@ -14,8 +14,7 @@
 #
 # SAPWOOD_DIR  a checkout of Sapwood to build in (default: .sapwood, which mvn clean leaves alone). An existing
 #              checkout is moved to the pinned commit; a missing one is cloned.
-# SAPWOOD_URL  where to clone it from (default: https://github.com/sdybiec/Sapwood.git). Sapwood is private,
-#              so cloning needs Git credentials that can read it.
+# SAPWOOD_URL  where to clone it from (default: https://github.com/sdybiec/Sapwood.git).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

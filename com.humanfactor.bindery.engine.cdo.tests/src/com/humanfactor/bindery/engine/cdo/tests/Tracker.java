@@ -37,6 +37,8 @@ final class Tracker {
 	static final EReference ISSUES;
 	static final EAttribute TITLE;
 	static final EAttribute SCREENSHOT;
+	/** A single reference to another issue: a class of a dynamic model, with no Java class. */
+	static final EReference DUPLICATE_OF;
 
 	static {
 		EcoreFactory f = EcoreFactory.eINSTANCE;
@@ -60,6 +62,10 @@ final class Tracker {
 		TITLE = attribute("title", EcorePackage.Literals.ESTRING);
 		SCREENSHOT = attribute("screenshot", BinderyTypes.ATTACHMENT);
 		ISSUE.getEStructuralFeatures().addAll(List.of(TITLE, SCREENSHOT));
+		DUPLICATE_OF = f.createEReference();
+		DUPLICATE_OF.setName("duplicateOf");
+		DUPLICATE_OF.setEType(ISSUE);
+		ISSUE.getEStructuralFeatures().add(DUPLICATE_OF);
 		CDOUtil.prepareDynamicEPackage(pkg);
 		EPackage.Registry.INSTANCE.put(NS_URI, pkg);
 		PACKAGE = pkg;

@@ -21,6 +21,7 @@ export type EDocumentCode =
   | "EDOC-105"
   | "EDOC-106"
   | "EDOC-107"
+  | "EDOC-108"
   | "EDOC-201"
   | "EDOC-202"
   | "EDOC-203"
@@ -48,6 +49,7 @@ export type EDocumentCode =
   | "EDOC-703"
   | "EDOC-704"
   | "EDOC-705"
+  | "EDOC-706"
   | "EDOC-801"
   | "EDOC-802"
   | "EDOC-803";
@@ -151,6 +153,17 @@ export const EDocumentError = {
     message: "{uri} already has a branch named {branch}.",
     recovery: "Choose another name",
     placeholders: ["branch", "uri"],
+  },
+  NO_LOCAL_COPY: {
+    code: "EDOC-108",
+    constant: "NO_LOCAL_COPY",
+    name: "No local copy",
+    category: "Location and identity",
+    severity: "error",
+    engines: ["vellum", "emfstore"],
+    message: "There's no local copy of {uri}.",
+    recovery: "Check it out from {server}",
+    placeholders: ["server", "uri"],
   },
   UNKNOWN_CONTENT_TYPE: {
     code: "EDOC-201",
@@ -447,6 +460,17 @@ export const EDocumentError = {
     engines: ["vellum", "emfstore"],
     message: "Your local copy of {uri} isn't a copy of what {server} holds. Nothing was sent.",
     recovery: "Save On... a local file to keep your changes, then open the document from {server} again",
+    placeholders: ["server", "uri"],
+  },
+  NOT_SHARED: {
+    code: "EDOC-706",
+    constant: "NOT_SHARED",
+    name: "Not shared",
+    category: "Conflicts and locks",
+    severity: "error",
+    engines: ["vellum", "emfstore"],
+    message: "{uri} isn't on {server} yet. Nothing was sent.",
+    recovery: "Share it, then commit",
     placeholders: ["server", "uri"],
   },
   FEATURE_NOT_CARRIED: {

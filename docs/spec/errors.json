@@ -137,6 +137,7 @@
       ],
       "message": "There's no local copy of {uri}.",
       "placeholders": [
+        "server",
         "uri"
       ],
       "recovery": "Check it out from {server}"

@@ -50,6 +50,7 @@ import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentListener;
 import com.humanfactor.bindery.core.EDocumentListeners;
 import com.humanfactor.bindery.core.EDocumentObjectState;
+import com.humanfactor.bindery.core.EDocumentStackOperation;
 import com.humanfactor.bindery.engine.xmi.XmiUpgrading;
 import com.humanfactor.emf.upgrade.MigrationCancelledException;
 import com.humanfactor.emf.upgrade.NewerVersionException;
@@ -134,7 +135,12 @@ public final class VellumDocument implements EDocument {
 			this.adapterFactory = new ComposedAdapterFactory(ComposedAdapterFactory.Descriptor.Registry.INSTANCE);
 			this.ownsAdapterFactory = true;
 		}
-		EDocumentCommandStack commandStack = new BasicEDocumentCommandStack();
+		// The factory may supply the stack, such as a transactional one (SPI-06).
+		Object domainFactory = this.options.get(OPTION_EDITING_DOMAIN_FACTORY);
+		EDocumentCommandStack supplied = domainFactory instanceof EDocumentEditingDomainFactory f
+				? f.createCommandStack(EDocumentStackOperation.NONE)
+				: null;
+		EDocumentCommandStack commandStack = supplied != null ? supplied : new BasicEDocumentCommandStack();
 		if (this.options.get(OPTION_EDITING_DOMAIN_FACTORY) instanceof EDocumentEditingDomainFactory factory) {
 			this.editingDomain = factory.createEditingDomain(new EDocumentEditingDomainFactory.Parts(adapterFactory,
 					commandStack, resourceSet, resource -> this.readOnly));

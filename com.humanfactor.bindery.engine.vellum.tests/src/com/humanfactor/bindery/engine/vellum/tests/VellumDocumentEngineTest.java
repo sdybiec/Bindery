@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,6 +37,7 @@ import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.edit.command.AddCommand;
 import org.eclipse.emf.edit.command.SetCommand;
+import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -44,11 +46,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.humanfactor.bindery.core.BasicEDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocument.UnsavedChanges;
 import com.humanfactor.bindery.core.EDocumentCredentialProvider;
+import com.humanfactor.bindery.core.EDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.bindery.core.EDocumentEngines;
+import com.humanfactor.bindery.core.EDocumentEditingDomainFactory;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.types.BinderyTypes;
 import com.humanfactor.bindery.core.EDocumentAttachment;
@@ -58,6 +63,7 @@ import com.humanfactor.bindery.core.EDocumentObjectState;
 import com.humanfactor.bindery.core.EDocumentListener;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.bindery.core.EDocumentWarningHandler.Decision;
+import com.humanfactor.bindery.core.EDocumentStackOperation;
 import com.humanfactor.bindery.engine.vellum.VellumDocument;
 import com.humanfactor.bindery.engine.vellum.VellumDocumentEngine;
 import com.humanfactor.bindery.engine.xmi.XmiDocumentEngine;
@@ -305,6 +311,59 @@ class VellumDocumentEngineTest {
 		EDocument seen = other.open(uri(), signedIn(), null);
 		assertEquals("Orders", name(seen));
 		assertEquals(List.of("One", "Two"), titles(seen));
+	}
+
+	/** A factory that supplies its own command stack, and a domain using it, recording both (SPI-06). */
+	static final class StackSupplyingFactory implements EDocumentEditingDomainFactory {
+		final List<EDocumentCommandStack> stacks = new ArrayList<>();
+		final List<EDocumentStackOperation> operations = new ArrayList<>();
+
+		@Override
+		public EDocumentCommandStack createCommandStack(EDocumentStackOperation operation) {
+			EDocumentCommandStack stack = new BasicEDocumentCommandStack(operation);
+			stacks.add(stack);
+			operations.add(operation);
+			return stack;
+		}
+
+		@Override
+		public AdapterFactoryEditingDomain createEditingDomain(Parts parts) {
+			return new AdapterFactoryEditingDomain(parts.adapterFactory(), parts.commandStack(), parts.resourceSet());
+		}
+	}
+
+	private static Map<String, Object> signedInWith(EDocumentEditingDomainFactory factory) {
+		Map<String, Object> options = new HashMap<>(signedIn());
+		options.put(EDocument.OPTION_EDITING_DOMAIN_FACTORY, factory);
+		return options;
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void spi06_newAndOpenUseACommandStackTheFactorySupplies() throws Exception {
+		StackSupplyingFactory mine = new StackSupplyingFactory();
+		EDocument created = engine.create(uri(), tracker("Orders", "One"), signedInWith(mine), null);
+		assertEquals(1, mine.stacks.size());
+		assertSame(mine.stacks.get(0), created.getCommandStack());
+		assertSame(created.getCommandStack(), created.getEditingDomain().getCommandStack());
+		assertEquals(List.of(EDocumentStackOperation.NONE), mine.operations, "a Vellum model has no partitions");
+
+		StackSupplyingFactory theirs = new StackSupplyingFactory();
+		EDocument seen = other.open(uri(), signedInWith(theirs), null);
+		assertEquals(1, theirs.stacks.size());
+		assertSame(theirs.stacks.get(0), seen.getCommandStack());
+
+		EObject issue = ((List<EObject>) created.getRoot().eGet(ISSUES)).get(0);
+		created.getCommandStack().execute(SetCommand.create(created.getEditingDomain(), issue, TITLE, "Uno"));
+		assertTrue(created.isSaveNeeded(), "the supplied stack reports its changes");
+	}
+
+	@Test
+	void spi06_aFactoryThatSuppliesNoStackGetsTheEnginesOwn() throws Exception {
+		EDocumentEditingDomainFactory plain = parts -> new AdapterFactoryEditingDomain(parts.adapterFactory(),
+				parts.commandStack(), parts.resourceSet());
+		EDocument created = engine.create(uri(), tracker("Orders"), signedInWith(plain), null);
+		assertSame(created.getCommandStack(), created.getEditingDomain().getCommandStack());
 	}
 
 	@Test

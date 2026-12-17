@@ -60,6 +60,8 @@ public enum EDocumentError {
 	MISSING_ATTACHMENT(305, Severity.ERROR, "Missing attachment", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-306 Query failed (Loading): A query on {uri} could not run: {detail}. */
 	QUERY_FAILED(306, Severity.ERROR, "Query failed", new String[] { "cdo" }),
+	/** EDOC-307 Element unloaded (Loading): The change to {element} in {uri} wasn't made, because it was unloaded to save memory. */
+	ELEMENT_UNLOADED(307, Severity.ERROR, "Element unloaded", new String[] { "xmi" }),
 	/** EDOC-401 Save failed (Saving): {uri} could not be saved: {detail}. */
 	SAVE_FAILED(401, Severity.ERROR, "Save failed", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-402 Read-only (Saving): {uri} is read-only. */

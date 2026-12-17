@@ -349,6 +349,22 @@
       "recovery": "Correct the query"
     },
     {
+      "code": "EDOC-307",
+      "constant": "ELEMENT_UNLOADED",
+      "name": "Element unloaded",
+      "category": "Loading",
+      "severity": "error",
+      "engines": [
+        "xmi"
+      ],
+      "message": "The change to {element} in {uri} wasn't made, because it was unloaded to save memory.",
+      "placeholders": [
+        "element",
+        "uri"
+      ],
+      "recovery": "Make the change again"
+    },
+    {
       "code": "EDOC-401",
       "constant": "SAVE_FAILED",
       "name": "Save failed",

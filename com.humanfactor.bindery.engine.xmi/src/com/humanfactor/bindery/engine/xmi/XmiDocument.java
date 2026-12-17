@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
 import org.eclipse.emf.common.notify.Notification;
@@ -44,6 +45,7 @@ import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.edit.provider.IDisposable;
+import org.eclipse.emf.edit.provider.IItemLabelProvider;
 
 import com.humanfactor.bindery.core.AdapterFactoryProvider;
 import com.humanfactor.bindery.core.BasicEDocumentCommandStack;
@@ -62,7 +64,11 @@ import com.humanfactor.bindery.core.types.BinderyTypes;
 import com.humanfactor.emf.partitioning.concurrency.ConflictException;
 import com.humanfactor.emf.partitioning.core.DefaultPartitionManager;
 import com.humanfactor.emf.partitioning.core.PartitionReadException;
+import com.humanfactor.emf.partitioning.core.PartitionManager;
+import com.humanfactor.emf.partitioning.core.StaleObjectException;
+import com.humanfactor.emf.partitioning.edit.TesseraEditingDomain;
 import com.humanfactor.emf.partitioning.eviction.DefaultEvictionManager;
+import com.humanfactor.emf.partitioning.eviction.DirtyPolicy;
 import com.humanfactor.emf.upgrade.MigrationCancelledException;
 import com.humanfactor.emf.upgrade.ModelEvolutionException;
 import com.humanfactor.emf.upgrade.NewerVersionException;
@@ -149,8 +155,20 @@ final class XmiDocument implements EDocument {
 		EDocumentCommandStack supplied = factory instanceof EDocumentEditingDomainFactory f
 				? f.createCommandStack(stackOperation)
 				: null;
+		int budget = model == null ? 0 : XmiDocumentEngine.evictionBudgetOption(options);
+		if (budget > 0) {
+			// Only Save writes: a partition with unsaved changes stays until Save (FS-03, Eviction).
+			DefaultEvictionManager eviction = new DefaultEvictionManager();
+			eviction.setResidentBudget(budget);
+			eviction.setDirtyPolicy(DirtyPolicy.REFUSE_DIRTY);
+			model.manager().installEviction(eviction);
+		}
 		EDocumentCommandStack commandStack = supplied != null ? supplied
-				: new BasicEDocumentCommandStack(stackOperation);
+				: budget > 0
+						? new XmiHoldingCommandStack(model.manager(),
+								XmiDocumentEngine.undoPartitionsOption(options, budget), stackOperation,
+								this::commandFailure)
+						: new BasicEDocumentCommandStack(stackOperation);
 		if (factory instanceof EDocumentEditingDomainFactory f) {
 			this.editingDomain = f.createEditingDomain(
 					new EDocumentEditingDomainFactory.Parts(adapterFactory, commandStack, resourceSet, this::isReadOnlyHere));
@@ -162,7 +180,8 @@ final class XmiDocument implements EDocument {
 		} else if (resourceSet == null) {
 			this.editingDomain = new Domain(adapterFactory, commandStack);
 		} else {
-			this.editingDomain = new Domain(adapterFactory, commandStack, resourceSet);
+			// Commands act on live objects, should their partitions have been unloaded (FS-03, Eviction).
+			this.editingDomain = new PartitionedDomain(adapterFactory, commandStack, model.manager());
 		}
 		if (model != null) {
 			// Partitions load as they are navigated to: note when each was read, for EDOC-403.
@@ -1091,8 +1110,13 @@ final class XmiDocument implements EDocument {
 					}
 				}
 			} else if (notifier instanceof Resource resource
-					&& notification.getFeatureID(Resource.class) == Resource.RESOURCE__IS_LOADED
-					&& notification.getNewBooleanValue()) {
+					&& notification.getFeatureID(Resource.class) == Resource.RESOURCE__IS_LOADED) {
+				if (!notification.getNewBooleanValue()) {
+					// Unloaded to save memory (FS-03, Eviction): unchanged, so Save need not write it; if it loads
+					// again, it is noted again below.
+					inlineResources.remove(resource);
+					return;
+				}
 				if (open) {
 					recordTimeStamp(resource);
 				}
@@ -1236,14 +1260,54 @@ final class XmiDocument implements EDocument {
 			super(adapterFactory, commandStack);
 		}
 
-		Domain(AdapterFactory adapterFactory, CommandStack commandStack, ResourceSet resourceSet) {
-			super(adapterFactory, commandStack, resourceSet);
+		@Override
+		public boolean isReadOnly(Resource resource) {
+			return isReadOnlyHere(resource) || super.isReadOnly(resource);
+		}
+	}
+
+	/**
+	 * A partitioned document's editing domain: Tessera's, which gives each command the live objects for elements
+	 * whose partitions were unloaded (FS-03, Eviction), with the document's read-only rule.
+	 */
+	private final class PartitionedDomain extends TesseraEditingDomain {
+
+		PartitionedDomain(AdapterFactory adapterFactory, CommandStack commandStack, PartitionManager manager) {
+			super(adapterFactory, commandStack, manager);
 		}
 
 		@Override
 		public boolean isReadOnly(Resource resource) {
 			return isReadOnlyHere(resource) || super.isReadOnly(resource);
 		}
+	}
+
+	/**
+	 * What the execution listeners hear when a command throws (SPI-06): a change to an element that was unloaded
+	 * is EDOC-307, naming the element; anything else as it was thrown.
+	 */
+	private Exception commandFailure(Exception thrown, Command command) {
+		if (find(thrown, StaleObjectException.class) == null) {
+			return thrown;
+		}
+		return engine.diagnostic(EDocumentError.ELEMENT_UNLOADED, uri).value("element", unloadedElement(command))
+				.cause(thrown).toException();
+	}
+
+	/** @return the label of the element {@code command} acted on, as the editor shows it */
+	private String unloadedElement(Command command) {
+		if (command != null) {
+			for (Object affected : command.getAffectedObjects()) {
+				if (affected instanceof EObject object) {
+					Object provider = adapterFactory.adapt(object, IItemLabelProvider.class);
+					String text = provider instanceof IItemLabelProvider p ? p.getText(object) : null;
+					if (text != null && !text.isBlank()) {
+						return text;
+					}
+				}
+			}
+		}
+		return "An element";
 	}
 
 	/**

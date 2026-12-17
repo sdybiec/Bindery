@@ -66,6 +66,22 @@ public class XmiDocumentEngine implements EDocumentEngine {
 	 */
 	public static final String OPTION_INLINE_ATTACHMENTS = "com.humanfactor.bindery.engine.xmi.inlineAttachments";
 
+	/**
+	 * Option for New and Open of a partitioned document (FS-03, Eviction): an {@link Integer}, the number of
+	 * partitions Tessera keeps in memory. Partitions beyond it are unloaded as the model is used, except those with
+	 * unsaved changes, which stay until Save. Absent or {@code 0}, nothing is unloaded. Ignored for a document
+	 * that is one XMI file.
+	 */
+	public static final String OPTION_EVICTION_BUDGET = "com.humanfactor.bindery.engine.xmi.evictionBudget";
+
+	/**
+	 * Option for New and Open with {@link #OPTION_EVICTION_BUDGET} (FS-03, Eviction): an {@link Integer}, the most
+	 * partitions the undo history keeps in memory so that Undo and Redo still work after other partitions are
+	 * unloaded. When a command would take it past that, the oldest commands leave the history, and the command
+	 * stack's execution listeners hear {@code historyShortened}. Absent, the eviction budget.
+	 */
+	public static final String OPTION_UNDO_PARTITIONS = "com.humanfactor.bindery.engine.xmi.undoPartitions";
+
 	private final Supplier<EDocumentEngines> engines;
 	private final Supplier<XmiPartitioning> partitioning;
 	private final Supplier<XmiUpgrading> upgrading;
@@ -256,7 +272,31 @@ public class XmiDocumentEngine implements EDocumentEngine {
 		return upgrade;
 	}
 
-	/** @return whether {@code options} open the document read-only */
+	/** @return {@link #OPTION_EVICTION_BUDGET}: the partitions to keep in memory, or {@code 0} for no limit */
+	static int evictionBudgetOption(Map<String, ?> options) {
+		return positiveOption(options, OPTION_EVICTION_BUDGET, 0);
+	}
+
+	/** @return {@link #OPTION_UNDO_PARTITIONS}, which defaults to {@code budget} */
+	static int undoPartitionsOption(Map<String, ?> options, int budget) {
+		int limit = positiveOption(options, OPTION_UNDO_PARTITIONS, budget);
+		if (limit < 1) {
+			throw new IllegalArgumentException(OPTION_UNDO_PARTITIONS + " must be at least 1: " + limit);
+		}
+		return limit;
+	}
+
+	private static int positiveOption(Map<String, ?> options, String name, int absent) {
+		Object value = options == null ? null : options.get(name);
+		if (value == null) {
+			return absent;
+		}
+		if (!(value instanceof Integer i) || i < 0) {
+			throw new IllegalArgumentException(name + " must be an Integer of 0 or more: " + value);
+		}
+		return i;
+	}
+
 	static boolean inlineAttachmentsOption(Map<String, ?> options) {
 		return options != null && Boolean.TRUE.equals(options.get(OPTION_INLINE_ATTACHMENTS));
 	}

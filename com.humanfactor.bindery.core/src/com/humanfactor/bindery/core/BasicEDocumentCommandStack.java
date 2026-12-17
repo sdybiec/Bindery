@@ -29,7 +29,7 @@ public class BasicEDocumentCommandStack extends BasicCommandStack implements EDo
 
 	/** @param operation what to run each Execute, Undo and Redo inside, such as a partitioned document's */
 	public BasicEDocumentCommandStack(EDocumentStackOperation operation) {
-		support = new EDocumentStackSupport(this, super::isSaveNeeded, operation, this::handleError);
+		support = new EDocumentStackSupport(this, super::isSaveNeeded, operation, this::listenerFailed);
 		// Execute, Undo, Redo and flush notify command stack listeners.
 		addCommandStackListener(event -> saveNeededMayHaveChanged());
 	}
@@ -47,6 +47,31 @@ public class BasicEDocumentCommandStack extends BasicCommandStack implements EDo
 	@Override
 	public void redo() {
 		support.run(Execution.REDO, getRedoCommand(), super::redo);
+	}
+
+	/** Whether {@link #handleError} is handling a listener's failure rather than a command's. */
+	private boolean listenerFailing;
+
+	/**
+	 * Handles what a command threw, as EMF's stack does, and reports it to the execution listeners (SPI-06). Also
+	 * called for a listener that throws, which is not reported to the others as a command's failure.
+	 */
+	@Override
+	protected void handleError(Exception exception) {
+		if (!listenerFailing) {
+			support.commandFailed(exception);
+		}
+		super.handleError(exception);
+	}
+
+	private void listenerFailed(RuntimeException exception) {
+		boolean outer = listenerFailing;
+		listenerFailing = true;
+		try {
+			handleError(exception);
+		} finally {
+			listenerFailing = outer;
+		}
 	}
 
 	@Override

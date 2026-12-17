@@ -60,7 +60,9 @@ public interface EDocumentCommandStack extends CommandStack {
 	 * <p>
 	 * {@link #started} comes before the command does anything, and {@link #ended} after it, after the stack's
 	 * {@link org.eclipse.emf.common.command.CommandStackListener}s, even if the command failed or could not run.
-	 * Every start has its end. A command executed on the same stack while another runs, such as by a listener,
+	 * Every start has its end. A command that throws, which EMF's stacks catch and only log, is reported with
+	 * {@link #failed} before the end, so that the application can tell the user. A command executed on the same
+	 * stack while another runs, such as by a listener,
 	 * is heard inside it: its start and end come between the outer start and end. A listener added or removed
 	 * while a command runs may hear only one of that command's start and end.
 	 */
@@ -75,6 +77,23 @@ public interface EDocumentCommandStack extends CommandStack {
 
 		/** @param command the same command as {@link #started} was given */
 		default void ended(EDocumentCommandStack stack, Execution execution, Command command) {
+		}
+
+		/**
+		 * The command threw, so it changed nothing it could undo and is not in the history. Comes before
+		 * {@link #ended}.
+		 *
+		 * @param failure what it threw, or an {@link EDocumentException} when it maps to an error code, such as
+		 *                EDOC-307 for a change to an element that was unloaded to save memory (FS-03)
+		 */
+		default void failed(EDocumentCommandStack stack, Execution execution, Command command, Exception failure) {
+		}
+
+		/**
+		 * The stack dropped its {@code count} oldest commands from the history, so Undo now goes back less far,
+		 * such as to keep the partitions the history needs within a limit (FS-03).
+		 */
+		default void historyShortened(EDocumentCommandStack stack, int count) {
 		}
 	}
 

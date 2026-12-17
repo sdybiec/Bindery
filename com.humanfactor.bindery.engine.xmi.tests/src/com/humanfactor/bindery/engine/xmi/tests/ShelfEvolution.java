@@ -12,6 +12,8 @@ package com.humanfactor.bindery.engine.xmi.tests;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 
 import org.eclipse.emf.common.util.URI;
@@ -20,6 +22,7 @@ import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.resource.Resource;
@@ -45,6 +48,8 @@ import com.humanfactor.emf.emodel.upgrade.EModelEvolutionModelUpgrader;
 import com.humanfactor.emf.emodel.upgrade.copier.CopierMigrator;
 import com.humanfactor.emf.emodel.upgrade.copier.MigrationLocality;
 import com.humanfactor.emf.emodel.upgrade.copier.MigrationLocality.Locality;
+import com.humanfactor.emf.emodel.upgrade.copier.MovePlan;
+import com.humanfactor.emf.emodel.upgrade.copier.MovePlanner;
 import com.humanfactor.emf.emodel.upgrade.copier.NameMatchingVersionCopier;
 import com.humanfactor.emf.emodel.upgrade.copier.VersionCopier;
 import com.humanfactor.emf.upgrade.ModelEvolutionException;
@@ -59,7 +64,12 @@ import com.humanfactor.emf.upgrade.VersionIdentifier;
  * <li>{@link #shelf()}: a shelf whose books are partition boundaries, with a step declared L0, which
  * Cambium's out-of-core driver accepts;</li>
  * <li>{@link #album()}: an album whose tracks are partition boundaries, with a step that declares no
- * locality, which the driver refuses unless the application opts in.</li>
+ * locality, which the driver refuses unless the application opts in;</li>
+ * <li>{@link #desk()}: a desk whose drawers are partition boundaries and hold papers, each of which says which
+ * drawer it belongs to, with a step declared L2 that moves each paper to that drawer and says so
+ * ({@link MovePlanner}), which the driver accepts;</li>
+ * <li>{@link #tray()}: the same metamodel as a tray, with a step declared L2 that doesn't say which objects it
+ * moves, which the driver refuses.</li>
  * </ul>
  */
 final class ShelfEvolution {
@@ -69,11 +79,17 @@ final class ShelfEvolution {
 	static final String SHELF_NEW = HOST + "Shelf/2.0.0";
 	static final String ALBUM_OLD = HOST + "Album/1.0.0";
 	static final String ALBUM_NEW = HOST + "Album/2.0.0";
+	static final String DESK_OLD = HOST + "Desk/1.0.0";
+	static final String DESK_NEW = HOST + "Desk/2.0.0";
+	static final String TRAY_OLD = HOST + "Tray/1.0.0";
+	static final String TRAY_NEW = HOST + "Tray/2.0.0";
 	/** The title of an item the migrators fail on. */
 	static final String UNREADABLE = "Unreadable";
 
 	private static ShelfEvolution shelf;
 	private static ShelfEvolution album;
+	private static ShelfEvolution desk;
+	private static ShelfEvolution tray;
 
 	final EModelEvolution evolution;
 
@@ -101,9 +117,15 @@ final class ShelfEvolution {
 	}
 
 	private ShelfEvolution(String id, String itemsName, String itemName, IMigrator migrator) throws Exception {
+		this(id, itemsName, itemName, false, migrator);
+	}
+
+	/** @param papers whether an item holds papers, each of which belongs to an item ({@link #desk()}) */
+	private ShelfEvolution(String id, String itemsName, String itemName, boolean papers, IMigrator migrator)
+			throws Exception {
 		Path model = Files.createTempDirectory("bindery-evolution").resolve("model");
-		writeEcore(model, id, "1.0.0", itemsName, itemName, "title");
-		writeEcore(model, id, "2.0.0", itemsName, itemName, "name");
+		writeEcore(model, id, "1.0.0", itemsName, itemName, "title", papers);
+		writeEcore(model, id, "2.0.0", itemsName, itemName, "name", papers);
 		evolution = new EModelEvolutionBuilderFactory(new Builder(URI.createFileURI(model.toString()), id, migrator))
 				.createEModelEvolution();
 		for (EModel eModel : evolution.getModels()) {
@@ -131,6 +153,20 @@ final class ShelfEvolution {
 		return album;
 	}
 
+	static synchronized ShelfEvolution desk() throws Exception {
+		if (desk == null) {
+			desk = new ShelfEvolution("Desk", "drawers", "Drawer", true, new DeskMigrator());
+		}
+		return desk;
+	}
+
+	static synchronized ShelfEvolution tray() throws Exception {
+		if (tray == null) {
+			tray = new ShelfEvolution("Tray", "drawers", "Drawer", true, new TrayMigrator());
+		}
+		return tray;
+	}
+
 	/** A new upgrader over the evolution, as an application registers one. */
 	EModelEvolutionModelUpgrader upgrader() {
 		return new EModelEvolutionModelUpgrader(evolution);
@@ -146,7 +182,7 @@ final class ShelfEvolution {
 
 	/** Writes {@code model/bindery.test/<id>/<version>/<id>.ecore}, where the evolution builder looks. */
 	private static void writeEcore(Path model, String id, String version, String itemsName, String itemName,
-			String titleName) throws IOException {
+			String titleName, boolean papers) throws IOException {
 		EcoreFactory f = EcoreFactory.eINSTANCE;
 		EPackage pkg = f.createEPackage();
 		pkg.setName(id.toLowerCase());
@@ -169,6 +205,25 @@ final class ShelfEvolution {
 		container.getEStructuralFeatures().add(items);
 		pkg.getEClassifiers().add(container);
 		pkg.getEClassifiers().add(item);
+		if (papers) {
+			EClass paper = f.createEClass();
+			paper.setName("Paper");
+			EAttribute paperTitle = f.createEAttribute();
+			paperTitle.setName("title");
+			paperTitle.setEType(EcorePackage.Literals.ESTRING);
+			paper.getEStructuralFeatures().add(paperTitle);
+			EReference belongsTo = f.createEReference();
+			belongsTo.setName("belongsTo");
+			belongsTo.setEType(item);
+			paper.getEStructuralFeatures().add(belongsTo);
+			EReference held = f.createEReference();
+			held.setName("papers");
+			held.setEType(paper);
+			held.setContainment(true);
+			held.setUpperBound(-1);
+			item.getEStructuralFeatures().add(held);
+			pkg.getEClassifiers().add(paper);
+		}
 		Path file = model.resolve("bindery.test").resolve(id).resolve(version).resolve(id + ".ecore");
 		Files.createDirectories(file.getParent());
 		Resource resource = new XMIResourceImpl(URI.createFileURI(file.toString()));
@@ -278,6 +333,55 @@ final class ShelfEvolution {
 		@Override
 		public VersionCopier createCopier(EModel targetEModel) {
 			return new RenamingCopier(targetEModel, "Track");
+		}
+	}
+
+	/**
+	 * Desk 1.0.0 to 2.0.0: renames a drawer's {@code title}, and moves each paper to the drawer it belongs to,
+	 * which may be in another partition (L2). It says which papers move where, so the driver can run it one
+	 * partition at a time.
+	 */
+	@MigrationLocality(Locality.L2)
+	public static final class DeskMigrator extends CopierMigrator implements MovePlanner {
+
+		public DeskMigrator() {
+			super(DESK_OLD, DESK_NEW);
+		}
+
+		@Override
+		public VersionCopier createCopier(EModel targetEModel) {
+			return new RenamingCopier(targetEModel, "Drawer");
+		}
+
+		@Override
+		public void planMoves(EObject root, MovePlan plan) {
+			for (Iterator<EObject> it = EcoreUtil.getAllProperContents(Collections.singleton(root), false); it
+					.hasNext();) {
+				EObject object = it.next();
+				EStructuralFeature belongsTo = object.eClass().getEStructuralFeature("belongsTo");
+				if (belongsTo == null) {
+					continue;
+				}
+				// Without resolving: a drawer in another partition stays a proxy.
+				EObject drawer = (EObject) object.eGet(belongsTo, false);
+				if (drawer != null && drawer != object.eContainer()) {
+					plan.move(object, drawer, "papers");
+				}
+			}
+		}
+	}
+
+	/** Tray 1.0.0 to 2.0.0: as {@link DeskMigrator}, but it doesn't say which objects it moves. */
+	@MigrationLocality(Locality.L2)
+	public static final class TrayMigrator extends CopierMigrator {
+
+		public TrayMigrator() {
+			super(TRAY_OLD, TRAY_NEW);
+		}
+
+		@Override
+		public VersionCopier createCopier(EModel targetEModel) {
+			return new RenamingCopier(targetEModel, "Drawer");
 		}
 	}
 

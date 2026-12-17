@@ -27,8 +27,9 @@ import com.humanfactor.emf.upgrade.ModelEvolutionException;
  * <p>
  * {@link #plan} decides before anything is written: the upgrade runs out-of-core only if its upgrader is a
  * Cambium evolution and the driver accepts every step of the chain, which it does for steps that declare
- * locality L0 or L1, and for steps that declare none if the application opted in
- * ({@link XmiUpgrading#setUndeclaredSteps}). Otherwise the engine upgrades the whole model in memory.
+ * locality L0 or L1, for steps that declare L2 and say what they move (Cambium's {@code MovePlanner}), and for
+ * steps that declare none if the application opted in ({@link XmiUpgrading#setUndeclaredSteps}). Otherwise the
+ * engine upgrades the whole model in memory.
  */
 final class OutOfCoreUpgrade {
 
@@ -59,7 +60,8 @@ final class OutOfCoreUpgrade {
 				return null;
 			}
 			PartitionedMigrationDriver driver = new PartitionedMigrationDriver(evolution);
-			// Throws for a step the out-of-core path refuses: L2, L3, or undeclared without an opt-in.
+			// Throws for a step the out-of-core path refuses: L3, L2 without a MovePlanner, or undeclared
+			// without an opt-in.
 			PartitionedMigrationDriver.planPasses(driver.chain(source, target), undeclaredSteps);
 			return new OutOfCoreUpgrade(driver, target, undeclaredSteps);
 		} catch (ModelEvolutionException | RuntimeException e) {

@@ -73,6 +73,17 @@ final class CdoTestServer implements AutoCloseable {
 	 * @param queries whether the server runs OCL queries (ON-05), with CDO's OCL query handler
 	 */
 	CdoTestServer(Map<String, String> users, boolean history, boolean queries, String... repositories) {
+		this(users, history, queries, false, repositories);
+	}
+
+	/**
+	 * @param history   whether the repositories keep past revisions and branches (ON-06)
+	 * @param queries   whether the server runs OCL queries (ON-05), with CDO's OCL query handler
+	 * @param workspaces whether clients may check the repositories out into offline workspaces, which needs IDs
+	 *                   made by clients
+	 */
+	CdoTestServer(Map<String, String> users, boolean history, boolean queries, boolean workspaces,
+			String... repositories) {
 		Net4jUtil.prepareContainer(container);
 		JVMUtil.prepareContainer(container);
 		CDONet4jServerUtil.prepareContainer(container);
@@ -81,11 +92,13 @@ final class CdoTestServer implements AutoCloseable {
 		}
 		LifecycleUtil.activate(container);
 		for (String repository : repositories) {
-			IRepository repo = CDOServerUtil.createRepository(repository, MEMStoreUtil.createMEMStore(),
-					history ? Map.of(IRepository.Props.OVERRIDE_UUID, repository, IRepository.Props.SUPPORTING_AUDITS,
-							"true", IRepository.Props.SUPPORTING_BRANCHES, "true")
-							: Map.of(IRepository.Props.OVERRIDE_UUID, repository, IRepository.Props.SUPPORTING_AUDITS,
-									"false", IRepository.Props.SUPPORTING_BRANCHES, "false"));
+			Map<String, String> props = new java.util.HashMap<>(Map.of(IRepository.Props.OVERRIDE_UUID, repository,
+					IRepository.Props.SUPPORTING_AUDITS, String.valueOf(history || workspaces),
+					IRepository.Props.SUPPORTING_BRANCHES, String.valueOf(history || workspaces)));
+			if (workspaces) {
+				props.put(IRepository.Props.ID_GENERATION_LOCATION, "CLIENT");
+			}
+			IRepository repo = CDOServerUtil.createRepository(repository, MEMStoreUtil.createMEMStore(), props);
 			if (!queries) {
 				// Under OSGi, CDO finds its OCL query handler through the extension registry: offer none.
 				((InternalRepository) repo).setQueryHandlerProvider(info -> null);

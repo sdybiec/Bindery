@@ -7,4 +7,6 @@
    <bundle id="com.humanfactor.bindery.engine.xmi"/>
    <bundle id="com.humanfactor.bindery.ui"/>
    <bundle id="com.humanfactor.bindery.codegen"/>
+   <!-- The CDO engine's offline mode, which needs CDO's workspace and server and H2 (02-engines.md). -->
+   <bundle id="com.humanfactor.bindery.engine.cdo.offline"/>
 </site>

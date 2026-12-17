@@ -133,7 +133,8 @@
       "severity": "error",
       "engines": [
         "vellum",
-        "emfstore"
+        "emfstore",
+        "cdo"
       ],
       "message": "There's no local copy of {uri}.",
       "placeholders": [
@@ -141,6 +142,22 @@
         "uri"
       ],
       "recovery": "Check it out from {server}"
+    },
+    {
+      "code": "EDOC-109",
+      "constant": "OFFLINE_UNAVAILABLE",
+      "name": "Offline unavailable",
+      "category": "Location and identity",
+      "severity": "error",
+      "engines": [
+        "cdo"
+      ],
+      "message": "{uri} can't be opened offline.",
+      "placeholders": [
+        "server",
+        "uri"
+      ],
+      "recovery": "Open it online, or ask {server}'s administrator to set it up for offline work"
     },
     {
       "code": "EDOC-201",
@@ -566,7 +583,8 @@
       "severity": "warning",
       "engines": [
         "vellum",
-        "emfstore"
+        "emfstore",
+        "cdo"
       ],
       "message": "Update found {count} {count:conflict/conflicts} in {uri}.",
       "placeholders": [
@@ -583,7 +601,8 @@
       "severity": "error",
       "engines": [
         "vellum",
-        "emfstore"
+        "emfstore",
+        "cdo"
       ],
       "message": "{uri} is behind the server.",
       "placeholders": [
@@ -616,7 +635,8 @@
       "severity": "error",
       "engines": [
         "vellum",
-        "emfstore"
+        "emfstore",
+        "cdo"
       ],
       "message": "Your local copy of {uri} isn't a copy of what {server} holds. Nothing was sent.",
       "placeholders": [
@@ -633,7 +653,8 @@
       "severity": "error",
       "engines": [
         "vellum",
-        "emfstore"
+        "emfstore",
+        "cdo"
       ],
       "message": "{uri} isn't on {server} yet. Nothing was sent.",
       "placeholders": [

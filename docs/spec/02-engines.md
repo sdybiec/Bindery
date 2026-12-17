@@ -111,7 +111,7 @@ Offline and online engines differ mainly in how they meet SH-02 and SH-06. Vellu
 
 ## Offline sharable engines (Vellum, EMFStore)
 
-An offline sharable engine lets users keep working while disconnected and reconcile their changes later. There are two: Vellum and EMFStore. Each extends the base SPI and the shared features with the requirements below.
+An offline sharable engine lets users keep working while disconnected and reconcile their changes later. There are two: Vellum and EMFStore. Each extends the base SPI and the shared features with the requirements below. The CDO engine's offline mode meets OFF-01 and OFF-02 too, on CDO's server, which meets OFF-04 and OFF-05 (CDO engine, Offline mode).
 
 | ID | Requirement |
 | --- | --- |
@@ -133,7 +133,7 @@ An offline sharable engine lets users keep working while disconnected and reconc
 | Update | Brings the server's newer changes into the local copy |
 | Sync | Runs Update, then Commit |
 
-Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore engine.
+Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore engine, and the CDO engine's offline mode's in CDO engine, Offline mode.
 
 ### Vellum engine
 
@@ -260,14 +260,51 @@ ON-05 and ON-06 were withdrawn until an application needed them, and are reinsta
 
 **The Bindery types package.** The engine registers the Bindery types package in each session, so attachment values convert with Bindery's factory. The package has its own class and resource, as a generated package does, because CDO replaces the factory of a dynamic package with its own.
 
+#### Offline mode
+
+`com.humanfactor.bindery.engine.cdo.offline` adds an offline mode to the CDO engine, on CDO's workspaces (`org.eclipse.emf.cdo.workspace`, from CDO 4.28). With it installed, New and Open given `CdoDocumentEngine.OPTION_OFFLINE` (`true`) open a `cdo://` document in offline mode: it works on a local copy of the repository, so it can be edited, saved, closed and opened again without the server, and Commit, Update and Sync reach the server when the user chooses (OFF-01, OFF-02). The URI is the same in both modes, and online stays the default. Without the bundle, asking for offline mode fails with EDOC-109.
+
+**Repository setup.** A repository used offline must make object IDs on the client (CDO's `idGenerationLocation` is `CLIENT`, so its IDs are UUIDs) and keep audits and branches (`supportingAudits` and `supportingBranches`), because the local copy makes the IDs of objects created offline and compares itself with the server's history. Checking out any other repository fails with EDOC-109 and changes nothing. Online mode works with either setup.
+
+**Local copy.** The engine keeps one local copy per server and repository, checked out from the repository's `MAIN` branch: a CDO repository on the user's machine, stored by CDO's DB store in an H2 database, with the base CDO compares it with. It lives in the engine's offline folder, one folder per server and repository; an application can choose the folder with `CdoDocumentEngine.setOfflineFolder`, and by default it is a folder in the CDO engine bundle's data area, since the offline fragment's code runs in that bundle. Every offline document of one repository uses the same local copy, so Commit sends, and Update merges, the saved changes of all of them together, and the server records one commit. Offline mode works on `MAIN` only: `OPTION_BRANCH` naming another branch fails with EDOC-109.
+
+| Action | Offline mode |
+| --- | --- |
+| New | Creates the resource in the local copy, adds the root element, and commits locally; the server gets it with the next Commit. Checks the repository out first if there's no local copy |
+| Open | Resumes the local copy, without the server, or checks the repository out first (`checkout`); with `OPTION_CHECKOUT_ON_OPEN` `false`, a repository with no local copy fails with EDOC-108. A document not in the local copy fails with EDOC-101. Open doesn't bring in other users' commits: Update does, and the Out of date overlay says when there are some |
+| Save | Commits the document's transaction to the local copy; sends nothing to the server |
+| Save As... | As online, within the local copy |
+| Commit | Saves, then sends the local copy's saved changes to the server as one commit (`checkin`), with `EDocument.OPTION_COMMIT_COMMENT`. A local copy behind the server is refused with EDOC-703, and nothing is sent: the user runs Update first. Does nothing when there's nothing to save or send |
+| Update | Saves, then brings the server's newer commits on `MAIN` into the local copy, merged with its saved changes by CDO's per-feature merger (`update`). Changes to different features of one element both stay. A conflict leaves the local copy untouched, fails with EDOC-702, and lists the conflicts to resolve (SH-09) |
+| Sync | Update, then Commit |
+| Rollback | Rolls back the document's transaction: edits made since the last Save are discarded, and saved changes stay |
+| Checkout | `CdoDocumentEngine.checkout(uri, options, monitor)` checks the repository out into a new local copy and opens the document. A local copy already there is replaced after asking (EDOC-103), losing its saved changes |
+| Share | Not needed: a document created offline is in the local copy, and Commit publishes it. `share` commits |
+| Close | As in [Closing with unsaved changes](#closing-with-unsaved-changes): Save commits locally, Discard rolls back; the local copy keeps the last save |
+
+Commit, Update, Sync and Checkout connect to the server for the action and disconnect after it; a server that can't be reached fails with EDOC-601, and the local copy is unchanged. They sign in through the credential provider New or Open was given (SH-07). The password the user gives is kept in memory while the local copy is open, so later actions don't ask again, and forgotten when it closes or the server refuses it; it is never stored. Online, `CdoDocument.update` does nothing and `sync` commits, since an online document takes other users' commits as they happen (ON-03). Attachments (SH-05) are binary resources in the local copy and reach the server with Commit.
+
+**Element state (SH-08).** An element added since the last Commit is `NEW`, and one changed since then, saved or not, is `CHANGED`, so states survive Save, Close and Open and clear on Commit. An element the last Update or Sync conflicted over is `CONFLICT` until the conflicts are resolved or the local copy moves on (Commit, Update, Sync). `NOT_LOADED` is a proxy the transaction hasn't fetched from the local copy.
+
+**Conflict resolution (SH-09).** After an Update that conflicts, `getConflicts()` lists each element both the local copy and the server changed in the same feature, with my value and the server's newest, and each element I changed that another user deleted. An element I deleted that another user changed isn't a conflict: it stays deleted. `resolve(choices)` runs Update again: an element resolved `KEEP_THEIRS` takes the server's version, and one resolved `KEEP_MINE` takes the server's version with my changes on top, so my value wins where both changed a feature. An element another user deleted can only be `KEEP_THEIRS`. `linked()` is always empty. Resolving saves the result in the local copy, uncommitted, empties the command stack, and the user commits next. If the server has newer commits that conflict again, `resolve` fails with EDOC-702 and lists the new conflicts.
+
+**Out of date.** While an offline document is open and the server can be reached, the engine watches the repository with a second session that receives other users' commits as they happen (CDO passive updates). When the server has a commit on `MAIN` that the local copy hasn't taken, `CdoDocument.isOutOfDate()` is true, the document shows the Out of date overlay ([04-icons.md](04-icons.md)), and its listeners hear `serverChanged` (SPI-11). The document doesn't change until Update or Sync, which clears the overlay; the local copy's own Commit doesn't set it. Watching is best effort: it starts when the local copy opens, on a background thread that never asks for a sign-in, so it signs in only with a password already given; an unreachable server, or one that needs a sign-in the user hasn't given yet, only means no overlay.
+
+**Not offered offline.** Locks (ON-10), history (ON-06), branches (ON-06) and server queries (ON-05) belong to the online mode: `getLocks()`, `getHistory()`, `getBranches()` and `getQueries()` return null for an offline document. Upgrading (SPI-05) happens online: a document stored under an older version of its metamodel fails Open offline with EDOC-109.
+
+**Commands.** `com.humanfactor.bindery.engine.cdo.ui` shows Commit and Rollback for offline documents as for online ones. Update and Sync for offline CDO documents are left to applications for now.
+
+**Client library.** The offline bundle requires CDO's workspace, server and DB store bundles and H2, all from the Eclipse 2025-09 release, which online-only applications don't need. Its tests start a CDO server in process, set up for offline work, and connect to it over Net4j's JVM transport.
+
 ## Closing with unsaved changes
 
-Close never discards changes silently. When a document has unsaved changes, Close asks the user to Save, Discard, or Cancel, and each engine carries out the choice as below. The CDO row is confirmed; the others are proposed and need confirmation.
+Close never discards changes silently. When a document has unsaved changes, Close asks the user to Save, Discard, or Cancel, and each engine carries out the choice as below. The CDO rows are confirmed; the others are proposed and need confirmation.
 
 | Engine | Unsaved means | Save, then close | Discard, then close | Locks | If saving fails |
 | --- | --- | --- | --- | --- | --- |
 | Filesystem (XMI) | Edits not yet written to disk, in any Tessera partition or attachment | Writes every changed partition and attachment, then unloads | Unloads; files on disk are unchanged | None held | Close is cancelled; the document stays open with its changes |
 | Offline (Vellum, EMFStore) | Edits not yet saved to the local workspace | Saves to the local workspace; does not commit to the server | Reverts to the last local save | None held; conflicts are merged later | Close is cancelled; the document stays open with its changes |
+| Offline mode (CDO) | Edits in the open transaction, not yet committed to the local copy | Commits the transaction to the local copy; does not commit to the server | Rolls back the transaction; the local copy keeps the last save | None held; conflicts are merged later | Close is cancelled; the document stays open with its changes |
 | Online (CDO) | Edits in the open transaction | Commits the transaction, releases any locks it holds, and closes it | Rolls back the transaction, releases any locks it holds, and closes it | The user's own (ON-10) are released by the commit or rollback | Close is cancelled; the user can retry, resolve the conflict, or use Save On... to keep the edits in a local file |
 
 - **Offline local saves.** Changes saved locally but not yet committed stay in the workspace after Close and show as pending the next time the document opens. Close never commits to the server.
@@ -276,22 +313,22 @@ Close never discards changes silently. When a document has unsaved changes, Clos
 
 ## Capability matrix
 
-| Capability | Filesystem (XMI) | Offline (Vellum) | Offline (EMFStore) | Online (CDO) |
-| --- | --- | --- | --- | --- |
-| Base SPI (SPI-01 to SPI-11) | Yes | Yes | Yes | Yes |
-| Moving documents between engines (Save On..., Open From...) | Yes | Yes | Yes | Yes |
-| Generated NOSSC menus and toolbars | Yes | Yes | Yes | Yes |
-| Large-model strategy | Tessera partitioning | Its own mechanism (EMFStore-NG) | Whole model in memory; paged updates | On-demand loading |
-| Multi-user sharing | No | Yes | Yes | Yes |
-| Works disconnected | Yes | Yes | Yes | No |
-| Conflict handling | None | Merge after the fact | Merge after the fact | Refused at commit |
-| Blobs and images | Yes | Yes | Yes | Yes |
-| Version history | No | Yes | Yes | Yes, through audit views (ON-06) |
-| Branches | No | Not specified | Not specified | Yes (ON-06) |
-| Queries run on the server | No | Not specified | No | Yes, in OCL (ON-05) |
-| Authentication and access control | File permissions only | Yes | Yes | Yes |
-| Element state (SH-08) | No | Yes | Yes | Yes |
-| Conflict details and resolution (SH-09) | No | Yes | Not yet | Yes |
-| Element locks (ON-10) | No | No | No | Yes |
-| Change notification | No | Pushed while connected; Out of date overlay | Polls while connected; Out of date overlay | Yes |
-| Actions beyond NOSSC | No | Checkout, Share, Commit, Update, Sync | Checkout, Share, Commit, Update, Sync | Commit, Rollback |
+| Capability | Filesystem (XMI) | Offline (Vellum) | Offline (EMFStore) | Offline mode (CDO) | Online (CDO) |
+| --- | --- | --- | --- | --- | --- |
+| Base SPI (SPI-01 to SPI-11) | Yes | Yes | Yes | Yes | Yes |
+| Moving documents between engines (Save On..., Open From...) | Yes | Yes | Yes | Yes | Yes |
+| Generated NOSSC menus and toolbars | Yes | Yes | Yes | Yes | Yes |
+| Large-model strategy | Tessera partitioning | Its own mechanism (EMFStore-NG) | Whole model in memory; paged updates | On-demand loading from the local copy | On-demand loading |
+| Multi-user sharing | No | Yes | Yes | Yes | Yes |
+| Works disconnected | Yes | Yes | Yes | Yes | No |
+| Conflict handling | None | Merge after the fact | Merge after the fact | Merge after the fact | Refused at commit |
+| Blobs and images | Yes | Yes | Yes | Yes | Yes |
+| Version history | No | Yes | Yes | On the server, through the online mode | Yes, through audit views (ON-06) |
+| Branches | No | Not specified | Not specified | `MAIN` only | Yes (ON-06) |
+| Queries run on the server | No | Not specified | No | No | Yes, in OCL (ON-05) |
+| Authentication and access control | File permissions only | Yes | Yes | Yes | Yes |
+| Element state (SH-08) | No | Yes | Yes | Yes | Yes |
+| Conflict details and resolution (SH-09) | No | Yes | Not yet | Yes | Yes |
+| Element locks (ON-10) | No | No | No | No | Yes |
+| Change notification | No | Pushed while connected; Out of date overlay | Polls while connected; Out of date overlay | Pushed while connected; Out of date overlay | Yes |
+| Actions beyond NOSSC | No | Checkout, Share, Commit, Update, Sync | Checkout, Share, Commit, Update, Sync | Checkout, Commit, Update, Sync, Rollback | Commit, Rollback |

@@ -58,6 +58,8 @@ import com.humanfactor.bindery.core.EDocumentLocks;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
 
 import org.eclipse.emf.cdo.CDOObject;
 import org.eclipse.emf.cdo.common.id.CDOID;
@@ -164,6 +166,11 @@ public final class CdoDocument implements EDocument {
 
 	private final IListener viewListener = this::viewEvent;
 	private final IListener sessionListener = this::sessionEvent;
+	/** The local copy an offline document works on (02-engines.md, CDO engine, Offline mode), else {@code null}. */
+	private final CdoOffline.Copy copy;
+	/** An offline document's actions beyond NOSSC and its state against the server, else {@code null}. */
+	private final CdoOffline.Document offline;
+	private boolean copyReleased;
 
 	CdoDocument(CdoDocumentEngine engine, CdoAddress address, CDONet4jSession session, Map<String, ?> options,
 			boolean readOnly) {
@@ -178,12 +185,27 @@ public final class CdoDocument implements EDocument {
 	 */
 	CdoDocument(CdoDocumentEngine engine, CdoAddress address, CDONet4jSession session, Map<String, ?> options,
 			boolean readOnly, CDOBranch branch, long time) {
+		this(engine, address, session, null, options, readOnly, time != CDOBranchPoint.UNSPECIFIED_DATE,
+				(resources, viewOnly) -> viewOnly ? session.openView(branch, time, resources)
+						: session.openTransaction(branch, resources));
+	}
+
+	/** A document in offline mode, on the local copy {@code copy}, whose last release closes it. */
+	CdoDocument(CdoDocumentEngine engine, CdoAddress address, CdoOffline.Copy copy, Map<String, ?> options,
+			boolean readOnly) {
+		this(engine, address, copy.session(), copy, options, readOnly, false, copy::open);
+	}
+
+	private CdoDocument(CdoDocumentEngine engine, CdoAddress address, CDONet4jSession session, CdoOffline.Copy copy,
+			Map<String, ?> options, boolean readOnly, boolean past,
+			BiFunction<ResourceSet, Boolean, CDOView> opener) {
 		this.engine = engine;
 		this.address = address;
 		this.uri = address.toURI();
 		this.session = session;
+		this.copy = copy;
 		this.options = options == null ? Map.of() : options;
-		this.past = time != CDOBranchPoint.UNSPECIFIED_DATE;
+		this.past = past;
 		this.readOnly = readOnly || past;
 		Object provider = this.options.get(OPTION_ADAPTER_FACTORY_PROVIDER);
 		if (provider instanceof AdapterFactoryProvider p) {
@@ -210,11 +232,11 @@ public final class CdoDocument implements EDocument {
 			this.editingDomain = new Domain(adapterFactory, commandStack, resourceSet);
 		}
 		this.attachments = new CdoAttachments(this, engine);
-		this.view = this.readOnly ? session.openView(branch, time, resourceSet)
-				: session.openTransaction(branch, resourceSet);
+		this.view = opener.apply(resourceSet, this.readOnly);
 		view.addListener(viewListener);
 		configureView();
 		session.addListener(sessionListener);
+		this.offline = copy == null ? null : copy.attach(this);
 	}
 
 	// --- New and Open (called by the engine) ---
@@ -285,6 +307,11 @@ public final class CdoDocument implements EDocument {
 		XmiUpgrading.Upgrade upgrade = upgrading.find(contentType);
 		if (upgrade == null) {
 			return;
+		}
+		if (isOffline()) {
+			// Upgrading happens online (02-engines.md, CDO engine, Offline mode, Not offered offline).
+			throw engine.offlineUnavailable(uri, address, new IllegalStateException(
+					"The document is stored under an older version of its metamodel; open it online to upgrade it"));
 		}
 		if (!readOnly) {
 			EDocumentWarningHandler.confirm(options, upgradeNeededWarning(upgrade).build());
@@ -445,9 +472,81 @@ public final class CdoDocument implements EDocument {
 		listeners.fire(l -> l.committed(this));
 	}
 
-	/** Commit (ON-09): the same action as {@link #save}. */
+	/**
+	 * Commit (ON-09): the same action as {@link #save}. In offline mode (OFF-01), saves, then sends the local copy's
+	 * saved changes to the server as one commit, with {@link EDocument#OPTION_COMMIT_COMMENT}.
+	 *
+	 * @throws EDocumentException in offline mode, EDOC-703 if the local copy is behind the server, and nothing is
+	 *                            sent; EDOC-501, EDOC-601 or EDOC-603 if the server can't be used; and as
+	 *                            {@link #save}
+	 */
 	public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
-		save(options, monitor);
+		if (offline != null) {
+			checkOpen();
+			offline.commit(options, CdoDocumentEngine.monitor(monitor));
+		} else {
+			save(options, monitor);
+		}
+	}
+
+	/** @return whether the document is in offline mode, on a local copy (02-engines.md, CDO engine, Offline mode) */
+	public boolean isOffline() {
+		return copy != null;
+	}
+
+	/**
+	 * Update (OFF-01): saves, then brings the server's newer commits into the local copy, merged with its saved
+	 * changes. Listeners hear {@code updating} and {@code updated} around the changes (SPI-11). Online, a document
+	 * is always current, and this does nothing.
+	 *
+	 * @throws EDocumentException EDOC-702 if the server's changes conflict with the local copy's, which is left
+	 *                            untouched, and {@link #getConflicts()} lists the conflicts (SH-09); EDOC-501,
+	 *                            EDOC-601 or EDOC-603 if the server can't be used; and as {@link #save}
+	 */
+	public void update(Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		checkOpen();
+		if (offline != null) {
+			offline.update(options, CdoDocumentEngine.monitor(monitor));
+		}
+	}
+
+	/** Sync (OFF-01): {@link #update}, then {@link #commit}. Online, the same as Commit. */
+	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		update(options, monitor);
+		commit(options, monitor);
+	}
+
+	/**
+	 * Share (OFF-01): a document created offline is in the local copy, and Commit publishes it, so this commits.
+	 */
+	public void share(Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		commit(options, monitor);
+	}
+
+	/** @return true: a CDO document is in a repository on the server, even one created offline and not committed */
+	public boolean isShared() {
+		return true;
+	}
+
+	/** @return whether there are changes the server doesn't have: saved or unsaved, in offline mode (OFF-01) */
+	public boolean isCommitNeeded() {
+		if (offline != null) {
+			return open && !readOnly && (isSaveNeeded() || offline.isCommitNeeded());
+		}
+		return isSaveNeeded();
+	}
+
+	/**
+	 * @return whether the server has commits the local copy hasn't taken, in offline mode; never online, where
+	 *         other users' commits arrive as they happen (ON-03)
+	 */
+	public boolean isOutOfDate() {
+		return open && offline != null && offline.isOutOfDate();
+	}
+
+	/** @return whether the last Update, commit or merge left conflicts to resolve (SH-09) */
+	public boolean hasConflicts() {
+		return open && !getConflicts().getConflicts().isEmpty();
 	}
 
 	/** Rollback (ON-09): discards every uncommitted change; the document shows the repository's state again. */
@@ -572,6 +671,12 @@ public final class CdoDocument implements EDocument {
 		if (pendingMerge != null && pendingMerge.deleted.containsKey(cdo.cdoID())) {
 			return EDocumentObjectState.CONFLICT; // a merge conflict (ON-06), which CDO doesn't mark
 		}
+		if (offline != null) {
+			EDocumentObjectState state = offline.state(cdo); // against the server, not the local copy
+			if (state != null) {
+				return state;
+			}
+		}
 		return switch (cdo.cdoState()) {
 		case NEW -> EDocumentObjectState.NEW;
 		case DIRTY -> EDocumentObjectState.CHANGED;
@@ -585,31 +690,32 @@ public final class CdoDocument implements EDocument {
 	/** Element locks (ON-10). */
 	@Override
 	public EDocumentLocks getLocks() {
-		return locks;
+		return offline == null ? locks : null; // locks belong to the online mode
 	}
 
 	/** Conflicts (SH-09), from commits and from merges (ON-06). */
 	@Override
 	public EDocumentConflicts getConflicts() {
-		return conflicts;
+		return offline == null ? conflicts : offline.conflicts();
 	}
 
 	/** History (ON-06), or null if the repository keeps none. */
 	@Override
 	public EDocumentHistory getHistory() {
-		return open && session.getRepositoryInfo().isSupportingAudits() ? history : null;
+		return open && offline == null && session.getRepositoryInfo().isSupportingAudits() ? history : null;
 	}
 
 	/** Branches (ON-06), or null if the repository keeps none, and for a document showing a past commit. */
 	@Override
 	public EDocumentBranches getBranches() {
-		return open && !past && session.getRepositoryInfo().isSupportingBranches() ? branches : null;
+		return open && !past && offline == null && session.getRepositoryInfo().isSupportingBranches() ? branches
+				: null;
 	}
 
 	/** Queries run on the server (ON-05), or null for a document showing an upgraded copy (SPI-05). */
 	@Override
 	public EDocumentQueries getQueries() {
-		return open && upgradedCopy == null ? queries : null;
+		return open && upgradedCopy == null && offline == null ? queries : null;
 	}
 
 	// --- For attachments and the engine ---
@@ -625,6 +731,9 @@ public final class CdoDocument implements EDocument {
 	void dispose() {
 		open = false;
 		endMerge();
+		if (offline != null) {
+			offline.closed();
+		}
 		session.removeListener(sessionListener);
 		if (!view.isClosed()) {
 			view.removeListener(viewListener);
@@ -634,6 +743,34 @@ public final class CdoDocument implements EDocument {
 		if (ownsAdapterFactory && adapterFactory instanceof ComposedAdapterFactory composed) {
 			composed.dispose();
 		}
+		if (copy != null && !copyReleased) {
+			copyReleased = true;
+			copy.release();
+		}
+	}
+
+	// --- For the offline mode ---
+
+	/** Tells the listeners, such as {@code serverChanged} when the local copy falls behind (SPI-11). */
+	void fire(Consumer<EDocumentListener> event) {
+		if (open) {
+			listeners.fire(event);
+		}
+	}
+
+	/** Empties the command stack, after conflicts are resolved (SH-09). */
+	void flushStack() {
+		stack().flush();
+	}
+
+	/** @return the element's item label, as the editor shows it */
+	String labelOf(EObject object) {
+		return label(object);
+	}
+
+	/** @return the engine */
+	CdoDocumentEngine engine() {
+		return engine;
 	}
 
 	/**

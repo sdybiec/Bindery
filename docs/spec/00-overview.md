@@ -9,7 +9,7 @@ Every engine implements one base Service Provider Interface (SPI). There are thr
 | Engine type | Implementations | Connection model | Required |
 | --- | --- | --- | --- |
 | Filesystem | XML/XMI | Local only | Yes, the default |
-| Offline sharable | Vellum, EMFStore | Works disconnected, syncs later | No |
+| Offline sharable | Vellum, EMFStore, and the CDO engine's offline mode | Works disconnected, syncs later | No |
 | Online sharable | CDO | Assumes a reliable connection | No |
 
 Applications are written against the base SPI. They opt into sharing features only when they need them, so an editor built for files can later be pointed at Vellum, EMFStore, or CDO without rewriting its NOSSC handling.
@@ -111,6 +111,7 @@ Bundles use the `com.humanfactor.bindery` prefix. The Maven group ID is `com.hum
 | `com.humanfactor.bindery.engine.vellum` | Vellum engine |
 | `com.humanfactor.bindery.engine.emfstore` | EMFStore engine |
 | `com.humanfactor.bindery.engine.cdo` | CDO engine |
+| `com.humanfactor.bindery.engine.cdo.offline` | The CDO engine's offline mode, on CDO workspaces; a fragment of the CDO engine |
 | `com.humanfactor.bindery.engine.<id>.ui` | One engine's extra actions and icons, such as Vellum's Commit |
 | `com.humanfactor.bindery.feature` | Feature that installs the core, UI, and XMI engine |
 

@@ -22,6 +22,7 @@ export type EDocumentCode =
   | "EDOC-106"
   | "EDOC-107"
   | "EDOC-108"
+  | "EDOC-109"
   | "EDOC-201"
   | "EDOC-202"
   | "EDOC-203"
@@ -160,9 +161,20 @@ export const EDocumentError = {
     name: "No local copy",
     category: "Location and identity",
     severity: "error",
-    engines: ["vellum", "emfstore"],
+    engines: ["vellum", "emfstore", "cdo"],
     message: "There's no local copy of {uri}.",
     recovery: "Check it out from {server}",
+    placeholders: ["server", "uri"],
+  },
+  OFFLINE_UNAVAILABLE: {
+    code: "EDOC-109",
+    constant: "OFFLINE_UNAVAILABLE",
+    name: "Offline unavailable",
+    category: "Location and identity",
+    severity: "error",
+    engines: ["cdo"],
+    message: "{uri} can't be opened offline.",
+    recovery: "Open it online, or ask {server}'s administrator to set it up for offline work",
     placeholders: ["server", "uri"],
   },
   UNKNOWN_CONTENT_TYPE: {
@@ -424,7 +436,7 @@ export const EDocumentError = {
     name: "Merge needed",
     category: "Conflicts and locks",
     severity: "warning",
-    engines: ["vellum", "emfstore"],
+    engines: ["vellum", "emfstore", "cdo"],
     message: "Update found {count} {count:conflict/conflicts} in {uri}.",
     recovery: "Resolve the conflicts, then commit",
     placeholders: ["count", "uri"],
@@ -435,7 +447,7 @@ export const EDocumentError = {
     name: "Out of date",
     category: "Conflicts and locks",
     severity: "error",
-    engines: ["vellum", "emfstore"],
+    engines: ["vellum", "emfstore", "cdo"],
     message: "{uri} is behind the server.",
     recovery: "Update, then commit",
     placeholders: ["uri"],
@@ -457,7 +469,7 @@ export const EDocumentError = {
     name: "Different history",
     category: "Conflicts and locks",
     severity: "error",
-    engines: ["vellum", "emfstore"],
+    engines: ["vellum", "emfstore", "cdo"],
     message: "Your local copy of {uri} isn't a copy of what {server} holds. Nothing was sent.",
     recovery: "Save On... a local file to keep your changes, then open the document from {server} again",
     placeholders: ["server", "uri"],
@@ -468,7 +480,7 @@ export const EDocumentError = {
     name: "Not shared",
     category: "Conflicts and locks",
     severity: "error",
-    engines: ["vellum", "emfstore"],
+    engines: ["vellum", "emfstore", "cdo"],
     message: "{uri} isn't on {server} yet. Nothing was sent.",
     recovery: "Share it, then commit",
     placeholders: ["server", "uri"],

@@ -46,6 +46,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-304 | Missing partition | Error | FS | Partition {partition} of {uri} is missing. | Restore the partition file |
 | EDOC-305 | Missing attachment | Error | All | Attachment {name} of {uri} is missing. | Restore the content, or replace the attachment |
 | EDOC-306 | Query failed | Error | CDO | A query on {uri} could not run: {detail}. | Correct the query |
+| EDOC-307 | Element unloaded | Error | FS | The change to {element} in {uri} wasn't made, because it was unloaded to save memory. | Make the change again |
 
 ## Saving (4xx)
 

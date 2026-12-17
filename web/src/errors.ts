@@ -33,6 +33,7 @@ export type EDocumentCode =
   | "EDOC-304"
   | "EDOC-305"
   | "EDOC-306"
+  | "EDOC-307"
   | "EDOC-401"
   | "EDOC-402"
   | "EDOC-403"
@@ -285,6 +286,17 @@ export const EDocumentError = {
     message: "A query on {uri} could not run: {detail}.",
     recovery: "Correct the query",
     placeholders: ["detail", "uri"],
+  },
+  ELEMENT_UNLOADED: {
+    code: "EDOC-307",
+    constant: "ELEMENT_UNLOADED",
+    name: "Element unloaded",
+    category: "Loading",
+    severity: "error",
+    engines: ["xmi"],
+    message: "The change to {element} in {uri} wasn't made, because it was unloaded to save memory.",
+    recovery: "Make the change again",
+    placeholders: ["element", "uri"],
   },
   SAVE_FAILED: {
     code: "EDOC-401",

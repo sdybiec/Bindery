@@ -1,0 +1,6 @@
+# The Tessera commit the XMI engine builds against (00-overview.md, Platform), for eviction (02-engines.md,
+# Partitioning, Eviction), which needs Tessera 2.5 before it is on Maven Central. releng/tessera.sh builds this
+# commit as version 2.5.0-SNAPSHOT into the local Maven repository, where releng/bindery.target finds it. Change it
+# to take a fix from Tessera; once 2.5.0 is released, the target platform takes it from Maven Central and this file goes.
+# Tessera main, with pull request 192 (HoldingCommandStack).
+25c5d2a9358a4b1a5f5e056b5f2c8951e7806374

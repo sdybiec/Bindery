@@ -12,6 +12,7 @@ package com.humanfactor.bindery.engine.xmi;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -153,10 +154,16 @@ final class UpgradingURIHandler extends URIHandlerImpl {
 		next(uri).setAttributes(uri, attributes, options);
 	}
 
-	/** @return the handler that would read {@code uri} without this one */
+	/**
+	 * @return the handler that would read {@code uri} without this one: the first after this one that can. Not the
+	 *         first other one: Tessera's save journal, which puts itself first while a save runs, passes reads on to
+	 *         the first handler other than itself, so choosing it back would loop.
+	 */
 	private URIHandler next(URI uri) {
-		for (URIHandler handler : converter.getURIHandlers()) {
-			if (handler != this && handler.canHandle(uri)) {
+		List<URIHandler> handlers = converter.getURIHandlers();
+		for (int i = handlers.indexOf(this) + 1; i < handlers.size(); i++) {
+			URIHandler handler = handlers.get(i);
+			if (handler.canHandle(uri)) {
 				return handler;
 			}
 		}

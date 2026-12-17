@@ -43,6 +43,8 @@ public final class EDocumentStackSupport {
 	private boolean marked;
 	/** {@link #isSaveNeeded()} as listeners last heard it. */
 	private boolean lastSaveNeeded;
+	/** What the command running now threw, reported before its end; {@code null} while it has not. */
+	private Exception failure;
 
 	/**
 	 * @param stack           the stack this supports, as listeners are told it
@@ -65,13 +67,53 @@ public final class EDocumentStackSupport {
 	 */
 	public void run(Execution execution, Command command, Runnable action) {
 		operation.run(() -> {
+			Exception outer = failure;
+			failure = null;
 			started(execution, command);
 			try {
 				action.run();
 			} finally {
+				Exception failed = failure;
+				failure = outer;
+				if (failed != null) {
+					failed(execution, command, failed);
+				}
 				ended(execution, command);
 			}
 		});
+	}
+
+	/**
+	 * The command running now threw: its listeners hear it with {@code failed} before its end. A stack calls it
+	 * from {@code handleError}, where EMF's stacks would only log the failure. Outside a command it does nothing.
+	 *
+	 * @param exception what the command threw, or the {@link EDocumentException} it maps to
+	 */
+	public void commandFailed(Exception exception) {
+		if (failure == null) {
+			failure = exception;
+		}
+	}
+
+	/** The stack dropped its {@code count} oldest commands from the history: its listeners hear it. */
+	public void historyShortened(int count) {
+		for (ExecutionListener listener : executionListeners) {
+			try {
+				listener.historyShortened(stack, count);
+			} catch (RuntimeException e) {
+				errors.accept(e);
+			}
+		}
+	}
+
+	private void failed(Execution execution, Command command, Exception exception) {
+		for (ExecutionListener listener : executionListeners) {
+			try {
+				listener.failed(stack, execution, command, exception);
+			} catch (RuntimeException e) {
+				errors.accept(e);
+			}
+		}
 	}
 
 	/** @return whether the stack has changes not yet saved, including {@link #markSaveNeeded()} */

@@ -38,7 +38,7 @@
       <unit id="junit-platform-suite-engine" version="0.0.0"/>
       <unit id="junit-platform-suite-commons" version="0.0.0"/>
     </location>
-    <!-- Cambium (SPI-05) and Tessera (FS-03) from Maven Central, pinned: Cambium's private 4.2.x releases would sort
+    <!-- Cambium (SPI-05) from Maven Central, pinned: Cambium's private 4.2.x releases would sort
          higher (00-overview.md, Platform). Their other dependencies come from the Eclipse release above. The
          evolution builder is only for the tests, which build a real Cambium evolution. -->
     <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" missingManifest="error" type="Maven">
@@ -61,10 +61,17 @@
           <version>2.1.1</version>
           <type>jar</type>
         </dependency>
+      </dependencies>
+    </location>
+    <!-- Tessera (FS-03), for partitioning and eviction (02-engines.md, Partitioning): built from the commit
+         releng/tessera.ref pins and installed into the local Maven repository as 2.5.0-SNAPSHOT by releng/tessera.sh,
+         since eviction needs Tessera 2.5, which is not released yet (00-overview.md, Platform). -->
+    <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="true" missingManifest="error" type="Maven">
+      <dependencies>
         <dependency>
           <groupId>com.humanfactor.emf</groupId>
           <artifactId>partitioning</artifactId>
-          <version>2.1.0</version>
+          <version>2.5.0-SNAPSHOT</version>
           <type>jar</type>
         </dependency>
       </dependencies>

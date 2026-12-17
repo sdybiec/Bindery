@@ -18,7 +18,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
@@ -107,6 +109,10 @@ public final class VellumDocument implements EDocument {
 	private volatile VersionId announced;
 	/** Counts announcements, so the head asked for after connecting doesn't replace a newer announcement. */
 	private long announcements;
+	/** Commits, Updates, Syncs and resolutions under way: they move the version the local copy is based on. */
+	private int acting;
+	/** Whether listeners heard {@code serverChanged} for the document being out of date as it is now. */
+	private boolean reportedOutOfDate;
 	/** Drops {@link #states} when the model changes, since each edit adds a pending operation. */
 	private final EContentAdapter stateWatcher = new EContentAdapter() {
 		@Override
@@ -323,7 +329,7 @@ public final class VellumDocument implements EDocument {
 		} else {
 			upload();
 			try {
-				handle.share("Shared by Bindery");
+				onServer(() -> handle.share("Shared by Bindery"));
 			} catch (RuntimeException e) {
 				throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
 			}
@@ -455,7 +461,7 @@ public final class VellumDocument implements EDocument {
 		upload();
 		CommitResult result;
 		try {
-			result = handle.commit("Committed by Bindery");
+			result = onServer(() -> handle.commit("Committed by Bindery"));
 		} catch (RuntimeException e) {
 			throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
 		}
@@ -495,7 +501,7 @@ public final class VellumDocument implements EDocument {
 		connect(options);
 		UpdateResult result;
 		try {
-			result = handle.update();
+			result = onServer(() -> handle.update());
 		} catch (MergeAbortedException e) {
 			throw mergeNeeded(e);
 		} catch (RuntimeException e) {
@@ -534,7 +540,7 @@ public final class VellumDocument implements EDocument {
 		SyncResult result;
 		try {
 			// The policy-taking sync merges changes that don't conflict; the plain one reports any divergence as one.
-			result = handle.sync("Committed by Bindery", EmfWorkspaceProject.DEFAULT_MERGE_POLICY);
+			result = onServer(() -> handle.sync("Committed by Bindery", EmfWorkspaceProject.DEFAULT_MERGE_POLICY));
 		} catch (MergeAbortedException e) {
 			throw mergeNeeded(e);
 		} catch (RuntimeException e) {
@@ -726,6 +732,7 @@ public final class VellumDocument implements EDocument {
 			return;
 		}
 		long before;
+		VersionId base;
 		synchronized (this) {
 			if (!open || !target.equals(watched)) {
 				closeQuietly(stream);
@@ -733,6 +740,7 @@ public final class VellumDocument implements EDocument {
 			}
 			watch = stream;
 			before = announcements;
+			base = handle.baseVersion();
 		}
 		VersionId head;
 		try {
@@ -743,6 +751,11 @@ public final class VellumDocument implements EDocument {
 		synchronized (this) {
 			if (announcements != before) {
 				return; // a newer announcement arrived meanwhile
+			}
+			if (acting > 0 || !Objects.equals(base, handle.baseVersion())) {
+				// The local copy moved while headOf ran, so the head may be older than the version it is now
+				// based on; the stream announces every version after that one.
+				return;
 			}
 		}
 		announce(target, head);
@@ -758,15 +771,46 @@ public final class VellumDocument implements EDocument {
 	}
 
 	private void announce(VellumAddress target, VersionId version) {
-		boolean was;
 		synchronized (this) {
 			if (!open || version == null || !target.equals(watched)) {
 				return;
 			}
-			was = isOutOfDate();
 			announced = version;
 		}
-		if (!was && isOutOfDate()) {
+		settleOutOfDate();
+	}
+
+	/**
+	 * Runs a call that moves the version the local copy is based on. Announcements that arrive meanwhile, such
+	 * as the server announcing the document's own commit before the call returns, are weighed only after it, so
+	 * the document's own Commit doesn't make it out of date (SPI-11).
+	 */
+	private <T> T onServer(Supplier<T> call) {
+		synchronized (this) {
+			acting++;
+		}
+		try {
+			return call.get();
+		} finally {
+			synchronized (this) {
+				acting--;
+			}
+			settleOutOfDate();
+		}
+	}
+
+	/** Tells listeners {@code serverChanged} as the document becomes out of date, unless a server call is under way. */
+	private void settleOutOfDate() {
+		boolean becameOutOfDate;
+		synchronized (this) {
+			if (acting > 0) {
+				return;
+			}
+			boolean now = isOutOfDate();
+			becameOutOfDate = now && !reportedOutOfDate;
+			reportedOutOfDate = now;
+		}
+		if (becameOutOfDate) {
 			listeners.fire(l -> l.serverChanged(this));
 		}
 	}
@@ -776,6 +820,7 @@ public final class VellumDocument implements EDocument {
 		watch = null;
 		watched = null;
 		announced = null;
+		reportedOutOfDate = false;
 	}
 
 	private static void closeQuietly(AutoCloseable stream) {
@@ -898,7 +943,7 @@ public final class VellumDocument implements EDocument {
 			}
 			connect(options);
 			try {
-				handle.resolveKeepingTheirs(theirs);
+				onServer(() -> handle.resolveKeepingTheirs(theirs));
 			} catch (RuntimeException e) {
 				throw engine.failure(e, address, EDocumentError.UNREADABLE, "read");
 			}

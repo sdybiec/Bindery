@@ -65,6 +65,12 @@ class XmiOutOfCoreUpgradeTest {
 	static ShelfEvolution.Version newShelf;
 	static ShelfEvolution.Version oldAlbum;
 	static ShelfEvolution.Version newAlbum;
+	static ShelfEvolution desk;
+	static ShelfEvolution tray;
+	static ShelfEvolution.Version oldDesk;
+	static ShelfEvolution.Version newDesk;
+	static ShelfEvolution.Version oldTray;
+	static ShelfEvolution.Version newTray;
 
 	/** A document that refers to one object in another document: a pointer, of a metamodel nobody upgrades. */
 	static final String POINTER = "http://bindery.test/pointer";
@@ -85,6 +91,12 @@ class XmiOutOfCoreUpgradeTest {
 		newShelf = shelf.version(ShelfEvolution.SHELF_NEW);
 		oldAlbum = album.version(ShelfEvolution.ALBUM_OLD);
 		newAlbum = album.version(ShelfEvolution.ALBUM_NEW);
+		desk = ShelfEvolution.desk();
+		tray = ShelfEvolution.tray();
+		oldDesk = desk.version(ShelfEvolution.DESK_OLD);
+		newDesk = desk.version(ShelfEvolution.DESK_NEW);
+		oldTray = tray.version(ShelfEvolution.TRAY_OLD);
+		newTray = tray.version(ShelfEvolution.TRAY_NEW);
 		EcoreFactory f = EcoreFactory.eINSTANCE;
 		EPackage pkg = f.createEPackage();
 		pkg.setName("pointer");
@@ -106,8 +118,11 @@ class XmiOutOfCoreUpgradeTest {
 		upgrading = new XmiUpgrading();
 		upgrading.register(shelf.upgrader());
 		upgrading.register(album.upgrader());
+		upgrading.register(desk.upgrader());
+		upgrading.register(tray.upgrader());
 		XmiPartitioning partitioning = new XmiPartitioning();
-		for (ShelfEvolution.Version version : List.of(oldShelf, newShelf, oldAlbum, newAlbum)) {
+		for (ShelfEvolution.Version version : List.of(oldShelf, newShelf, oldAlbum, newAlbum, oldDesk, newDesk,
+				oldTray, newTray)) {
 			partitioning.register(version.nsUri(), version.items());
 		}
 		engine = new XmiDocumentEngine(() -> engines, () -> partitioning, () -> upgrading);
@@ -139,6 +154,41 @@ class XmiOutOfCoreUpgradeTest {
 			}
 		}
 		return all.toString();
+	}
+
+	/**
+	 * Writes {@code file}, a desk (or tray) of two drawers, A and B, each a partition: A holds Plan, which belongs
+	 * to A, and Memo, which belongs to B; B holds Note, which belongs to B.
+	 */
+	URI writeDesk(String file, ShelfEvolution.Version version) throws Exception {
+		EObject root = version.newContainer("A", "B");
+		EObject a = version.itemsOf(root).get(0);
+		EObject b = version.itemsOf(root).get(1);
+		papersOf(a).add(paper(version, "Plan", a));
+		papersOf(a).add(paper(version, "Memo", b));
+		papersOf(b).add(paper(version, "Note", b));
+		URI uri = uri(file);
+		engine.create(uri, root, null, null).close(EDocument.UnsavedChanges.DISCARD, null, null);
+		return uri;
+	}
+
+	static EObject paper(ShelfEvolution.Version version, String title, EObject drawer) {
+		EObject paper = EcoreUtil.create((EClass) version.item().getEPackage().getEClassifier("Paper"));
+		paper.eSet(paper.eClass().getEStructuralFeature("title"), title);
+		paper.eSet(paper.eClass().getEStructuralFeature("belongsTo"), drawer);
+		return paper;
+	}
+
+	@SuppressWarnings("unchecked")
+	static List<EObject> papersOf(EObject drawer) {
+		return (List<EObject>) drawer.eGet(drawer.eClass().getEStructuralFeature("papers"));
+	}
+
+	/** @return the titles of the papers in each drawer of {@code root}, drawer by drawer */
+	static List<List<Object>> papersIn(ShelfEvolution.Version version, EObject root) {
+		return version.itemsOf(root).stream().map(drawer -> papersOf(drawer).stream()
+				.map(paper -> paper.eGet(paper.eClass().getEStructuralFeature("title"))).sorted().toList())
+				.toList();
 	}
 
 	/**
@@ -358,5 +408,66 @@ class XmiOutOfCoreUpgradeTest {
 				() -> upgrading.setUndeclaredSteps(ShelfEvolution.ALBUM_NEW, Locality.L2));
 		assertThrows(IllegalArgumentException.class,
 				() -> upgrading.setUndeclaredSteps(ShelfEvolution.ALBUM_NEW, Locality.L3));
+	}
+
+	@Test
+	void spi05_aStepDeclaredL2ThatSaysWhatItMovesUpgradesOutOfCore() throws Exception {
+		URI uri = writeDesk("Old.desk", oldDesk);
+		String descriptor = read("Old.desk");
+		String oldPartitions = contentsOf("Old.desk.partitions");
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+
+		EDocument doc = openContinuing(uri, asked);
+
+		assertEquals(1, asked.size());
+		assertEquals(EDocumentError.UPGRADE_NEEDED, asked.get(0).getError());
+		assertEquals(ShelfEvolution.DESK_NEW, doc.getContentType());
+		assertEquals(List.of("A", "B"), newDesk.titlesOf(doc.getRoot()));
+		assertEquals(List.of(List.of("Plan"), List.of("Memo", "Note")), papersIn(newDesk, doc.getRoot()),
+				"Memo moved to the drawer it belongs to, in another partition");
+		assertEquals(descriptor, read("Old.desk"), "Open leaves the document as it was");
+		assertEquals(oldPartitions, contentsOf("Old.desk.partitions"));
+		assertTrue(contentsOf("Old.desk.partitions.upgrading").contains(ShelfEvolution.DESK_NEW),
+				"the partitions were upgraded on disk, one at a time, in the upgrade folder");
+
+		doc.save(null, null);
+		doc.close(EDocument.UnsavedChanges.DISCARD, null, null);
+
+		assertTrue(read("Old.desk").contains(ShelfEvolution.DESK_NEW), read("Old.desk"));
+		assertEquals(oldPartitions, contentsOf("Old.desk.partitions.1.0.0"), "the old version is kept as a backup");
+		List<EDocumentDiagnostic> again = new ArrayList<>();
+		EDocument reopened = engine.open(uri, XmiUpgradingTest.answering(Decision.CANCEL, again), null);
+		assertTrue(again.isEmpty());
+		assertEquals(List.of(List.of("Plan"), List.of("Memo", "Note")), papersIn(newDesk, reopened.getRoot()));
+		reopened.close(EDocument.UnsavedChanges.DISCARD, null, null);
+	}
+
+	@Test
+	void edoc303_referencesFromOtherDocumentsToAnObjectAnL2StepMovedDoNotResolve() throws Exception {
+		URI uri = writeDesk("Old.desk", oldDesk);
+		URI toMemo = writePointer("Memo.xmi", "Old.desk", "Memo");
+		URI toNote = writePointer("Note.xmi", "Old.desk", "Note");
+		EDocument doc = openContinuing(uri, new ArrayList<>());
+		doc.save(null, null);
+		doc.close(EDocument.UnsavedChanges.DISCARD, null, null);
+
+		EObject note = openPointer(toNote);
+		assertFalse(note.eIsProxy(), "an object the step didn't move keeps its file and ID");
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> engine.open(toMemo, XmiUpgradingTest.answering(Decision.CANCEL, new ArrayList<>()), null));
+		assertEquals(EDocumentError.UNRESOLVED_REFERENCES, e.getError(), "Memo moved to another partition's file");
+	}
+
+	@Test
+	void spi05_aStepDeclaredL2ThatDoesNotSayWhatItMovesIsUpgradedWholeInMemory() throws Exception {
+		URI uri = writeDesk("Old.tray", oldTray);
+
+		EDocument doc = openContinuing(uri, new ArrayList<>());
+
+		assertEquals(ShelfEvolution.TRAY_NEW, doc.getContentType());
+		assertEquals(List.of("A", "B"), newTray.titlesOf(doc.getRoot()));
+		assertFalse(Files.exists(dir.resolve("Old.tray.partitions.upgrading")),
+				"Cambium's driver refused the step, so nothing is written before Save");
+		doc.close(EDocument.UnsavedChanges.DISCARD, null, null);
 	}
 }

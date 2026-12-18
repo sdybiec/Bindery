@@ -17,7 +17,7 @@
       <unit id="org.eclipse.emf.codegen.ecore" version="0.0.0"/>
       <!-- The codegen tests compile a generated workspace editor, which uses the IDE's editor inputs and dialogs. -->
       <unit id="org.eclipse.ui.ide" version="0.0.0"/>
-      <!-- The generated editor's tests run in the IDE's workbench (com.humanfactor.bindery.codegen.editor.tests). -->
+      <!-- The generated editor's tests run in the IDE's workbench (com.humanfactor.emf.bindery.codegen.editor.tests). -->
       <unit id="org.eclipse.ui.ide.application" version="0.0.0"/>
       <!-- Cambium needs the SLF4J API (SPI-05). Its GenModel import is optional since 1.1.0. -->
       <unit id="slf4j.api" version="0.0.0"/>

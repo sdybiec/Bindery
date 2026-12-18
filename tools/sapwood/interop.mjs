@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: EPL-2.0
 //
-// Reads the documents Bindery's XMI engine wrote (SapwoodInteropFixturesTest, in com.humanfactor.bindery.engine.xmi.tests)
+// Reads the documents Bindery's XMI engine wrote (SapwoodInteropFixturesTest, in com.humanfactor.emf.bindery.engine.xmi.tests)
 // with Sapwood for TypeScript, and checks that a Sapwood app sees what Bindery saved (00-overview.md, Sapwood):
 //  - each model file loads with no errors, and Sapwood writes it back byte for byte;
 //  - the model reads as Bindery wrote it, across partitions too (FS-03): titles, the favorite reference, and each

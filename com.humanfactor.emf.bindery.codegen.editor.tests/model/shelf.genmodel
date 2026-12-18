@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="ASCII"?>
+<genmodel:GenModel xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" xmlns:genmodel="http://www.eclipse.org/emf/2002/GenModel" copyrightText="Copyright (c) 2026 Bindery contributors.&#xA;&#xA;This program and the accompanying materials are made available under the&#xA;terms of the Eclipse Public License 2.0 which is available at&#xA;https://www.eclipse.org/legal/epl-2.0/&#xA;&#xA;SPDX-License-Identifier: EPL-2.0" modelDirectory="/com.humanfactor.emf.bindery.codegen.editor.tests/src-gen" editDirectory="/com.humanfactor.emf.bindery.codegen.editor.tests/src-gen" editorDirectory="/com.humanfactor.emf.bindery.codegen.editor.tests/src-gen" modelPluginID="com.humanfactor.emf.bindery.codegen.editor.tests" modelName="Shelf" containmentProxies="true" complianceLevel="21.0" copyrightFields="false" editPluginID="com.humanfactor.emf.bindery.codegen.editor.tests" editorPluginID="com.humanfactor.emf.bindery.codegen.editor.tests" revertAction="true">
+  <genPackages prefix="Shelf" basePackage="com.humanfactor.emf.bindery.codegen.editor.tests" disposableProviderFactory="true" fileExtensions="shelf">
+    <ecorePackage href="shelf.ecore#/"/>
+    <genClasses>
+      <ecoreClass href="shelf.ecore#//Shelf"/>
+      <genFeatures createChild="false">
+        <ecoreFeature xsi:type="ecore:EAttribute" href="shelf.ecore#//Shelf/name"/>
+      </genFeatures>
+      <genFeatures property="None" children="true" createChild="true">
+        <ecoreFeature xsi:type="ecore:EReference" href="shelf.ecore#//Shelf/sections"/>
+      </genFeatures>
+      <genFeatures notify="false" createChild="false" propertySortChoices="true">
+        <ecoreFeature xsi:type="ecore:EReference" href="shelf.ecore#//Shelf/favorite"/>
+      </genFeatures>
+    </genClasses>
+    <genClasses>
+      <ecoreClass href="shelf.ecore#//Section"/>
+      <genFeatures createChild="false">
+        <ecoreFeature xsi:type="ecore:EAttribute" href="shelf.ecore#//Section/name"/>
+      </genFeatures>
+    </genClasses>
+  </genPackages>
+</genmodel:GenModel>

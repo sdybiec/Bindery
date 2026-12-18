@@ -100,20 +100,20 @@ The short ID appears in bundle names, preference keys, and extension IDs. Engine
 
 ### Bundles and build artifacts
 
-Bundles use the `com.humanfactor.bindery` prefix. The Maven group ID is `com.humanfactor.bindery`, and each artifact ID equals its bundle's symbolic name.
+Bundles use the `com.humanfactor.emf.bindery` prefix. The Maven group ID is `com.humanfactor.emf`, and each artifact ID equals its bundle's symbolic name.
 
 | Bundle | Contents |
 | --- | --- |
-| `com.humanfactor.bindery.core` | EDocument API, base SPI, error catalog |
-| `com.humanfactor.bindery.ui` | NOSSC actions, Save On... and Open From... dialogs, shared icons |
-| `com.humanfactor.bindery.codegen` | Edit and editor generator templates |
-| `com.humanfactor.bindery.engine.xmi` | XMI engine, including Tessera integration |
-| `com.humanfactor.bindery.engine.vellum` | Vellum engine |
-| `com.humanfactor.bindery.engine.emfstore` | EMFStore engine |
-| `com.humanfactor.bindery.engine.cdo` | CDO engine |
-| `com.humanfactor.bindery.engine.cdo.offline` | The CDO engine's offline mode, on CDO workspaces; a fragment of the CDO engine |
-| `com.humanfactor.bindery.engine.<id>.ui` | One engine's extra actions and icons, such as Vellum's Commit |
-| `com.humanfactor.bindery.feature` | Feature that installs the core, UI, and XMI engine |
+| `com.humanfactor.emf.bindery.core` | EDocument API, base SPI, error catalog |
+| `com.humanfactor.emf.bindery.ui` | NOSSC actions, Save On... and Open From... dialogs, shared icons |
+| `com.humanfactor.emf.bindery.codegen` | Edit and editor generator templates |
+| `com.humanfactor.emf.bindery.engine.xmi` | XMI engine, including Tessera integration |
+| `com.humanfactor.emf.bindery.engine.vellum` | Vellum engine |
+| `com.humanfactor.emf.bindery.engine.emfstore` | EMFStore engine |
+| `com.humanfactor.emf.bindery.engine.cdo` | CDO engine |
+| `com.humanfactor.emf.bindery.engine.cdo.offline` | The CDO engine's offline mode, on CDO workspaces; a fragment of the CDO engine |
+| `com.humanfactor.emf.bindery.engine.<id>.ui` | One engine's extra actions and icons, such as Vellum's Commit |
+| `com.humanfactor.emf.bindery.feature` | Feature that installs the core, UI, and XMI engine |
 
 Test bundles add `.tests` to the bundle they test. Java packages start with the bundle name.
 

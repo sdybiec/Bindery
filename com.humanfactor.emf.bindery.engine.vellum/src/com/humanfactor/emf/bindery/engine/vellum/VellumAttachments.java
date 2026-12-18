@@ -1,0 +1,275 @@
+/*
+ * Copyright (c) 2026 Bindery contributors.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package com.humanfactor.emf.bindery.engine.vellum;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.stream.Stream;
+
+import com.humanfactor.emf.bindery.core.EDocumentAttachment;
+import com.humanfactor.emf.bindery.core.EDocumentAttachments;
+import com.humanfactor.emf.bindery.core.EDocumentDiagnostic;
+import com.humanfactor.emf.bindery.core.EDocumentError;
+import com.humanfactor.emf.bindery.core.EDocumentException;
+import com.humanfactor.emf.repository.api.BlobRef;
+import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
+import com.humanfactor.emf.repository.clientkit.files.FileNodeStore;
+import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+
+/**
+ * Attachments of a Vellum document (SH-05; 02-engines.md, Vellum engine, Attachments). Content is a Vellum blob
+ * named by its SHA-256 digest, and each digest the model uses is named by a {@code File} node beside the model
+ * ({@link EmfWorkspaceProject#files()}), which keeps the blob through the server's blob collection.
+ * <p>
+ * The content lives in the project's folder of the local workspace: {@code attachments/pending} holds content the
+ * server hasn't received, {@code attachments/cache} content it has. Save names each new digest with a File node and
+ * needs no server; Commit and Sync upload the pending content, then commit, then move it to the cache.
+ */
+final class VellumAttachments extends EDocumentAttachments {
+
+	private final VellumDocument document;
+	/** New and Save On... (SPI-09): the original document's attachments, which hold the model's content. */
+	private EDocumentAttachments source;
+
+	VellumAttachments(VellumDocument document) {
+		this.document = document;
+	}
+
+	void setSource(EDocumentAttachments source) {
+		this.source = source;
+	}
+
+	/** @throws EDocumentException EDOC-402 if the document is read-only; EDOC-404 if the content can't be held */
+	@Override
+	public EDocumentAttachment create(InputStream content, String mediaType, String name) throws EDocumentException {
+		if (document.isReadOnly()) {
+			throw diagnostic(EDocumentError.READ_ONLY).toException();
+		}
+		Path temporary = null;
+		try {
+			Files.createDirectories(pending());
+			temporary = Files.createTempFile(pending(), "created", ".tmp");
+			EDocumentAttachment value;
+			try (OutputStream out = Files.newOutputStream(temporary)) {
+				value = copy(content, out, mediaType, name);
+			}
+			Files.move(temporary, pending().resolve(value.getDigest()), StandardCopyOption.REPLACE_EXISTING);
+			return value;
+		} catch (IOException | RuntimeException e) {
+			deleteQuietly(temporary);
+			throw diagnostic(EDocumentError.ATTACHMENT_NOT_SAVED).value("name", name == null ? "" : name).cause(e)
+					.toException();
+		}
+	}
+
+	/** @throws EDocumentException EDOC-305 if the content is gone or its size differs from the value's */
+	@Override
+	public InputStream read(EDocumentAttachment value) throws EDocumentException {
+		byte[] inline = inlineContent(value);
+		if (inline != null) {
+			return new ByteArrayInputStream(inline);
+		}
+		try {
+			Path file = local(value);
+			if (file == null) {
+				file = fetch(value);
+			}
+			if (file != null) {
+				return Files.newInputStream(file);
+			}
+			if (source != null && source.contains(value)) {
+				return source.read(value);
+			}
+		} catch (IOException | RuntimeException e) {
+			throw missing(value, e);
+		}
+		throw missing(value, null);
+	}
+
+	@Override
+	public boolean contains(EDocumentAttachment value) {
+		try {
+			return value != null && (inlineContent(value) != null || local(value) != null || fetch(value) != null
+					|| source != null && source.contains(value));
+		} catch (IOException | RuntimeException e) {
+			return false;
+		}
+	}
+
+	/**
+	 * Save: names each value's digest that no File node names yet with a new one, after making sure its content
+	 * is at hand in the local workspace, from content created here, the value's own {@code data:} content, or the
+	 * New source.
+	 *
+	 * @throws EDocumentException EDOC-404 if some content is not at hand; no node is added for it
+	 */
+	void name(EmfWorkspaceProject handle) throws EDocumentException {
+		FileNodeStore files = handle.files();
+		Set<String> named = new HashSet<>(files.referencedHashes());
+		for (EDocumentAttachment value : valuesIn(handle.resource().getAllContents())) {
+			if (!named.add(value.getDigest())) {
+				continue;
+			}
+			try {
+				if (local(value) == null) {
+					hold(value);
+				}
+			} catch (IOException | RuntimeException e) {
+				throw diagnostic(EDocumentError.ATTACHMENT_NOT_SAVED).value("name", value.getDisplayName()).cause(e)
+						.toException();
+			}
+			files.addFile("", value.getDigest(), value.getDigest(), value.getSize(), value.getMediaType());
+		}
+	}
+
+	/**
+	 * Commit and Sync, before committing: uploads the content the server hasn't received that a File node names.
+	 *
+	 * @throws IOException if some content can't be read; the server's failures are thrown as they come
+	 */
+	void upload(EmfWorkspaceProject handle, RepositoryHttpClient client) throws IOException {
+		Set<String> named = handle.files().referencedHashes();
+		for (Path file : pendingFiles()) {
+			String digest = file.getFileName().toString();
+			if (!named.contains(digest)) {
+				continue;
+			}
+			BlobRef ref;
+			try (InputStream in = Files.newInputStream(file)) {
+				ref = client.putBlob(in);
+			}
+			if (!digest.equals(ref.hash())) {
+				throw new IOException("the server stored the content of " + digest + " as " + ref.hash());
+			}
+		}
+	}
+
+	/** Commit and Sync, once committed: the server has the content uploaded, so it moves to the cache. */
+	void sent(EmfWorkspaceProject handle) throws IOException {
+		Set<String> named = handle.files().referencedHashes();
+		for (Path file : pendingFiles()) {
+			String digest = file.getFileName().toString();
+			if (named.contains(digest)) {
+				Files.createDirectories(cache());
+				Files.move(file, cache().resolve(digest), StandardCopyOption.REPLACE_EXISTING);
+			}
+		}
+	}
+
+	// --- Internals ---
+
+	private Path folder() {
+		VellumDocumentEngine engine = (VellumDocumentEngine) document.getEngine();
+		return engine.workspace().folder(document.address()).resolve("attachments");
+	}
+
+	private Path pending() {
+		return folder().resolve("pending");
+	}
+
+	private Path cache() {
+		return folder().resolve("cache");
+	}
+
+	private Set<Path> pendingFiles() throws IOException {
+		Set<Path> files = new java.util.LinkedHashSet<>();
+		if (!Files.isDirectory(pending())) {
+			return files;
+		}
+		try (Stream<Path> listed = Files.list(pending())) {
+			listed.filter(p -> !p.getFileName().toString().endsWith(".tmp")).forEach(files::add);
+		}
+		return files;
+	}
+
+	/** @return the local file holding {@code value}'s content, if its size is the value's, or null */
+	private Path local(EDocumentAttachment value) throws IOException {
+		for (Path folder : new Path[] { pending(), cache() }) {
+			Path file = folder.resolve(value.getDigest());
+			if (Files.isRegularFile(file) && Files.size(file) == value.getSize()) {
+				return file;
+			}
+		}
+		return null;
+	}
+
+	/** Copies {@code value}'s inline or New-source content into the pending folder. */
+	private void hold(EDocumentAttachment value) throws IOException, EDocumentException {
+		byte[] inline = inlineContent(value);
+		InputStream content = inline != null ? new ByteArrayInputStream(inline)
+				: source != null && source.contains(value) ? source.read(value) : null;
+		if (content == null) {
+			throw new IOException("the content of " + value.getDisplayName() + " is not at hand");
+		}
+		Files.createDirectories(pending());
+		Path temporary = Files.createTempFile(pending(), "held", ".tmp");
+		try (InputStream in = content) {
+			Files.copy(in, temporary, StandardCopyOption.REPLACE_EXISTING);
+			Files.move(temporary, pending().resolve(value.getDigest()), StandardCopyOption.REPLACE_EXISTING);
+		} finally {
+			deleteQuietly(temporary);
+		}
+	}
+
+	/** Fetches {@code value}'s content from the server into the cache; null if the server can't be asked. */
+	private Path fetch(EDocumentAttachment value) throws IOException {
+		RepositoryHttpClient client = document.client();
+		if (client == null) {
+			return null;
+		}
+		Files.createDirectories(cache());
+		Path temporary = Files.createTempFile(cache(), "fetched", ".tmp");
+		try {
+			try (OutputStream out = Files.newOutputStream(temporary)) {
+				client.getBlob(new BlobRef(value.getDigest()), out);
+			}
+			if (Files.size(temporary) != value.getSize()) {
+				return null;
+			}
+			Path file = cache().resolve(value.getDigest());
+			Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+			return file;
+		} catch (RuntimeException e) {
+			return null;
+		} finally {
+			deleteQuietly(temporary);
+		}
+	}
+
+	private EDocumentException missing(EDocumentAttachment value, Exception cause) {
+		EDocumentDiagnostic.Builder builder = diagnostic(EDocumentError.MISSING_ATTACHMENT).value("name",
+				value.getDisplayName());
+		if (cause != null) {
+			builder.cause(cause);
+		}
+		return builder.toException();
+	}
+
+	private EDocumentDiagnostic.Builder diagnostic(EDocumentError error) {
+		return ((VellumDocumentEngine) document.getEngine()).diagnostic(error, document.getURI());
+	}
+
+	private static void deleteQuietly(Path file) {
+		if (file != null) {
+			try {
+				Files.deleteIfExists(file);
+			} catch (IOException e) {
+				// best effort
+			}
+		}
+	}
+}

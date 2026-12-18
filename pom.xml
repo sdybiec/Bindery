@@ -4,8 +4,8 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <groupId>com.humanfactor.bindery</groupId>
-  <artifactId>com.humanfactor.bindery.parent</artifactId>
+  <groupId>com.humanfactor.emf</groupId>
+  <artifactId>com.humanfactor.emf.bindery.parent</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <packaging>pom</packaging>
 
@@ -22,26 +22,26 @@
   </properties>
 
   <modules>
-    <module>com.humanfactor.bindery.core</module>
-    <module>com.humanfactor.bindery.core.tests</module>
-    <module>com.humanfactor.bindery.engine.xmi</module>
-    <module>com.humanfactor.bindery.engine.xmi.tests</module>
-    <module>com.humanfactor.bindery.engine.cdo</module>
-    <module>com.humanfactor.bindery.engine.cdo.offline</module>
-    <module>com.humanfactor.bindery.engine.cdo.tests</module>
-    <module>com.humanfactor.bindery.engine.vellum</module>
-    <module>com.humanfactor.bindery.engine.vellum.tests</module>
-    <module>com.humanfactor.bindery.ui</module>
-    <module>com.humanfactor.bindery.ui.tests</module>
-    <module>com.humanfactor.bindery.engine.cdo.ui</module>
-    <module>com.humanfactor.bindery.engine.cdo.ui.tests</module>
-    <module>com.humanfactor.bindery.engine.vellum.ui</module>
-    <module>com.humanfactor.bindery.engine.vellum.ui.tests</module>
-    <module>com.humanfactor.bindery.codegen</module>
-    <module>com.humanfactor.bindery.codegen.tests</module>
-    <module>com.humanfactor.bindery.codegen.editor.tests</module>
-    <module>com.humanfactor.bindery.feature</module>
-    <module>releng/com.humanfactor.bindery.repository</module>
+    <module>com.humanfactor.emf.bindery.core</module>
+    <module>com.humanfactor.emf.bindery.core.tests</module>
+    <module>com.humanfactor.emf.bindery.engine.xmi</module>
+    <module>com.humanfactor.emf.bindery.engine.xmi.tests</module>
+    <module>com.humanfactor.emf.bindery.engine.cdo</module>
+    <module>com.humanfactor.emf.bindery.engine.cdo.offline</module>
+    <module>com.humanfactor.emf.bindery.engine.cdo.tests</module>
+    <module>com.humanfactor.emf.bindery.engine.vellum</module>
+    <module>com.humanfactor.emf.bindery.engine.vellum.tests</module>
+    <module>com.humanfactor.emf.bindery.ui</module>
+    <module>com.humanfactor.emf.bindery.ui.tests</module>
+    <module>com.humanfactor.emf.bindery.engine.cdo.ui</module>
+    <module>com.humanfactor.emf.bindery.engine.cdo.ui.tests</module>
+    <module>com.humanfactor.emf.bindery.engine.vellum.ui</module>
+    <module>com.humanfactor.emf.bindery.engine.vellum.ui.tests</module>
+    <module>com.humanfactor.emf.bindery.codegen</module>
+    <module>com.humanfactor.emf.bindery.codegen.tests</module>
+    <module>com.humanfactor.emf.bindery.codegen.editor.tests</module>
+    <module>com.humanfactor.emf.bindery.feature</module>
+    <module>releng/com.humanfactor.emf.bindery.repository</module>
   </modules>
 
   <build>

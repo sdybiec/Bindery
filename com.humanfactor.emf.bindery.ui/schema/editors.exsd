@@ -1,0 +1,46 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<schema targetNamespace="com.humanfactor.emf.bindery.ui" xmlns="http://www.w3.org/2001/XMLSchema">
+<annotation>
+   <appInfo>
+      <meta.schema plugin="com.humanfactor.emf.bindery.ui" id="editors" name="Bindery document editors"/>
+   </appInfo>
+   <documentation>
+      Names the editor that opens documents of each content type (01-base-spi.md, Editors), for Open From...
+      (SPI-10). The editor implements com.humanfactor.emf.bindery.ui.EDocumentEditor and accepts an
+      EDocumentEditorInput.
+   </documentation>
+</annotation>
+
+<element name="extension">
+   <complexType>
+      <sequence>
+         <element ref="editor" minOccurs="1" maxOccurs="unbounded"/>
+      </sequence>
+      <attribute name="point" type="string" use="required"/>
+      <attribute name="id" type="string"/>
+      <attribute name="name" type="string"/>
+   </complexType>
+</element>
+
+<element name="editor">
+   <complexType>
+      <sequence>
+         <element ref="contentType" minOccurs="1" maxOccurs="unbounded"/>
+      </sequence>
+      <attribute name="id" type="string" use="required">
+         <annotation>
+            <documentation>The ID of the editor, as the org.eclipse.ui.editors extension declares it.</documentation>
+            <appInfo><meta.attribute kind="identifier" basedOn="org.eclipse.ui.editors/editor/@id"/></appInfo>
+         </annotation>
+      </attribute>
+   </complexType>
+</element>
+
+<element name="contentType">
+   <complexType>
+      <attribute name="nsURI" type="string" use="required">
+         <annotation><documentation>A content type (SPI-08): the nsURI, with its version, of the root element's EPackage.</documentation></annotation>
+      </attribute>
+   </complexType>
+</element>
+</schema>

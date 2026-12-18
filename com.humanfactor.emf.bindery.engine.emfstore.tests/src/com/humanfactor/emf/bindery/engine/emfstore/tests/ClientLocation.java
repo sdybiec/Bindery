@@ -7,19 +7,19 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  *******************************************************************************/
-package com.humanfactor.bindery.engine.emfstore.tests;
+package com.humanfactor.emf.bindery.engine.emfstore.tests;
 
 import java.io.File;
 
 import org.eclipse.emf.emfstore.server.ESLocationProvider;
 
 /**
- * Puts EMFStore's server files in the folder that {@link EmfStorePrototypeTest} chooses.
+ * Puts EMFStore's client files in the folder that {@link EmfStorePrototypeTest} chooses.
  */
-public final class ServerLocation implements ESLocationProvider {
+public final class ClientLocation implements ESLocationProvider {
 
 	/** The system property that names the folder. */
-	static final String PROPERTY = "bindery.emfstore.server";
+	static final String PROPERTY = "bindery.emfstore.client";
 
 	@Override
 	public String getWorkspaceDirectory() {

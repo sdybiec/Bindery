@@ -3,9 +3,9 @@
 <plugin>
    <!-- The prototype's server and client keep their files in folders the test chooses. -->
    <extension point="org.eclipse.emf.emfstore.server.locationProvider">
-      <LocationProvider providerClass="com.humanfactor.bindery.engine.emfstore.tests.ServerLocation"/>
+      <LocationProvider providerClass="com.humanfactor.emf.bindery.engine.emfstore.tests.ServerLocation"/>
    </extension>
    <extension point="org.eclipse.emf.emfstore.client.workspaceLocationProvider">
-      <LocationProvider providerClass="com.humanfactor.bindery.engine.emfstore.tests.ClientLocation"/>
+      <LocationProvider providerClass="com.humanfactor.emf.bindery.engine.emfstore.tests.ClientLocation"/>
    </extension>
 </plugin>

@@ -196,7 +196,7 @@ Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore en
 
 ### EMFStore engine
 
-`EmfStoreDocumentEngine` is not built yet. Bindery builds it on EMFStore 1.9.0, the last release (May 2017): a prototype (`com.humanfactor.bindery.engine.emfstore.tests`, `EmfStorePrototypeTest`) runs EMFStore's server and client in one Java 21 runtime on Eclipse 2025-09, and shares a project, checks it out, commits, updates and resolves a conflict through the client API below. What it found:
+`EmfStoreDocumentEngine` is not built yet. Bindery builds it on EMFStore 1.9.0, the last release (May 2017): a prototype (`com.humanfactor.emf.bindery.engine.emfstore.tests`, `EmfStorePrototypeTest`) runs EMFStore's server and client in one Java 21 runtime on Eclipse 2025-09, and shares a project, checks it out, commits, updates and resolves a conflict through the client API below. What it found:
 
 - The client and server resolve against Eclipse 2025-09 with nothing else. The server serves XML-RPC through its own embedded web server, so it does not need `javax.servlet`.
 - The server's shipped keystore holds a certificate that expired in 2011, signed with SHA-1 and a 1024-bit RSA key. A server needs its own keystore (`emfstoreServer.keystore` in the server's folder) and a client the server's certificate; the prototype makes both with the JDK's `keytool`.

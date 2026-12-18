@@ -9,11 +9,13 @@
  */
 package com.humanfactor.bindery.engine.emfstore;
 
-import java.io.ByteArrayInputStream;
-import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
@@ -43,6 +45,7 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangeP
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
+import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflictSet;
 import org.eclipse.emf.emfstore.server.ESConflictSet;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
@@ -53,8 +56,9 @@ import org.eclipse.core.runtime.IProgressMonitor;
 import com.humanfactor.bindery.core.AdapterFactoryProvider;
 import com.humanfactor.bindery.core.BasicEDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocument;
-import com.humanfactor.bindery.core.EDocumentAttachment;
 import com.humanfactor.bindery.core.EDocumentAttachments;
+import com.humanfactor.bindery.core.EDocumentConflict;
+import com.humanfactor.bindery.core.EDocumentConflicts;
 import com.humanfactor.bindery.core.EDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocumentEditingDomainFactory;
 import com.humanfactor.bindery.core.EDocumentEngine;
@@ -90,7 +94,8 @@ public final class EmfStoreDocument implements EDocument {
 	private final AdapterFactoryEditingDomain editingDomain;
 	/** Tells EMF which domain edits the project's resource, since the resource set is shared. */
 	private AdapterFactoryEditingDomain.EditingDomainProvider domainProvider;
-	private final Attachments attachments = new Attachments();
+	private final EmfStoreAttachments attachments;
+	private final Conflicts conflictsView = new Conflicts();
 	private final EDocumentListeners<EDocumentListener> listeners = new EDocumentListeners<>();
 	private boolean open = true;
 	/** The number of operations recorded when the local copy was last saved. */
@@ -98,8 +103,8 @@ public final class EmfStoreDocument implements EDocument {
 	/** Element states by element ID, and the operation count they were worked out at; null until asked. */
 	private Map<String, EDocumentObjectState> states;
 	private int statesAt = -1;
-	/** The conflicts the last Update or Sync met, until another Commit, Update or Sync. */
-	private int conflicts;
+	/** The elements the last Update or Sync conflicted over (SH-09), until they are resolved or the copy moves on. */
+	private List<EmfStoreConflicts.Found> conflicts = List.of();
 	/** Whether the server holds a version the local copy isn't based on, as last polled or refused. */
 	private boolean outOfDate;
 	/** Whether listeners heard {@code serverChanged} for the document being out of date as it is now. */
@@ -115,6 +120,10 @@ public final class EmfStoreDocument implements EDocument {
 		this.options = options == null ? Map.of() : options;
 		this.readOnly = readOnly;
 		this.resourceSet = space().getResourceSet();
+		this.attachments = new EmfStoreAttachments(engine, () -> this.project, this::getURI, () -> this.readOnly);
+		if (this.options.get(EDocumentAttachments.OPTION_CONTENT_SOURCE) instanceof EDocumentAttachments source) {
+			attachments.setSource(source);
+		}
 		Object provider = this.options.get(OPTION_ADAPTER_FACTORY_PROVIDER);
 		if (provider instanceof AdapterFactoryProvider p) {
 			this.adapterFactory = p.getAdapterFactory();
@@ -225,7 +234,7 @@ public final class EmfStoreDocument implements EDocument {
 	 * Update or Sync succeeds.
 	 */
 	public synchronized boolean hasConflicts() {
-		return open && conflicts > 0;
+		return open && !conflicts.isEmpty();
 	}
 
 	/**
@@ -241,16 +250,23 @@ public final class EmfStoreDocument implements EDocument {
 		return attachments;
 	}
 
+	/** Conflicts (SH-09), from the last Update or Sync that met them. */
+	@Override
+	public EDocumentConflicts getConflicts() {
+		return conflictsView;
+	}
+
 	/**
 	 * Save (SPI-03): writes the local copy and the operations it holds that the server hasn't received; commits
-	 * nothing, so it works without the server.
+	 * nothing, so it works without the server. Attachment content the model uses is handed to EMFStore first (SH-05).
 	 *
-	 * @throws EDocumentException EDOC-402 if the document was opened read-only; EDOC-401 if the copy could not be
-	 *                            written
+	 * @throws EDocumentException EDOC-402 if the document was opened read-only; EDOC-404 if some attachment content
+	 *                            isn't at hand, with nothing saved; EDOC-401 if the copy could not be written
 	 */
 	@Override
 	public void save(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
+		attachments.store(getRoot());
 		keep();
 		listeners.fire(l -> l.saved(this));
 	}
@@ -277,7 +293,7 @@ public final class EmfStoreDocument implements EDocument {
 					.toException();
 		}
 		EmfStoreDocument copy = engine.createProject(target, EcoreUtil.copy(getRoot()),
-				options == null ? this.options : options, monitor);
+				options == null ? this.options : options, attachments, monitor);
 		adopt(copy);
 		listeners.fire(l -> l.saved(this));
 	}
@@ -296,7 +312,11 @@ public final class EmfStoreDocument implements EDocument {
 		provide();
 		stack().flush();
 		savedOperations = operationCount();
+		attachments.setSource(copy.attachments);
 		forgetSharing();
+		synchronized (this) {
+			conflicts = List.of();
+		}
 		engine.moved(from, this);
 	}
 
@@ -342,6 +362,7 @@ public final class EmfStoreDocument implements EDocument {
 		if (project.isShared()) {
 			return;
 		}
+		attachments.store(getRoot());
 		keep();
 		ESUsersession session = connect(options);
 		try {
@@ -369,12 +390,14 @@ public final class EmfStoreDocument implements EDocument {
 	public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		checkShared();
+		attachments.store(getRoot());
 		keep();
 		connect(options);
 		send(options, monitor);
 	}
 
 	private void send(Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		attachments.upload();
 		boolean pending = operationCount() > 0;
 		String comment = comment(options);
 		try {
@@ -389,7 +412,7 @@ public final class EmfStoreDocument implements EDocument {
 		synchronized (this) {
 			outOfDate = false;
 			reportedOutOfDate = false;
-			conflicts = 0;
+			conflicts = List.of();
 		}
 		keep();
 		forgetSharing();
@@ -410,11 +433,15 @@ public final class EmfStoreDocument implements EDocument {
 		checkOpen();
 		checkShared();
 		connect(options);
-		receive(monitor);
+		receive(monitor, null);
 	}
 
-	private void receive(Monitor monitor) throws EDocumentException {
-		Incoming incoming = new Incoming();
+	/**
+	 * Brings in the server's newer versions. With {@code keepTheirs}, conflicts are resolved as it says rather than
+	 * failing (SH-09).
+	 */
+	private void receive(Monitor monitor, Set<String> keepTheirs) throws EDocumentException {
+		Incoming incoming = new Incoming(keepTheirs);
 		try {
 			onServer(() -> project.update(ESVersionSpec.FACTORY.createHEAD(), incoming,
 					EmfStoreDocumentEngine.progress(monitor)));
@@ -425,14 +452,14 @@ public final class EmfStoreDocument implements EDocument {
 			incoming.end();
 			throw engine.failure(e, address, EDocumentError.UNREADABLE, "read");
 		}
-		if (incoming.conflicts > 0) {
+		if (incoming.found != null) {
 			incoming.end();
 			throw mergeNeeded(incoming, null);
 		}
 		synchronized (this) {
 			outOfDate = false;
 			reportedOutOfDate = false;
-			conflicts = 0;
+			conflicts = List.of();
 		}
 		if (incoming.started) {
 			stack().flush();
@@ -458,9 +485,10 @@ public final class EmfStoreDocument implements EDocument {
 	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		checkShared();
+		attachments.store(getRoot());
 		keep();
 		connect(options);
-		receive(monitor);
+		receive(monitor, null);
 		send(options, monitor);
 	}
 
@@ -479,6 +507,11 @@ public final class EmfStoreDocument implements EDocument {
 		ESModelElementId id = project.getModelElementId(object);
 		if (id == null) {
 			return EDocumentObjectState.CLEAN;
+		}
+		for (EmfStoreConflicts.Found conflict : conflicts) {
+			if (conflict.id().equals(id.getId())) {
+				return EDocumentObjectState.CONFLICT;
+			}
 		}
 		int count = operationCount();
 		if (states == null || statesAt != count) {
@@ -635,6 +668,7 @@ public final class EmfStoreDocument implements EDocument {
 		if (unsaved > 0) {
 			project.undoLastOperations(unsaved);
 		}
+		attachments.forgetPending();
 		stack().flush();
 		savedOperations = operationCount();
 	}
@@ -700,13 +734,18 @@ public final class EmfStoreDocument implements EDocument {
 		}
 	}
 
-	/** EDOC-702, counting the conflicts EMFStore found between the pending changes and the server's versions. */
+	/**
+	 * EDOC-702, counting the elements in conflict between the pending changes and the server's newer versions, which
+	 * {@link #getConflicts()} then lists (SH-09).
+	 */
 	private EDocumentException mergeNeeded(Incoming incoming, Throwable cause) {
-		int found = Math.max(1, incoming.conflicts);
+		List<EmfStoreConflicts.Found> found = incoming.found == null ? List.of() : incoming.found;
 		synchronized (this) {
 			conflicts = found;
+			states = null;
 		}
-		var diagnostic = engine.diagnostic(EDocumentError.MERGE_NEEDED, getURI()).value("count", found);
+		var diagnostic = engine.diagnostic(EDocumentError.MERGE_NEEDED, getURI()).value("count",
+				Math.max(1, found.size()));
 		return (cause == null ? diagnostic : diagnostic.cause(cause)).toException();
 	}
 
@@ -756,12 +795,17 @@ public final class EmfStoreDocument implements EDocument {
 
 	/**
 	 * Update's callback: tells listeners {@code updating} before EMFStore applies the server's changes, and records
-	 * conflicts, which cancel the update so the copy stays untouched.
+	 * conflicts, which cancel the update so the copy stays untouched; or, when resolving, decides them.
 	 */
 	private final class Incoming implements ESUpdateCallback {
+		private final Set<String> keepTheirs;
 		boolean started;
-		int conflicts;
+		List<EmfStoreConflicts.Found> found;
 		private boolean ended;
+
+		Incoming(Set<String> keepTheirs) {
+			this.keepTheirs = keepTheirs;
+		}
 
 		@Override
 		public boolean inspectChanges(ESLocalProject project, List<ESChangePackage> changes,
@@ -780,7 +824,16 @@ public final class EmfStoreDocument implements EDocument {
 
 		@Override
 		public boolean conflictOccurred(ESConflictSet changeConflict, IProgressMonitor monitor) {
-			conflicts = Math.max(1, changeConflict.getConflicts().size());
+			ChangeConflictSet set = EmfStoreConflicts.internal(changeConflict);
+			if (keepTheirs != null) {
+				EmfStoreConflicts.resolve(set, keepTheirs);
+				return true;
+			}
+			try {
+				found = EmfStoreConflicts.find(space().getProject(), space().getLocalChangePackage(), set);
+			} catch (RuntimeException e) {
+				found = List.of();
+			}
 			return false;
 		}
 
@@ -794,39 +847,71 @@ public final class EmfStoreDocument implements EDocument {
 	}
 
 	/**
-	 * Attachments (SH-05) aren't stored by the engine yet: values in the {@code data:} form carry their own content,
-	 * and creating a value fails with EDOC-404 (02-engines.md, EMFStore engine, Attachments).
+	 * Conflicts (SH-09). Resolving runs Update again and decides each group of conflicting changes EMFStore found:
+	 * theirs where an element of the group is resolved {@code KEEP_THEIRS} or deleted by another user, and mine, on top
+	 * of theirs, for the rest (02-engines.md, EMFStore engine, Conflict resolution).
 	 */
-	private final class Attachments extends EDocumentAttachments {
+	private final class Conflicts implements EDocumentConflicts {
 
 		@Override
-		public EDocumentAttachment create(InputStream content, String mediaType, String name)
+		public List<EDocumentConflict> getConflicts() {
+			List<EmfStoreConflicts.Found> found;
+			synchronized (EmfStoreDocument.this) {
+				found = conflicts;
+			}
+			if (!open || readOnly) {
+				return List.of();
+			}
+			Map<String, EObject> elements = new HashMap<>();
+			for (EmfStoreConflicts.Found conflict : found) {
+				elements.put(conflict.id(), conflict.element());
+			}
+			List<EDocumentConflict> result = new ArrayList<>();
+			for (EmfStoreConflicts.Found conflict : found) {
+				Set<EObject> linked = new LinkedHashSet<>();
+				for (String id : conflict.linked()) {
+					EObject element = elements.get(id);
+					if (element != null) {
+						linked.add(element);
+					}
+				}
+				result.add(new EDocumentConflict(conflict.element(), conflict.deleted(), conflict.features(), linked));
+			}
+			return result;
+		}
+
+		/**
+		 * @throws EDocumentException EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603 if the server can't be
+		 *                            reached; EDOC-301 otherwise
+		 * @throws IllegalArgumentException if {@code choices} keeps mine for an element another user deleted
+		 */
+		@Override
+		public void resolve(Map<? extends EObject, EDocumentConflict.Resolution> choices, Monitor monitor)
 				throws EDocumentException {
-			try {
-				content.close();
-			} catch (java.io.IOException e) {
-				// nothing was read
-			}
+			checkOpen();
 			if (readOnly) {
-				throw engine.diagnostic(EDocumentError.READ_ONLY, getURI()).toException();
+				return;
 			}
-			throw engine.diagnostic(EDocumentError.ATTACHMENT_NOT_SAVED, getURI())
-					.value("name", name == null ? "" : name).toException();
-		}
-
-		@Override
-		public InputStream read(EDocumentAttachment value) throws EDocumentException {
-			byte[] inline = inlineContent(value);
-			if (inline == null) {
-				throw engine.diagnostic(EDocumentError.MISSING_ATTACHMENT, getURI())
-						.value("name", value.getName() == null ? value.getDigest() : value.getName()).toException();
+			List<EmfStoreConflicts.Found> found;
+			synchronized (EmfStoreDocument.this) {
+				found = conflicts;
 			}
-			return new ByteArrayInputStream(inline);
-		}
-
-		@Override
-		public boolean contains(EDocumentAttachment value) {
-			return inlineContent(value) != null;
+			Set<String> theirs = new HashSet<>();
+			for (EmfStoreConflicts.Found conflict : found) {
+				EDocumentConflict.Resolution choice = choices.get(conflict.element());
+				if (conflict.deleted() && choice == EDocumentConflict.Resolution.KEEP_MINE) {
+					throw new IllegalArgumentException(
+							"Another user deleted " + conflict.element() + "; only theirs can be kept");
+				}
+				if (conflict.deleted() || choice == EDocumentConflict.Resolution.KEEP_THEIRS) {
+					theirs.add(conflict.id());
+				}
+			}
+			connect(options);
+			receive(monitor, theirs);
+			stack().flush();
+			keep();
+			forgetSharing();
 		}
 	}
 

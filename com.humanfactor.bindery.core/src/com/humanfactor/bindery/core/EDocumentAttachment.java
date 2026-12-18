@@ -10,6 +10,9 @@
 package com.humanfactor.bindery.core;
 
 import java.io.ByteArrayOutputStream;
+import java.io.InvalidObjectException;
+import java.io.ObjectInputStream;
+import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -31,8 +34,14 @@ import java.util.regex.Pattern;
  * The text form is a reference, {@code sha256:<digest>;size=<bytes>;type=<media type>;name=<name>}, or a
  * {@code data:} URI that carries the content itself; {@link #parse} reads both, and {@link #toString} writes
  * the reference.
+ * <p>
+ * A value is {@link Serializable}, as its reference text, so engines that keep attribute values with Java
+ * serialization, as EMFStore's change operations do, can carry it. Content held in the {@code data:} form isn't
+ * serialized; engines store it before they record a value.
  */
-public final class EDocumentAttachment {
+public final class EDocumentAttachment implements Serializable {
+
+	private static final long serialVersionUID = 1L;
 
 	/** The media type used when none is given and the name's extension says nothing. */
 	public static final String DEFAULT_MEDIA_TYPE = "application/octet-stream";
@@ -271,5 +280,28 @@ public final class EDocumentAttachment {
 			}
 		}
 		return bytes.toString(StandardCharsets.UTF_8);
+	}
+
+	// --- Serialization: as the reference text, read back through parse ---
+
+	private Object writeReplace() {
+		return new SerializedForm(toString());
+	}
+
+	private void readObject(ObjectInputStream in) throws InvalidObjectException {
+		throw new InvalidObjectException("An attachment value is serialized as its reference text");
+	}
+
+	private record SerializedForm(String reference) implements Serializable {
+
+		private Object readResolve() throws InvalidObjectException {
+			try {
+				return parse(reference);
+			} catch (IllegalArgumentException e) {
+				InvalidObjectException invalid = new InvalidObjectException("Not an attachment reference: " + reference);
+				invalid.initCause(e);
+				throw invalid;
+			}
+		}
 	}
 }

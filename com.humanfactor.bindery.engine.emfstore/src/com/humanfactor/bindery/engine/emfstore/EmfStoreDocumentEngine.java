@@ -54,6 +54,7 @@ import com.humanfactor.bindery.core.EDocumentCredentialProvider;
 import com.humanfactor.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.bindery.core.EDocumentEngine;
 import com.humanfactor.bindery.core.EDocumentEngines;
+import com.humanfactor.bindery.core.EDocumentAttachments;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentNamespace;
@@ -324,7 +325,11 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		if (address == null || address.kind() != EmfStoreAddress.Kind.NEW) {
 			throw diagnostic(EDocumentError.INVALID_URI, uri).value("engine", getName()).toException();
 		}
-		EmfStoreDocument document = createProject(address, EcoreUtil.copy(root), options, monitor);
+		EmfStoreDocument document = createProject(address, EcoreUtil.copy(root), options,
+				options != null && options.get(EDocumentAttachments.OPTION_CONTENT_SOURCE) instanceof EDocumentAttachments s
+						? s
+						: null,
+				monitor);
 		synchronized (this) {
 			opened(document);
 		}
@@ -332,8 +337,8 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	}
 
 	/** Creates and, unless sharing on New is off, shares a project holding {@code root}; not registered as open. */
-	EmfStoreDocument createProject(EmfStoreAddress address, EObject root, Map<String, ?> options, Monitor monitor)
-			throws EDocumentException {
+	EmfStoreDocument createProject(EmfStoreAddress address, EObject root, Map<String, ?> options,
+			EDocumentAttachments content, Monitor monitor) throws EDocumentException {
 		boolean share = flag(options, OPTION_SHARE_ON_NEW, isShareOnNew());
 		Server server = share ? signIn(address, options) : null;
 		ESLocalProject local;
@@ -343,8 +348,20 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 				local.getModelElements().add(root);
 				return null;
 			});
-			local.save();
 		} catch (RuntimeException e) {
+			throw failure(e, address, EDocumentError.SAVE_FAILED, "write");
+		}
+		// The model's attachment content goes with it (SH-05, SPI-09), uploaded when the project is shared.
+		EmfStoreAttachments attachments = new EmfStoreAttachments(this, () -> local, address::toURI, () -> false);
+		attachments.setSource(content);
+		try {
+			attachments.store(root);
+			local.save();
+		} catch (EDocumentException e) {
+			deleteQuietly(local);
+			throw e;
+		} catch (RuntimeException e) {
+			deleteQuietly(local);
 			throw failure(e, address, EDocumentError.SAVE_FAILED, "write");
 		}
 		EmfStoreAddress created;
@@ -352,6 +369,11 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			if (share) {
 				server.assign(local);
 				local.shareProject(server.session, progress(monitor));
+				try {
+					attachments.upload();
+				} catch (EDocumentException e) {
+					// the project is shared; content still queued is uploaded by the next Commit
+				}
 				local.save();
 				created = address.project(local.getGlobalProjectId().getId());
 			} else {
@@ -361,7 +383,11 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			deleteQuietly(local);
 			throw failure(e, address, EDocumentError.SAVE_FAILED, "write");
 		}
-		return new EmfStoreDocument(this, created, local, options, false);
+		Map<String, Object> documentOptions = new java.util.HashMap<>(options == null ? Map.of() : options);
+		if (content != null) {
+			documentOptions.put(EDocumentAttachments.OPTION_CONTENT_SOURCE, content);
+		}
+		return new EmfStoreDocument(this, created, local, documentOptions, false);
 	}
 
 	/**

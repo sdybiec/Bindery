@@ -70,6 +70,21 @@ export function list(value: any): any[] {
   return typeof value.toArray === "function" ? value.toArray() : [...value];
 }
 
+/** The content of the attachment values in Library.library, as the desktop wrote it (SapwoodInteropFixturesTest). */
+export const COVER = new TextEncoder().encode("not really a PNG");
+export const LOG = new TextEncoder().encode("a log");
+export const COVER_DIGEST = "9d243875ccf8e0cf70d797323c36fd79dc5d0e4a369fa3d29940f598636f3fb5";
+export const LOG_DIGEST = "5775e775a009a883570f8738b2efba72ebd889bebd792398088abf4b78a55133";
+
+/** Library.library and its attachment folder (FS-04, XMI storage), as the desktop stores them. */
+export function library(): Record<string, Uint8Array> {
+  return {
+    "Library.library": fixture("Library.library"),
+    [`Library.library.attachments/${COVER_DIGEST}`]: COVER,
+    [`Library.library.attachments/${LOG_DIGEST}`]: LOG,
+  };
+}
+
 /** An in-memory store holding the fixture files under `mem:/`. */
 export async function memoryWith(files: Record<string, Uint8Array>): Promise<MemoryURIHandler> {
   const memory = new MemoryURIHandler("mem");

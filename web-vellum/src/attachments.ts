@@ -201,6 +201,32 @@ export class VellumAttachments implements EDocumentAttachments {
   }
 
   /**
+   * New of a project only the local workspace has: keeps the content of each value in `roots` waiting on the device
+   * and returns the File nodes that name it, without the server. With `keepUnknown`, a value whose content isn't at
+   * hand keeps its text and gets no node; otherwise it fails with EDOC-404.
+   */
+  async keepLocally(roots: Iterable<EObject>, keepUnknown: boolean, displayName: string): Promise<unknown[]> {
+    const elements: unknown[] = [];
+    const seen = new Set<string>();
+    for (const value of attachmentValues(roots)) {
+      if (seen.has(value.digest)) {
+        continue;
+      }
+      seen.add(value.digest);
+      const bytes = (await this.#local(value)) ?? (await this.#offDevice(value));
+      if (bytes === null) {
+        if (keepUnknown) {
+          continue;
+        }
+        throw this.#notSaved(value, displayName);
+      }
+      await this.#content.pending.put(value.digest, bytes);
+      elements.push(fileElement(value));
+    }
+    return elements;
+  }
+
+  /**
    * Commit and Sync, before committing: uploads the waiting content that `named` names.
    *
    * @throws EDocumentException EDOC-404 if the server refuses content as larger than it accepts

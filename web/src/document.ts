@@ -64,6 +64,8 @@ export interface EDocumentListener {
   /** Unsaved changes appeared, or went away through Save or Undo. */
   dirtyChanged?(document: EDocument): void;
   closed?(document: EDocument): void;
+  /** A shared document's server announced a version the document isn't based on, or it caught up again. */
+  serverChanged?(document: EDocument): void;
 }
 
 /** An open document (SPI-02). */

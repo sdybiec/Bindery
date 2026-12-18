@@ -108,21 +108,9 @@ jobs:
           else
             mvn -B -ntp clean verify
           fi
-      # Sapwood (TypeScript EMF) reads the documents the XMI tests wrote to target/sapwood-interop, at the commit
-      # releng/sapwood.ref pins (00-overview.md, Sapwood). Linux only: the check compares bytes, and the fixtures
-      # are the same on every platform.
-      - name: Read the Sapwood pin
-        id: sapwood
-        if: runner.os == 'Linux'
-        run: echo "ref=$(grep -v '^#' releng/sapwood.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
-      - name: Check out Sapwood
-        if: runner.os == 'Linux'
-        uses: actions/checkout@v4
-        with:
-          repository: sdybiec/Sapwood
-          ref: ${{ steps.sapwood.outputs.ref }}
-          path: .sapwood
-          persist-credentials: false
+      # Sapwood (TypeScript EMF) reads the documents the XMI tests wrote to target/sapwood-interop, with the
+      # published Sapwood packages tools/sapwood/package.json pins (00-overview.md, Sapwood). Linux only: the
+      # check compares bytes, and the fixtures are the same on every platform.
       - name: Set up Node.js 22
         if: runner.os == 'Linux'
         uses: actions/setup-node@v4
@@ -131,7 +119,7 @@ jobs:
       - name: Sapwood reads Bindery's documents
         if: runner.os == 'Linux'
         run: |
-          releng/sapwood.sh
+          npm ci --prefix tools/sapwood --no-audit --no-fund
           node tools/sapwood/interop.mjs
       - name: Upload test reports
         if: failure()

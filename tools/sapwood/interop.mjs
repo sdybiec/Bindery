@@ -12,17 +12,17 @@
 //  - the model reads as Bindery wrote it, across partitions too (FS-03): titles, the favorite reference, and each
 //    attachment value as the text form the file holds (FS-04).
 //
-// Usage, from the repository root, after the Maven build and releng/sapwood.sh:
-//   node tools/sapwood/interop.mjs [fixtures] [sapwood]
-// fixtures defaults to target/sapwood-interop, sapwood to .sapwood (the checkout releng/sapwood.sh builds).
+// Usage, from the repository root, after the Maven build and `npm ci --prefix tools/sapwood`, which installs the
+// published Sapwood packages this check is pinned to (tools/sapwood/package.json):
+//   node tools/sapwood/interop.mjs [fixtures]
+// fixtures defaults to target/sapwood-interop.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { ResourceSet } from '@emf-sapwood/core';
+import { loadXmi, xmiFormat, ecoreFormat } from '@emf-sapwood/xmi';
 
 const fixtures = resolve(process.argv[2] ?? 'target/sapwood-interop');
-const sapwood = resolve(process.argv[3] ?? '.sapwood');
-const { ResourceSet } = await import(pathToFileURL(join(sapwood, 'packages/core/dist/index.js')).href);
-const { loadXmi, xmiFormat, ecoreFormat } = await import(pathToFileURL(join(sapwood, 'packages/xmi/dist/index.js')).href);
 
 const manifest = JSON.parse(readFileSync(join(fixtures, 'manifest.json'), 'utf8'));
 const failures = [];

@@ -1,0 +1,15 @@
+{
+  "name": "bindery-sapwood-interop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Reads the documents Bindery's XMI engine writes with Sapwood (00-overview.md, Sapwood).",
+  "license": "EPL-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@emf-sapwood/core": "0.1.0",
+    "@emf-sapwood/xmi": "0.1.0"
+  }
+}

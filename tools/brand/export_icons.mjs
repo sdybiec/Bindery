@@ -1,6 +1,6 @@
 // Draws Bindery's Eclipse icons and overlays (docs/spec/04-icons.md) as SVG, light and dark, into
 // docs/brand/icons, and renders each to PNG at 1x and 2x into the icons folder of the bundle that ships it:
-// com.humanfactor.bindery.ui unless the icon names other bundles.
+// com.humanfactor.emf.bindery.ui unless the icon names other bundles.
 // Usage, from the repository root: node tools/brand/export_icons.mjs
 // Colors and the one-orange-element rule: docs/brand/USAGE.md.
 import { createRequire } from 'node:module';
@@ -16,7 +16,7 @@ const THEMES = {
 };
 
 // Each icon: size [width, height] in px at 1x, body(colors) giving the SVG content, and the bundles that ship it
-// if not com.humanfactor.bindery.ui.
+// if not com.humanfactor.emf.bindery.ui.
 const ICONS = {
   // Engine icon: a page with a folded corner, angle brackets in the thread color.
   xmi: {
@@ -42,7 +42,7 @@ const ICONS = {
   },
   // CDO engine: a live repository, a store in ink with the thread-colored dot of an open connection.
   cdo: {
-    size: [16, 16], title: 'CDO engine', bundles: ['com.humanfactor.bindery.engine.cdo.ui'],
+    size: [16, 16], title: 'CDO engine', bundles: ['com.humanfactor.emf.bindery.engine.cdo.ui'],
     body: c => `<g fill="none" stroke="${c.ink}" stroke-linejoin="round">
       <ellipse cx="7" cy="4" rx="5.5" ry="2"/>
       <path d="M1.5 4v8.5c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4M1.5 8.25c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2"/></g>
@@ -50,7 +50,7 @@ const ICONS = {
   },
   // Commit: an arrow sending the changes up into the server's store. CDO and the offline engines share it.
   commit: {
-    size: [16, 16], title: 'Commit', bundles: ['com.humanfactor.bindery.engine.cdo.ui', 'com.humanfactor.bindery.engine.vellum.ui'],
+    size: [16, 16], title: 'Commit', bundles: ['com.humanfactor.emf.bindery.engine.cdo.ui', 'com.humanfactor.emf.bindery.engine.vellum.ui'],
     body: c => `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
       <g stroke="${c.ink}"><ellipse cx="8" cy="3" rx="5.5" ry="1.5"/>
         <path d="M2.5 3v2.5c0 .8 2.5 1.5 5.5 1.5s5.5-.7 5.5-1.5V3"/></g>
@@ -58,14 +58,14 @@ const ICONS = {
   },
   // Rollback: an arrow turning back over the server's store, discarding the uncommitted changes.
   rollback: {
-    size: [16, 16], title: 'Rollback', bundles: ['com.humanfactor.bindery.engine.cdo.ui'],
+    size: [16, 16], title: 'Rollback', bundles: ['com.humanfactor.emf.bindery.engine.cdo.ui'],
     body: c => `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
       ${store(c)}
       <path d="M11.5 7.25V6a3 3 0 0 0-3-3H3.75M5.75 1.25L3.75 3l2 1.75" stroke="${c.thread}" stroke-width="1.5"/></g>`,
   },
   // Vellum engine: a sheet of vellum with a curled foot, stitched down its margin in the thread color.
   vellum: {
-    size: [16, 16], title: 'Vellum engine', bundles: ['com.humanfactor.bindery.engine.vellum.ui'],
+    size: [16, 16], title: 'Vellum engine', bundles: ['com.humanfactor.emf.bindery.engine.vellum.ui'],
     body: c => `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
       <path d="M3.5 1.5h9v10.5c0 1.4-1 2.5-2.25 2.5H3.5z" stroke="${c.ink}"/>
       <path d="M12.5 12c0-1.1-.9-1.75-2-1.75s-2 .75-2 2.25" stroke="${c.ink}"/>
@@ -73,7 +73,7 @@ const ICONS = {
   },
   // Update: an arrow bringing the server's newer versions down out of its store. The offline engines share it.
   update: {
-    size: [16, 16], title: 'Update', bundles: ['com.humanfactor.bindery.engine.vellum.ui'],
+    size: [16, 16], title: 'Update', bundles: ['com.humanfactor.emf.bindery.engine.vellum.ui'],
     body: c => `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
       <g stroke="${c.ink}"><ellipse cx="8" cy="3" rx="5.5" ry="1.5"/>
         <path d="M2.5 3v2.5c0 .8 2.5 1.5 5.5 1.5s5.5-.7 5.5-1.5V3"/></g>
@@ -81,7 +81,7 @@ const ICONS = {
   },
   // Sync: Update then Commit, one arrow down and one up beside the server's store, drawn as one thread.
   sync: {
-    size: [16, 16], title: 'Sync', bundles: ['com.humanfactor.bindery.engine.vellum.ui'],
+    size: [16, 16], title: 'Sync', bundles: ['com.humanfactor.emf.bindery.engine.vellum.ui'],
     body: c => `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
       <g stroke="${c.ink}"><ellipse cx="8" cy="3" rx="5.5" ry="1.5"/>
         <path d="M2.5 3v2.5c0 .8 2.5 1.5 5.5 1.5s5.5-.7 5.5-1.5V3"/></g>
@@ -89,7 +89,7 @@ const ICONS = {
   },
   // Checkout: the server's store, and an arrow bringing a model down into a local page. The offline engines share it.
   checkout: {
-    size: [16, 16], title: 'Checkout', bundles: ['com.humanfactor.bindery.engine.vellum.ui'],
+    size: [16, 16], title: 'Checkout', bundles: ['com.humanfactor.emf.bindery.engine.vellum.ui'],
     body: c => `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
       <g stroke="${c.ink}"><ellipse cx="8" cy="3" rx="5.5" ry="1.5"/>
         <path d="M2.5 3v2.5c0 .8 2.5 1.5 5.5 1.5s5.5-.7 5.5-1.5V3"/>
@@ -99,7 +99,7 @@ const ICONS = {
   // Share: a local page, and an arrow sending it up into the server's store for the first time. The offline engines
   // share it.
   share: {
-    size: [16, 16], title: 'Share', bundles: ['com.humanfactor.bindery.engine.vellum.ui'],
+    size: [16, 16], title: 'Share', bundles: ['com.humanfactor.emf.bindery.engine.vellum.ui'],
     body: c => `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
       <g stroke="${c.ink}"><ellipse cx="8" cy="3" rx="5.5" ry="1.5"/>
         <path d="M2.5 3v2.5c0 .8 2.5 1.5 5.5 1.5s5.5-.7 5.5-1.5V3"/>
@@ -177,7 +177,7 @@ function svg(name, theme) {
 }
 
 const svgDir = 'docs/brand/icons';
-const pngDirs = name => (ICONS[name].bundles ?? ['com.humanfactor.bindery.ui']).map(b => join(b, 'icons'));
+const pngDirs = name => (ICONS[name].bundles ?? ['com.humanfactor.emf.bindery.ui']).map(b => join(b, 'icons'));
 // The same SVGs ship in web/icons, for TypeScript apps (00-overview.md, Sapwood).
 const webDir = 'web/icons';
 mkdirSync(svgDir, { recursive: true });

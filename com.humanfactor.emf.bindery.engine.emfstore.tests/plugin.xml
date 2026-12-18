@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <!-- The test server keeps its files in the folder TestServer chooses; the engine gives the client's. -->
+   <extension point="org.eclipse.emf.emfstore.server.locationProvider">
+      <LocationProvider providerClass="com.humanfactor.emf.bindery.engine.emfstore.tests.ServerLocation"/>
+   </extension>
+</plugin>

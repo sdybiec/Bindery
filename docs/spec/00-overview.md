@@ -43,7 +43,7 @@ The filesystem engine extends the base SPI directly. Vellum, EMFStore, and CDO e
 
 Bindery targets Eclipse 2025-09 and Java 21. Every bundle declares `Bundle-RequiredExecutionEnvironment: JavaSE-21`.
 
-The target platform, `releng/bindery.target`, takes Cambium 2.1.1 (`com.humanfactor.emf:emodel` and its out-of-core driver, `com.humanfactor.emf:emodel-partitioning`) from Maven Central through one Maven location pinned to that version, because Cambium's private 4.2.x releases sort higher. Cambium's one required dependency, the SLF4J API, comes from the Eclipse release, not from Maven; its GenModel and OSGi framework imports are optional, and the target leaves codegen out. The same location has Cambium's evolution builder (`com.humanfactor.emf.emodel.evolutionbuilder`), which only the tests use; they require Cambium 2.1.1, whose evolution builder scans model folders on the file system inside OSGi. Bundles require `com.humanfactor.emf.emodel` and `com.humanfactor.emf.emodel.partitioning` with the range `[2.1.1,3.0.0)`: 2.x runs L2 steps that say what they move out-of-core (SPI-05), and 2.1.1 ships the driver as an OSGi bundle on Tessera 2.1 or later, which it needs. Tessera (`com.humanfactor.emf:partitioning`) is built from source, because eviction (02-engines.md, Partitioning) needs Tessera 2.5, which is not released yet, and Bindery's use of it may need changes in Tessera: `releng/tessera.ref` pins one Tessera commit, and `releng/tessera.sh` builds it as version 2.5.0-SNAPSHOT, so that it can never be mistaken for a release, and installs it into the local Maven repository, where its own Maven location in the target finds it. A change Bindery needs in Tessera is made there first, and the pin moves to the commit that has it. Once Tessera 2.5.0 is on Maven Central, the target takes it from there, and the script and the pin go. When Cambium's p2 site is hosted, the target can take Cambium from there instead. The Vellum engine's client, EMFStore-NG's bundles (`com.humanfactor.emf:repository-clientkit-emf` and the bundles it requires, and for the tests `repository-server` and H2), comes from Maven Central as Vellum 1.0.1, through a second Maven location in the target pinned to that version. A change Bindery needs in EMFStore-NG is made there first, and the target moves to the Vellum release that has it. EMFStore 1.9.0's client and server (`org.eclipse.emf.emfstore.client`, `org.eclipse.emf.emfstore.server`) come from EMFStore's p2 repository, `https://download.eclipse.org/emfstore/releases_19/190`, through a second InstallableUnit location that also lists the Eclipse release for their dependencies (02-engines.md, EMFStore engine).
+The target platform, `releng/bindery.target`, takes Cambium 2.1.1 (`com.humanfactor.emf:emodel` and its out-of-core driver, `com.humanfactor.emf:emodel-partitioning`) from Maven Central through one Maven location pinned to that version, because Cambium's private 4.2.x releases sort higher. Cambium's one required dependency, the SLF4J API, comes from the Eclipse release, not from Maven; its GenModel and OSGi framework imports are optional, and the target leaves codegen out. The same location has Cambium's evolution builder (`com.humanfactor.emf.emodel.evolutionbuilder`), which only the tests use; they require Cambium 2.1.1, whose evolution builder scans model folders on the file system inside OSGi. Bundles require `com.humanfactor.emf.emodel` and `com.humanfactor.emf.emodel.partitioning` with the range `[2.1.1,3.0.0)`: 2.x runs L2 steps that say what they move out-of-core (SPI-05), and 2.1.1 ships the driver as an OSGi bundle on Tessera 2.1 or later, which it needs. Tessera (`com.humanfactor.emf:partitioning`) is built from source, because eviction (02-engines.md, Partitioning) needs fixes made in Tessera after its 2.5.0 release, and Bindery's use of it may need more: `releng/tessera.ref` pins one Tessera commit, and `releng/tessera.sh` builds it as version 2.6.0-SNAPSHOT, so that it can never be mistaken for a release, and installs it into the local Maven repository, where its own Maven location in the target finds it. A change Bindery needs in Tessera is made there first, and the pin moves to the commit that has it. Once a Tessera release with those fixes is on Maven Central, the target takes it from there, and the script and the pin go. When Cambium's p2 site is hosted, the target can take Cambium from there instead. The Vellum engine's client, EMFStore-NG's bundles (`com.humanfactor.emf:repository-clientkit-emf` and the bundles it requires, and for the tests `repository-server` and H2), comes from Maven Central as Vellum 1.0.1, through a second Maven location in the target pinned to that version. A change Bindery needs in EMFStore-NG is made there first, and the target moves to the Vellum release that has it. EMFStore 1.9.0's client and server (`org.eclipse.emf.emfstore.client`, `org.eclipse.emf.emfstore.server`) come from EMFStore's p2 repository, `https://download.eclipse.org/emfstore/releases_19/190`, through a second InstallableUnit location that also lists the Eclipse release for their dependencies (02-engines.md, EMFStore engine).
 
 ## Sapwood
 
@@ -100,20 +100,20 @@ The short ID appears in bundle names, preference keys, and extension IDs. Engine
 
 ### Bundles and build artifacts
 
-Bundles use the `com.humanfactor.bindery` prefix. The Maven group ID is `com.humanfactor.bindery`, and each artifact ID equals its bundle's symbolic name.
+Bundles use the `com.humanfactor.emf.bindery` prefix. The Maven group ID is `com.humanfactor.emf`, and each artifact ID equals its bundle's symbolic name.
 
 | Bundle | Contents |
 | --- | --- |
-| `com.humanfactor.bindery.core` | EDocument API, base SPI, error catalog |
-| `com.humanfactor.bindery.ui` | NOSSC actions, Save On... and Open From... dialogs, shared icons |
-| `com.humanfactor.bindery.codegen` | Edit and editor generator templates |
-| `com.humanfactor.bindery.engine.xmi` | XMI engine, including Tessera integration |
-| `com.humanfactor.bindery.engine.vellum` | Vellum engine |
-| `com.humanfactor.bindery.engine.emfstore` | EMFStore engine |
-| `com.humanfactor.bindery.engine.cdo` | CDO engine |
-| `com.humanfactor.bindery.engine.cdo.offline` | The CDO engine's offline mode, on CDO workspaces; a fragment of the CDO engine |
-| `com.humanfactor.bindery.engine.<id>.ui` | One engine's extra actions and icons, such as Vellum's Commit |
-| `com.humanfactor.bindery.feature` | Feature that installs the core, UI, and XMI engine |
+| `com.humanfactor.emf.bindery.core` | EDocument API, base SPI, error catalog |
+| `com.humanfactor.emf.bindery.ui` | NOSSC actions, Save On... and Open From... dialogs, shared icons |
+| `com.humanfactor.emf.bindery.codegen` | Edit and editor generator templates |
+| `com.humanfactor.emf.bindery.engine.xmi` | XMI engine, including Tessera integration |
+| `com.humanfactor.emf.bindery.engine.vellum` | Vellum engine |
+| `com.humanfactor.emf.bindery.engine.emfstore` | EMFStore engine |
+| `com.humanfactor.emf.bindery.engine.cdo` | CDO engine |
+| `com.humanfactor.emf.bindery.engine.cdo.offline` | The CDO engine's offline mode, on CDO workspaces; a fragment of the CDO engine |
+| `com.humanfactor.emf.bindery.engine.<id>.ui` | One engine's extra actions and icons, such as Vellum's Commit |
+| `com.humanfactor.emf.bindery.feature` | Feature that installs the core, UI, and XMI engine |
 
 Test bundles add `.tests` to the bundle they test. Java packages start with the bundle name.
 

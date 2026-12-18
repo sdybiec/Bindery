@@ -30,7 +30,7 @@ jobs:
           diff <(python3 -m json.tool docs/spec/errors.json) <(python3 -m json.tool "$RUNNER_TEMP/errors.json") \
             || { echo "::error file=docs/spec/errors.json::Out of date. Run tools/make_errors_json.py."; exit 1; }
       - name: EDocumentError matches errors.json
-        run: python3 -I tools/make_error_java.py --check docs/spec/errors.json com.humanfactor.bindery.core
+        run: python3 -I tools/make_error_java.py --check docs/spec/errors.json com.humanfactor.emf.bindery.core
       # The TypeScript catalog in web/ is generated from errors.json too, and ships the brand's icons.
       - name: web/src/errors.ts matches errors.json
         run: python3 -I tools/make_errors_ts.py --check docs/spec/errors.json web/src/errors.ts
@@ -86,8 +86,8 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      # The XMI engine builds against the Tessera commit releng/tessera.ref pins, built from source as 2.5.0-SNAPSHOT
-      # until Tessera 2.5.0 is on Maven Central (00-overview.md, Platform).
+      # The XMI engine builds against the Tessera commit releng/tessera.ref pins, built from source as 2.6.0-SNAPSHOT
+      # until a Tessera release with its fixes is on Maven Central (00-overview.md, Platform).
       - name: Read the Tessera pin
         id: tessera
         run: echo "ref=$(grep -v '^#' releng/tessera.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
@@ -100,7 +100,7 @@ jobs:
           persist-credentials: false
       - name: Build Tessera
         run: releng/tessera.sh
-      # The UI tests open dialogs (com.humanfactor.bindery.ui.tests): on Linux they need a virtual display.
+      # The UI tests open dialogs (com.humanfactor.emf.bindery.ui.tests): on Linux they need a virtual display.
       - name: Build and test
         run: |
           if [ "$RUNNER_OS" = Linux ]; then

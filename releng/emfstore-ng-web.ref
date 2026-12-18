@@ -3,6 +3,5 @@
 # builds them, and the engine they run, from this commit into .emfstore-ng/, where web-vellum/package.json links
 # them by path. Change it to take a fix from EMFStore-NG; if the packages are ever published, web-vellum takes them
 # from the registry and this file goes.
-# EMFStore-NG, branch claude/sapwood-custom-datatypes-1797612832: @vellum/sapwood sends custom data types as their
-# factory string.
-474b9e4424ab21003700e93cfa042e07b4f9ecb1
+# EMFStore-NG main, with pull request 49 (@vellum/sapwood sends custom data types as their factory string).
+472f70b2b75a4a74bff767969e5a9ae81127304b

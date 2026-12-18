@@ -499,6 +499,40 @@ class VellumDocumentEngineTest {
 	}
 
 	@Test
+	void sh05_contentTheServerRefusesAsTooLargeIsEdoc404NamingTheAttachment() throws Exception {
+		// A server of its own, whose blob limit is 16 bytes; the shared one keeps EMFStore-NG's 256 MiB.
+		com.humanfactor.emf.repository.security.SessionManager sessions = new com.humanfactor.emf.repository.security.SessionManager(
+				new com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy().addUser("admin", "admin"));
+		com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer small = new com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer(
+				new com.humanfactor.emf.repository.server.SecuredRepositoryService(
+						new com.humanfactor.emf.repository.server.RepositoryService(
+								new com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider()),
+						sessions, new com.humanfactor.emf.repository.security.AclAuthorizationStrategy()),
+				sessions, 0).withBlobStore(new com.humanfactor.emf.repository.blob.InMemoryBlobStore())
+				.maxBlobBytes(16).start();
+		VellumDocumentEngine capped = new VellumDocumentEngine(() -> engines,
+				name -> VellumDocumentEngine.HTTP.connect("localhost:" + small.port()), () -> dir.resolve("capped"));
+		try {
+			EDocument document = capped.create(uri(), tracker("Orders"), signedIn(), null);
+			String big = "pixels ".repeat(600);
+			EDocumentAttachment shot = document.getAttachments().create(bytes(big), "image/png", "shot.png");
+			EObject issue = issue("With a large screenshot");
+			issue.eSet(SCREENSHOT, shot);
+			add(document, issue);
+			document.save(null, null);
+
+			EDocumentException e = assertThrows(EDocumentException.class,
+					() -> ((VellumDocument) document).commit(null, null));
+			assertEquals(EDocumentError.ATTACHMENT_NOT_SAVED, e.getError());
+			assertEquals("shot.png", e.getDiagnostic().getValues().get("name"));
+			assertEquals(big, text(document.getAttachments().read(shot)), "still kept in the local workspace");
+		} finally {
+			capped.dispose();
+			small.stop();
+		}
+	}
+
+	@Test
 	void fs04_removeUnusedRemovesTheNodesOfUnusedContentAsAChangeToCommit() throws Exception {
 		EDocument document = engine.create(uri(), tracker("Orders"), signedIn(), null);
 		EDocumentAttachment shot = document.getAttachments().create(bytes("pixels"), "image/png", "shot.png");

@@ -32,6 +32,7 @@ import com.humanfactor.emf.repository.api.BlobRef;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
 import com.humanfactor.emf.repository.clientkit.files.Attachment;
 import com.humanfactor.emf.repository.clientkit.files.FileNodeStore;
+import com.humanfactor.emf.repository.transport.http.PayloadTooLargeException;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 
 /**
@@ -192,10 +193,12 @@ final class VellumAttachments extends EDocumentAttachments {
 
 	/**
 	 * Commit and Sync, before committing: uploads the content the server hasn't received that a File node names.
+	 * Each is streamed from its file, never held whole in memory.
 	 *
-	 * @throws IOException if some content can't be read; the server's failures are thrown as they come
+	 * @throws IOException if some content can't be read; the server's other failures are thrown as they come
+	 * @throws EDocumentException EDOC-404 if the server refuses content as larger than it accepts
 	 */
-	void upload(EmfWorkspaceProject handle, RepositoryHttpClient client) throws IOException {
+	void upload(EmfWorkspaceProject handle, RepositoryHttpClient client) throws IOException, EDocumentException {
 		Set<String> named = handle.files().referencedHashes();
 		for (Path file : pendingFiles()) {
 			String digest = file.getFileName().toString();
@@ -205,6 +208,10 @@ final class VellumAttachments extends EDocumentAttachments {
 			BlobRef ref;
 			try (InputStream in = Files.newInputStream(file)) {
 				ref = client.putBlob(in);
+			} catch (PayloadTooLargeException e) {
+				VellumDocumentEngine engine = (VellumDocumentEngine) document.getEngine();
+				throw engine.diagnostic(EDocumentError.ATTACHMENT_NOT_SAVED, document.getURI())
+						.value("name", displayName(handle, digest)).cause(e).toException();
 			}
 			if (!digest.equals(ref.hash())) {
 				throw new IOException("the server stored the content of " + digest + " as " + ref.hash());
@@ -225,6 +232,16 @@ final class VellumAttachments extends EDocumentAttachments {
 	}
 
 	// --- Internals ---
+
+	/** The name of the value in {@code handle}'s model whose content is {@code digest}, for EDOC-404. */
+	private static String displayName(EmfWorkspaceProject handle, String digest) {
+		for (EDocumentAttachment value : valuesIn(handle.resource().getAllContents())) {
+			if (value.getDigest().equals(digest)) {
+				return value.getDisplayName();
+			}
+		}
+		return digest.substring(0, 12);
+	}
 
 	private Path folder() {
 		VellumDocumentEngine engine = (VellumDocumentEngine) document.getEngine();

@@ -700,6 +700,8 @@ public final class VellumDocument implements EDocument {
 	private void upload() throws EDocumentException {
 		try {
 			attachments.upload(handle, engine.server(address, options).client);
+		} catch (EDocumentException e) {
+			throw e; // EDOC-404: an attachment the server refuses as too large
 		} catch (IOException e) {
 			String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
 			throw engine.diagnostic(EDocumentError.SAVE_FAILED, getURI()).value("detail", detail).cause(e)

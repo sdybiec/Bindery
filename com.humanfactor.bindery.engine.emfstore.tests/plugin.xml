@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <!-- The prototype's server and client keep their files in folders the test chooses. -->
+   <extension point="org.eclipse.emf.emfstore.server.locationProvider">
+      <LocationProvider providerClass="com.humanfactor.bindery.engine.emfstore.tests.ServerLocation"/>
+   </extension>
+   <extension point="org.eclipse.emf.emfstore.client.workspaceLocationProvider">
+      <LocationProvider providerClass="com.humanfactor.bindery.engine.emfstore.tests.ClientLocation"/>
+   </extension>
+</plugin>

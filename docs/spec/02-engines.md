@@ -186,7 +186,14 @@ Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore en
 
 ### EMFStore engine
 
-`EmfStoreDocumentEngine` is not built yet; whether Bindery builds it on EMFStore 1.9.0, the last release (2017), is still open ([open-questions.md](open-questions.md)). These decisions hold for when it is.
+`EmfStoreDocumentEngine` is not built yet. Bindery builds it on EMFStore 1.9.0, the last release (May 2017): a prototype (`com.humanfactor.bindery.engine.emfstore.tests`, `EmfStorePrototypeTest`) runs EMFStore's server and client in one Java 21 runtime on Eclipse 2025-09, and shares a project, checks it out, commits, updates and resolves a conflict through the client API below. What it found:
+
+- The client and server resolve against Eclipse 2025-09 with nothing else. The server serves XML-RPC through its own embedded web server, so it does not need `javax.servlet`.
+- The server's shipped keystore holds a certificate that expired in 2011, signed with SHA-1 and a 1024-bit RSA key. A server needs its own keystore (`emfstoreServer.keystore` in the server's folder) and a client the server's certificate; the prototype makes both with the JDK's `keytool`.
+- The server reads `conf/es.properties` but fills in no missing setting, so a configuration starts from EMFStore's own `es.properties`. Without a super user password the server asks for one on the console and stops if there is none.
+- The server and client keep their files in folders their location providers give (`org.eclipse.emf.emfstore.server.locationProvider`, `org.eclipse.emf.emfstore.client.workspaceLocationProvider`). EMFStore has one client workspace per runtime.
+
+These decisions hold for the engine.
 
 **Actions.** The extended actions map onto EMFStore 1.9's client API: Checkout is `ESRemoteProject.checkout`, Share is `ESLocalProject.shareProject`, Commit is `ESLocalProject.commit`, and Update is `ESLocalProject.update`, which merges conflicting changes through EMFStore's update callback. EMFStore refuses a commit from a copy that is behind the server, so Sync runs Update, then Commit, as the table says.
 

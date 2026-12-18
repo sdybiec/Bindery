@@ -4,7 +4,6 @@ Resolve each in a pull request that updates the affected spec file and removes t
 
 - [ ] **Error catalog.** Review the draft codes, messages, and engine coverage in [03-errors.md](03-errors.md).
 - [ ] **Close behavior.** Confirm the proposed behaviors in [Closing with unsaved changes](02-engines.md#closing-with-unsaved-changes) for the filesystem and offline engines.
-- [ ] **EMFStore 1.9.0.** EMFStore's last release is 1.9.0 (May 2017). Its client bundles' requirements fall within what Eclipse 2025-09 provides; its server needs `javax.servlet` 3.x. Decide whether Bindery builds the EMFStore engine on it, or drops the engine.
 
 ## Platform and dependencies
 

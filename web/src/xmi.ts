@@ -29,6 +29,7 @@ import {
   type EDocumentEngine,
   EDocumentException,
   type EDocumentListener,
+  type EDocumentObjectState,
   type EDocumentOptions,
   scheme,
   type UnsavedChanges,
@@ -234,6 +235,11 @@ class XmiDocument implements EDocument {
 
   get uri(): string {
     return this.#uri;
+  }
+
+  /** XMI doesn't share, so it reports no element states (SH-08). */
+  objectState(_object: EObject): EDocumentObjectState | null {
+    return null;
   }
 
   get attachments(): EDocumentAttachments {

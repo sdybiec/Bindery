@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <!-- The EMFStore engine owns emfstore: URIs (00-overview.md, URI schemes; 02-engines.md, EMFStore engine). -->
+   <extension point="com.humanfactor.emf.bindery.core.engines">
+      <engine id="emfstore" class="com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine">
+         <scheme name="emfstore"/>
+      </engine>
+   </extension>
+   <!-- EMFStore keeps its one client workspace in the folder the engine chooses (02-engines.md, EMFStore engine,
+        Local workspace). -->
+   <extension point="org.eclipse.emf.emfstore.client.workspaceLocationProvider">
+      <LocationProvider providerClass="com.humanfactor.emf.bindery.engine.emfstore.EmfStoreWorkspaceLocation"/>
+   </extension>
+   <!-- Save writes the local copy, not EMFStore after each change; operations stay in memory until then. -->
+   <extension point="org.eclipse.emf.emfstore.client.changeRecordingOptions">
+      <RecordingOptions autoSave="false" useInMemoryChangePackage="true"/>
+   </extension>
+   <!-- Update and Checkout fetch large change sets in pages (OFF-07). -->
+   <extension point="org.eclipse.emf.emfstore.client.pagedUpdate">
+      <pagedUpdate config="com.humanfactor.emf.bindery.engine.emfstore.EmfStorePagedUpdates"/>
+   </extension>
+</plugin>

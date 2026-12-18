@@ -1,6 +1,0 @@
-# The EMFStore-NG commit the Vellum engine builds against (02-engines.md, Vellum engine, Client library).
-# releng/emfstore-ng.sh builds this commit's client and server bundles into the local Maven repository,
-# where releng/bindery.target finds them. Change it to take a fix from EMFStore-NG; once Vellum
-# releases, the target platform takes a released version instead and this file goes.
-# EMFStore-NG main, with pull request 32 (the change recorder and live elements skip transient features).
-d05f5e7b1c47930b60a42ced7502c909e07cdcb3

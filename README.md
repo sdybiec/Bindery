@@ -72,13 +72,7 @@ The core bundle, `com.humanfactor.bindery.core`, has the EDocument API, the engi
 
 Bindery builds with Maven and Tycho against Eclipse 2025-09. It needs JDK 21 and Maven 3.9.9 or newer.
 
-The Vellum engine builds against EMFStore-NG, which has no release yet, so first build the EMFStore-NG commit that `releng/emfstore-ng.ref` pins into your local Maven repository. The script clones [EMFStore-NG](https://github.com/sdybiec/EMFStore-NG) into `.emfstore-ng`; set `EMFSTORE_NG_DIR` to use a checkout you already have. Run it again whenever the pin changes.
-
-```bash
-releng/emfstore-ng.sh
-```
-
-The XMI engine's eviction needs fixes Tessera made after its 2.5.0 release, so build the Tessera commit that `releng/tessera.ref` pins the same way. The script clones [Tessera](https://github.com/sdybiec/EMF-Model-Partitioning) into `.tessera` and installs it as 2.6.0-SNAPSHOT; set `TESSERA_DIR` to use a checkout you already have.
+The XMI engine's eviction needs fixes Tessera made after its 2.5.0 release, so first build the Tessera commit that `releng/tessera.ref` pins into your local Maven repository. The script clones [Tessera](https://github.com/sdybiec/EMF-Model-Partitioning) into `.tessera` and installs it as 2.6.0-SNAPSHOT; set `TESSERA_DIR` to use a checkout you already have.
 
 ```bash
 releng/tessera.sh

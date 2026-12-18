@@ -472,6 +472,22 @@
       "recovery": "Fix the errors, then save"
     },
     {
+      "code": "EDOC-406",
+      "constant": "CONTENT_NOT_REMOVED",
+      "name": "Content not removed",
+      "category": "Saving",
+      "severity": "error",
+      "engines": [
+        "xmi"
+      ],
+      "message": "{count} unused {count:attachment/attachments} of {uri} could not be removed.",
+      "placeholders": [
+        "count",
+        "uri"
+      ],
+      "recovery": "Retry"
+    },
+    {
       "code": "EDOC-501",
       "constant": "SIGN_IN_NEEDED",
       "name": "Sign-in needed",

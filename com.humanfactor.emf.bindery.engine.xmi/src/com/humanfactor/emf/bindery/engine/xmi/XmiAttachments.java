@@ -13,17 +13,24 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.Reader;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Scanner;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
@@ -44,6 +51,9 @@ final class XmiAttachments extends EDocumentAttachments {
 
 	static final String FOLDER_SUFFIX = ".attachments";
 	private static final String TEMPORARY_SUFFIX = ".tmp";
+	/** A digest named in a value's reference text (FS-04, Text form); any case, so scanning keeps too much. */
+	private static final Pattern REFERENCE = Pattern.compile("sha256:([0-9a-fA-F]{64})");
+	private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
 
 	private final XmiDocument document;
 	private final XmiDocumentEngine engine;
@@ -51,6 +61,11 @@ final class XmiAttachments extends EDocumentAttachments {
 	private Path pending;
 	/** The digests the Save in progress wrote, whose pending copies it drops once it is done. */
 	private final Set<String> storedBySave = new HashSet<>();
+	/**
+	 * Attachment folders of the documents this one was before Save As..., which kept the content it no longer
+	 * used, so an Undo that brings back such a value can still be saved (FS-04, Save As...).
+	 */
+	private final List<Path> formerFolders = new ArrayList<>();
 
 	XmiAttachments(XmiDocument document, XmiDocumentEngine engine) {
 		this.document = document;
@@ -116,7 +131,135 @@ final class XmiAttachments extends EDocumentAttachments {
 		return find(value) != null || inlineContent(value) != null;
 	}
 
-	/** @return the file that holds {@code value}'s content, pending or in the document's folder, or {@code null} */
+	/**
+	 * Removing unused content (FS-04): offered on an open, writable XMI document; {@link #removeUnused} also
+	 * needs it to have nothing unsaved.
+	 */
+	@Override
+	public boolean canRemoveUnused() {
+		return document.isOpen() && !document.isReadOnly();
+	}
+
+	/**
+	 * Removing unused content (FS-04): deletes the files of the document's attachment folder that no value
+	 * uses, and half-written files a crashed Save left there, then empties the command stack.
+	 *
+	 * @throws IllegalStateException if the document is closed, read-only or has unsaved changes
+	 * @throws EDocumentException    EDOC-301 if the stored document or its folder cannot be read, and nothing
+	 *                               was removed; EDOC-406 if some unused files could not be deleted
+	 */
+	@Override
+	public Removed removeUnused() throws EDocumentException {
+		document.checkOpen();
+		URI uri = document.getURI();
+		if (document.isReadOnly()) {
+			throw new IllegalStateException(uri + " is read-only");
+		}
+		if (document.isSaveNeeded()) {
+			throw new IllegalStateException(uri + " has unsaved changes");
+		}
+		Path folder = XmiDocumentEngine.path(folderFor(uri));
+		Set<String> used;
+		List<Path> files = new ArrayList<>();
+		try {
+			used = document.usedDigests();
+			if (folder != null && Files.isDirectory(folder)) {
+				try (DirectoryStream<Path> stream = Files.newDirectoryStream(folder)) {
+					stream.forEach(files::add);
+				}
+			}
+		} catch (IOException | UncheckedIOException e) {
+			throw engine.diagnostic(EDocumentError.UNREADABLE, uri)
+					.value("detail", "the content it uses could not be found").cause(e).toException();
+		}
+		int count = 0;
+		long bytes = 0;
+		int failed = 0;
+		IOException failure = null;
+		for (Path file : files) {
+			String name = file.getFileName().toString();
+			if (!Files.isRegularFile(file)) {
+				continue;
+			}
+			if (name.endsWith(TEMPORARY_SUFFIX)) {
+				deleteQuietly(file);
+				continue;
+			}
+			if (!DIGEST.matcher(name).matches() || used.contains(name)) {
+				continue;
+			}
+			try {
+				long size = Files.size(file);
+				Files.delete(file);
+				count++;
+				bytes += size;
+			} catch (IOException e) {
+				failed++;
+				failure = failure == null ? e : failure;
+			}
+		}
+		if (pending != null) {
+			// Nothing is unsaved, so content held apart is either stored already or unused.
+			for (Path file : listQuietly(pending)) {
+				if (!used.contains(file.getFileName().toString())) {
+					deleteQuietly(file);
+				}
+			}
+		}
+		formerFolders.clear();
+		// No Undo may bring back a value whose content is gone; the stack keeps nothing unsaved.
+		document.flushStack();
+		if (failed > 0) {
+			throw engine.diagnostic(EDocumentError.CONTENT_NOT_REMOVED, uri).value("count", failed).cause(failure)
+					.toException();
+		}
+		return new Removed(count, bytes);
+	}
+
+	/**
+	 * Adds the digests named in the text of {@code file}, or of every file in it if it is a folder, except the
+	 * files in {@code skip} (FS-04): the stored document's content, found without loading a partition.
+	 */
+	static void scanDigests(Path file, Set<Path> skip, Set<String> into) throws IOException {
+		if (file == null || !Files.exists(file)) {
+			return;
+		}
+		if (Files.isDirectory(file)) {
+			try (Stream<Path> files = Files.walk(file)) {
+				for (Path each : (Iterable<Path>) files.filter(Files::isRegularFile)::iterator) {
+					if (!skip.contains(each.toAbsolutePath().normalize())) {
+						scanFile(each, into);
+					}
+				}
+			}
+		} else {
+			scanFile(file, into);
+		}
+	}
+
+	private static void scanFile(Path file, Set<String> into) throws IOException {
+		// ISO-8859-1 maps every byte, so any encoding's ASCII reference text is found.
+		try (Reader reader = Files.newBufferedReader(file, StandardCharsets.ISO_8859_1);
+				Scanner scanner = new Scanner(reader)) {
+			scanner.findAll(REFERENCE).map(m -> m.group(1).toLowerCase(Locale.ROOT)).forEach(into::add);
+			if (scanner.ioException() != null) {
+				throw scanner.ioException();
+			}
+		}
+	}
+
+	/** Save As... is done (FS-04): the original's folder still holds content the document no longer uses. */
+	void moved(URI from) {
+		Path folder = XmiDocumentEngine.path(folderFor(from));
+		if (folder != null && !formerFolders.contains(folder)) {
+			formerFolders.add(folder);
+		}
+	}
+
+	/**
+	 * @return the file that holds {@code value}'s content, pending, in the document's folder or in a folder it
+	 *         had before Save As..., or {@code null}
+	 */
 	private Path find(EDocumentAttachment value) {
 		if (pending != null) {
 			Path file = pending.resolve(value.getDigest());
@@ -131,6 +274,12 @@ final class XmiAttachments extends EDocumentAttachments {
 				if (hasSize(file, value)) {
 					return file;
 				}
+			}
+		}
+		for (Path folder : formerFolders) {
+			Path file = folder.resolve(value.getDigest());
+			if (hasSize(file, value)) {
+				return file;
 			}
 		}
 		return null;
@@ -192,7 +341,8 @@ final class XmiAttachments extends EDocumentAttachments {
 			if (hasSize(target, value)) {
 				continue;
 			}
-			Path source = pending == null ? null : pending.resolve(value.getDigest());
+			// Held apart, or in a folder the document had before Save As..., which Undo can bring back.
+			Path source = find(value);
 			byte[] inline = inlineContent(value);
 			if (!hasSize(source, value) && inline == null) {
 				// Content no Save or create gave this document, such as a value copied from another.
@@ -288,13 +438,14 @@ final class XmiAttachments extends EDocumentAttachments {
 	}
 
 	/**
-	 * Save As... (FS-04): copies the content in the folder of {@code from}, as last saved, to the folder of
-	 * {@code to}, leaving files the target already has.
+	 * Save As... (FS-04): copies the content in the folder of {@code from}, as last saved, that the document
+	 * still uses to the folder of {@code to}, leaving files the target already has.
 	 *
+	 * @param used the digests the document uses ({@link XmiDocument#usedDigests()})
 	 * @return whether the target folder was created, so a failed Save As... can remove it
 	 * @throws IOException if copying failed
 	 */
-	boolean copyFolder(URI from, URI to) throws IOException {
+	boolean copyFolder(URI from, URI to, Set<String> used) throws IOException {
 		Path source = XmiDocumentEngine.path(folderFor(from));
 		Path target = XmiDocumentEngine.path(folderFor(to));
 		if (source == null || target == null || !Files.isDirectory(source) || source.equals(target)) {
@@ -306,7 +457,8 @@ final class XmiAttachments extends EDocumentAttachments {
 			for (Path file : files) {
 				String name = file.getFileName().toString();
 				Path copy = target.resolve(name);
-				if (name.endsWith(TEMPORARY_SUFFIX) || !Files.isRegularFile(file) || Files.exists(copy)) {
+				if (name.endsWith(TEMPORARY_SUFFIX) || !used.contains(name) || !Files.isRegularFile(file)
+						|| Files.exists(copy)) {
 					continue;
 				}
 				Path temporary = Files.createTempFile(target, name, TEMPORARY_SUFFIX);
@@ -328,6 +480,7 @@ final class XmiAttachments extends EDocumentAttachments {
 			pending = null;
 		}
 		storedBySave.clear();
+		formerFolders.clear();
 	}
 
 	private Path pendingFolder() throws IOException {
@@ -345,6 +498,16 @@ final class XmiAttachments extends EDocumentAttachments {
 	private EDocumentException notSaved(String name, URI documentUri, Exception cause) {
 		return engine.diagnostic(EDocumentError.ATTACHMENT_NOT_SAVED, documentUri).value("name", name).cause(cause)
 				.toException();
+	}
+
+	private static List<Path> listQuietly(Path folder) {
+		List<Path> files = new ArrayList<>();
+		try (DirectoryStream<Path> stream = Files.newDirectoryStream(folder)) {
+			stream.forEach(files::add);
+		} catch (IOException e) {
+			// Content held apart: leaving it costs only space until Close.
+		}
+		return files;
 	}
 
 	private static void deleteQuietly(Path file) {

@@ -12,8 +12,10 @@ package com.humanfactor.emf.bindery.engine.xmi;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -641,6 +643,7 @@ final class XmiDocument implements EDocument, EDocumentUnloading {
 		// Attachments (FS-04): the folder as last saved goes with the document, unless the values are
 		// written in the data: form, whose content this document then holds apart.
 		boolean inline = !partition && XmiDocumentEngine.inlineAttachmentsOption(options);
+		URI oldUri = uri;
 		boolean createdFolder = false;
 		if (inline) {
 			if (!isPartitioned()) {
@@ -648,8 +651,8 @@ final class XmiDocument implements EDocument, EDocumentUnloading {
 			}
 		} else {
 			try {
-				createdFolder = attachments.copyFolder(uri, newUri);
-			} catch (IOException e) {
+				createdFolder = attachments.copyFolder(uri, newUri, usedDigests());
+			} catch (IOException | UncheckedIOException e) {
 				engine.deleteFolderQuietly(XmiAttachments.folderFor(newUri));
 				throw engine.diagnostic(EDocumentError.SAVE_FAILED, newUri)
 						.value("detail", "its attachments could not be copied").cause(e).toException();
@@ -669,6 +672,10 @@ final class XmiDocument implements EDocument, EDocumentUnloading {
 			throw e;
 		} finally {
 			inlineAttachments = false;
+		}
+		if (!inline) {
+			// Content left behind stays readable, so an Undo that brings a value back can save it (FS-04).
+			attachments.moved(oldUri);
 		}
 		if (scratch != null) {
 			// The upgraded partitions are in the new document now: their upgrade folder is not needed.
@@ -822,6 +829,38 @@ final class XmiDocument implements EDocument, EDocumentUnloading {
 		if (!readOnly) {
 			stack().markSaveNeeded();
 		}
+	}
+
+	/** Removing unused content (FS-04): empties the command stack, which leaves nothing unsaved. */
+	void flushStack() {
+		stack().flush();
+	}
+
+	/**
+	 * @return the digests the document uses (FS-04): those of the values in its loaded objects, with their
+	 *         unsaved changes, and in a partitioned document those named in the text of its stored partitions
+	 *         that aren't loaded, which are read as files, so no partition is loaded
+	 * @throws IOException if the stored document cannot be read
+	 */
+	Set<String> usedDigests() throws IOException {
+		Set<String> used = new HashSet<>();
+		List<Resource> loaded = savableResources();
+		for (EDocumentAttachment value : XmiAttachments.valuesIn(loaded)) {
+			used.add(value.getDigest());
+		}
+		// A one-file document has all its objects loaded; a partitioned one may not (FS-03, Eviction). The
+		// loaded partitions' own objects, with their unsaved changes, stand for their files.
+		if (isPartitioned()) {
+			Set<Path> skip = new HashSet<>();
+			for (Resource resource : loaded) {
+				Path file = XmiDocumentEngine.path(resource.getURI());
+				if (file != null) {
+					skip.add(file.toAbsolutePath().normalize());
+				}
+			}
+			XmiAttachments.scanDigests(XmiDocumentEngine.path(model.folder()), skip, used);
+		}
+		return used;
 	}
 
 	/** The command stack (SPI-06), also while Open is still loading the document. */

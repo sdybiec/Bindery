@@ -12,6 +12,7 @@ Require-Bundle: com.humanfactor.emf.bindery.core;visibility:=reexport,
  org.eclipse.equinox.common,
  org.eclipse.ui;visibility:=reexport,
  org.eclipse.core.runtime,
+ org.eclipse.core.expressions,
  org.eclipse.emf.edit.ui,
  org.eclipse.equinox.security
 Import-Package: com.humanfactor.emf.partitioning.jface;version="[2.6.0,3.0.0)";resolution:=optional

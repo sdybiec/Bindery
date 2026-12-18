@@ -21,7 +21,8 @@ The browser API is the `web/` package, `@humanfactor/bindery-web`, which also ho
 The names follow the Java API: `EDocumentEngines`, `EDocumentEngine`, `EDocument`, `EDocumentException` and `UnsavedChanges`.
 
 - **Engines.** An app creates an `EDocumentEngines` and registers each engine for the schemes it serves. `create(uri, root, options)` and `open(uri, options)` find the engine by the URI's scheme (EDOC-104).
-- **Documents.** An `EDocument` has the URI, display name, engine, root resource, root, editing domain and command stack of the Java one, and `isOpen`, `isSaveNeeded` and `isReadOnly`. `save()`, `saveAs(uri)`, `saveOn(uri)` and `close(unsavedChanges)` return promises. Save On... to another engine's URI goes through `EDocumentEngines.saveOn(document, uri, options)`, which finds that engine by the URI's scheme (EDOC-104). Listeners hear `saved`, `dirtyChanged` and `closed`.
+- **Documents.** An `EDocument` has the URI, display name, engine, root resource, root, editing domain and command stack of the Java one, and `isOpen`, `isSaveNeeded` and `isReadOnly`. `save()`, `saveAs(uri)`, `saveOn(uri)` and `close(unsavedChanges)` return promises. Save On... to another engine's URI goes through `EDocumentEngines.saveOn(document, uri, options)`, which finds that engine by the URI's scheme (EDOC-104). Listeners hear `saved`, `dirtyChanged` and `closed`, and a shared document's `serverChanged` (Vellum engine, Change notification). A document's `attachments` is its `EDocumentAttachments`, where the engine keeps content in the browser (XMI engine, Attachments).
+- **Attachments (FS-04).** Attachment values are `EDocumentAttachment` objects: digest, size, media type and optional file name, read from and written as the desktop's two text forms (02-engines.md, Attachments, Text form), for every registered version of Bindery's types package. `EDocumentAttachments` has the desktop's `create(content, mediaType, name)`, which takes a `Blob`, `Uint8Array` or `ArrayBuffer`, `read(value)`, which resolves to a `Blob` of the value's media type, `contains(value)` and `canRemoveUnused()`. The `contentSource` option of New is the desktop's `OPTION_CONTENT_SOURCE`.
 - **Errors.** A failed action rejects with an `EDocumentException` carrying its EDOC code, its values and the message `@humanfactor/bindery-web` fills from the catalog, the same text the desktop shows (03-errors.md, Localizable messages). A programming error, such as an action on a closed document, throws an ordinary `Error`.
 - **Asking the user.** Where the desktop asks through the warning handler (SPI-10), the browser takes an asynchronous `confirm(diagnostic)` option that resolves to whether to go ahead. Without one, the action doesn't go ahead and fails with the warning's code.
 - **Already open.** One `EDocumentEngines` holds at most one open document per URI; opening or creating a second fails with EDOC-105.
@@ -36,7 +37,7 @@ The browser's XMI engine, `XmiDocumentEngine`, has the short ID `xmi`, like the 
 | Scheme | Where the document is | Writable |
 | --- | --- | --- |
 | `opfs:` | The browser's Origin Private File System, by path: `opfs:/projects/orders.library` | Yes |
-| `picked:` | A file the user picked. The app registers the file handle it got from the browser's file picker with the engine and is given the URI to open it by. | Yes, once the browser grants write access to the handle |
+| `picked:` | A file or folder the user picked. The app registers the file handle it got from the browser's file picker (`pick`), or the folder handle it got from the folder picker (`pickFolder`), with the engine and is given the URI to open it by; documents in a picked folder are named by their path in it, as `picked:/2/orders.library`. | Yes, once the browser grants write access to the handle |
 | `http:`, `https:` | A document on a web server | No: documents open read-only, and Save fails with EDOC-402 |
 | `mem:` | In memory, for tests and documents nobody stores | Yes |
 
@@ -55,11 +56,23 @@ The format is XMI whatever the file's extension, as on the desktop.
 
 **Changed in storage (WEB-06).** Browser storage keeps no modification times the engine can rely on, so the engine keeps a digest of the bytes it last read or wrote and compares the stored bytes with it before each Save.
 
+### Attachments (FS-04)
+
+The engine keeps attachment content as the desktop does (02-engines.md, Attachments, XMI storage): one file per digest in the folder beside the document, `<document>.attachments/`, in the same store as the document, so documents and their content move between the desktop and the browser as they are.
+
+- **Open** reads nothing from the folder; `read` reads content when the app asks for it. A value read in the `data:` form carries its content, which `read` returns and the next Save stores.
+- **Save** first writes the content the document uses that the folder doesn't have yet, then the model, and fails with EDOC-404 without writing the model when content can't be written or the document was never given it, so a saved model never refers to content that isn't stored. It deletes nothing. Browser storage can't rename files, so content is written under its digest directly; a file left short by a failed write reads as missing (EDOC-305), and the next Save that needs it writes it again only once the folder no longer has it.
+- **Save As...** stores the content still in use in the new folder and leaves the original's folder as it was; the document keeps reading from it, so an Undo after Save As... that brings back a value can still save it.
+- **Save On...** gives the target the content of every value, on this engine by storing it in the target's folder, and on another engine as New's `contentSource`. New without a `contentSource`, such as Save On... from a browser Vellum document, which keeps no content yet, keeps values whose content it isn't given as they are; content it holds, or gets from a `contentSource`, it stores.
+- **A file picked on its own** has no folder to keep content in: its document keeps the values it was opened with, and Save fails with EDOC-404 when it would have to store content created in it. A document in a picked folder keeps its content beside it.
+- **http(s)** documents read their content from the folder beside them on the server, and `create` fails with EDOC-402, as on any read-only document.
+- **Removing unused content** isn't offered in the browser yet: `canRemoveUnused()` is false.
+
 ### Not in the browser yet
 
 - **Partitioned documents (FS-03).** Open of a Tessera descriptor fails with EDOC-301, saying that partitioned documents can't be opened in the browser yet.
 - **Upgrading (SPI-05).** A document at an older version than the registered package's required version fails to open with EDOC-202. With the `readOnly` option it opens read-only at its own version instead. Whether a browser app can upgrade is left with ADR 0022 §9.5 in EMFStore-NG.
-- **Attachment content (FS-04).** Attachment values are kept as the text the file holds, so they survive Save, but their content can't be read or stored in the browser yet.
+- **Removing unused attachment content (FS-04).** Browser storage can't list a folder through Sapwood's storage handlers, so finding unused files waits for a way to list them.
 - **Eviction.** Documents are always loaded whole.
 
 ## Vellum engine (WEB-07)
@@ -92,4 +105,4 @@ After Commit, Update, Sync or Resolve, the model may have changed under earlier 
 
 **Errors.** `@vellum/client` reports failures by kind, and the engine maps them: not found to EDOC-101, sign-in needed to EDOC-501, access denied to EDOC-502, a stale base to EDOC-703, a network failure or an unavailable server to EDOC-601, and anything else to EDOC-401 with Vellum's reason.
 
-**Not in the browser yet.** Element states (SH-08), attachment content (SH-05; attachment values travel as their text), Checkout and Share as separate steps, upgrading (SPI-05), and model segments other than the project.
+**Not in the browser yet.** Element states (SH-08), attachment content (SH-05; attachment values travel as `EDocumentAttachment` values, and `attachments` is undefined), Checkout and Share as separate steps, upgrading (SPI-05), and model segments other than the project.

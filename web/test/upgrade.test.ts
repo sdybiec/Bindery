@@ -14,7 +14,7 @@ import { before, test } from "node:test";
 import { globalRegistry, ResourceSet } from "@emf-sapwood/core";
 import { loadXmi } from "@emf-sapwood/xmi";
 import { EDocumentEngines, EDocumentException, XmiDocumentEngine } from "../src/index.ts";
-import { fixture, LIBRARY, memoryWith, registerLibrary, text } from "./fixtures.ts";
+import { fixture, library, LIBRARY, memoryWith, registerLibrary, text } from "./fixtures.ts";
 
 const NEWER = "http://bindery.test/interop/library/1.1.0";
 
@@ -30,7 +30,7 @@ before(async () => {
 });
 
 async function engines() {
-  const memory = await memoryWith({ "Library.library": fixture("Library.library") });
+  const memory = await memoryWith(library());
   const result = new EDocumentEngines();
   result.register(new XmiDocumentEngine({ memory }));
   return result;

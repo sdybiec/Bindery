@@ -10,6 +10,7 @@
 // Java API, as asynchronous calls.
 import type { CommandStack, EditingDomain } from "@emf-sapwood/edit";
 import type { EObject, Resource } from "@emf-sapwood/core";
+import type { EDocumentAttachments } from "./attachments.ts";
 import { EDocumentError, type EDocumentErrorInfo } from "./errors.ts";
 import { message } from "./messages.ts";
 
@@ -33,6 +34,11 @@ export interface EDocumentOptions {
   readonly confirm?: (diagnostic: EDocumentDiagnostic) => Promise<boolean>;
   /** Opens the document read-only: Save fails with EDOC-402. */
   readonly readOnly?: boolean;
+  /**
+   * For New: the attachments that hold the content of the attachment values in the new model, which New stores with
+   * the document (FS-04, API). Save On... sets it to the original document's.
+   */
+  readonly contentSource?: EDocumentAttachments;
 }
 
 /** A failed action (SPI-07): its EDOC code, its values and the catalog's message, filled in. */
@@ -81,6 +87,8 @@ export interface EDocument {
   readonly isOpen: boolean;
   readonly isSaveNeeded: boolean;
   readonly isReadOnly: boolean;
+  /** The document's attachment content (FS-04); undefined where the engine doesn't keep content in the browser yet. */
+  readonly attachments?: EDocumentAttachments;
   save(options?: EDocumentOptions): Promise<void>;
   saveAs(uri: string, options?: EDocumentOptions): Promise<void>;
   /** Save On... onto `target`, this document's engine unless another is given; {@link EDocumentEngines.saveOn} finds it. */

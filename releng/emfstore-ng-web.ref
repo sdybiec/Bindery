@@ -4,4 +4,4 @@
 # them by path. Change it to take a fix from EMFStore-NG; if the packages are ever published, web-vellum takes them
 # from the registry and this file goes.
 # EMFStore-NG pull requests for resolveKeepingTheirs (choosing conflict resolutions element by element, SH-09) and the Sapwood binding's deletes; main once they merge.
-808eedb0721c97fcc889a7d1726dfaf982f50c7f
+2c1d505101e968ef5261778b94cf160d5901e431

@@ -12,6 +12,9 @@
             name="%saveOnName" description="%saveOnDescription"/>
       <command id="com.humanfactor.emf.bindery.ui.openFrom" categoryId="com.humanfactor.emf.bindery.ui.category"
             name="%openFromName" description="%openFromDescription"/>
+      <!-- FS-04, Removing unused content (02-engines.md). -->
+      <command id="com.humanfactor.emf.bindery.ui.removeUnused" categoryId="com.humanfactor.emf.bindery.ui.category"
+            name="%removeUnusedName" description="%removeUnusedDescription"/>
    </extension>
 
    <extension point="org.eclipse.ui.handlers">
@@ -25,6 +28,8 @@
       </handler>
       <handler commandId="com.humanfactor.emf.bindery.ui.openFrom"
             class="com.humanfactor.emf.bindery.ui.internal.OpenFromHandler"/>
+      <handler commandId="com.humanfactor.emf.bindery.ui.removeUnused"
+            class="com.humanfactor.emf.bindery.ui.internal.RemoveUnusedHandler"/>
    </extension>
 
    <extension point="org.eclipse.ui.commandImages">
@@ -44,6 +49,9 @@
       </menuContribution>
       <menuContribution locationURI="menu:file?after=saveAs">
          <command commandId="com.humanfactor.emf.bindery.ui.saveOn" mnemonic="%saveOnMnemonic"/>
+         <command commandId="com.humanfactor.emf.bindery.ui.removeUnused" mnemonic="%removeUnusedMnemonic">
+            <visibleWhen checkEnabled="true"/>
+         </command>
       </menuContribution>
       <menuContribution locationURI="toolbar:org.eclipse.ui.main.toolbar?after=additions">
          <toolbar id="com.humanfactor.emf.bindery.ui.toolbar" label="%categoryName">

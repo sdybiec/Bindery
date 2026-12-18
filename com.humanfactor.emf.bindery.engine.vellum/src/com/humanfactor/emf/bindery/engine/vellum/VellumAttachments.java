@@ -17,6 +17,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -27,6 +30,7 @@ import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.repository.api.BlobRef;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
+import com.humanfactor.emf.repository.clientkit.files.Attachment;
 import com.humanfactor.emf.repository.clientkit.files.FileNodeStore;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 
@@ -136,6 +140,56 @@ final class VellumAttachments extends EDocumentAttachments {
 		}
 	}
 
+	/** Removing unused content (FS-04): offered on an open, writable document. */
+	@Override
+	public boolean canRemoveUnused() {
+		return document.isOpen() && !document.isReadOnly();
+	}
+
+	/**
+	 * Removing unused content (FS-04, SH-05): removes the File nodes of content no value uses, drops that content
+	 * from the local workspace and writes the local copy, so the next Commit sends the removal.
+	 *
+	 * @throws IllegalStateException if the document is closed, read-only or has unsaved changes
+	 * @throws EDocumentException    EDOC-401 if the local copy cannot be written
+	 */
+	@Override
+	public Removed removeUnused() throws EDocumentException {
+		return document.removeUnused();
+	}
+
+	/** {@link #removeUnused()}: removes the nodes and local content of the digests no value uses. */
+	Removed removeUnused(EmfWorkspaceProject handle) {
+		Set<String> used = new HashSet<>();
+		for (EDocumentAttachment value : valuesIn(handle.resource().getAllContents())) {
+			used.add(value.getDigest());
+		}
+		FileNodeStore files = handle.files();
+		Map<String, Long> removed = new LinkedHashMap<>();
+		for (Attachment node : files.list("")) {
+			if (!used.contains(node.blobHash())) {
+				files.remove(node.id());
+				removed.putIfAbsent(node.blobHash(), node.size());
+			}
+		}
+		long bytes = 0;
+		for (Map.Entry<String, Long> entry : removed.entrySet()) {
+			bytes += entry.getValue();
+		}
+		// Content created or cached here that no value uses: dropped, uploaded or not.
+		for (Path folder : new Path[] { pending(), cache() }) {
+			if (!Files.isDirectory(folder)) {
+				continue;
+			}
+			try (Stream<Path> listed = Files.list(folder)) {
+				listed.filter(p -> !used.contains(p.getFileName().toString())).forEach(VellumAttachments::deleteQuietly);
+			} catch (IOException e) {
+				// Local content only: leaving it costs space, not correctness.
+			}
+		}
+		return new Removed(removed.size(), bytes);
+	}
+
 	/**
 	 * Commit and Sync, before committing: uploads the content the server hasn't received that a File node names.
 	 *
@@ -186,7 +240,7 @@ final class VellumAttachments extends EDocumentAttachments {
 	}
 
 	private Set<Path> pendingFiles() throws IOException {
-		Set<Path> files = new java.util.LinkedHashSet<>();
+		Set<Path> files = new LinkedHashSet<>();
 		if (!Files.isDirectory(pending())) {
 			return files;
 		}

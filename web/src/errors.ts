@@ -40,6 +40,7 @@ export type EDocumentCode =
   | "EDOC-403"
   | "EDOC-404"
   | "EDOC-405"
+  | "EDOC-406"
   | "EDOC-501"
   | "EDOC-502"
   | "EDOC-503"
@@ -363,6 +364,17 @@ export const EDocumentError = {
     engines: ["xmi", "vellum", "emfstore", "cdo"],
     message: "{uri} has {count} validation {count:error/errors} and was not saved.",
     recovery: "Fix the errors, then save",
+    placeholders: ["count", "uri"],
+  },
+  CONTENT_NOT_REMOVED: {
+    code: "EDOC-406",
+    constant: "CONTENT_NOT_REMOVED",
+    name: "Content not removed",
+    category: "Saving",
+    severity: "error",
+    engines: ["xmi"],
+    message: "{count} unused {count:attachment/attachments} of {uri} could not be removed.",
+    recovery: "Retry",
     placeholders: ["count", "uri"],
   },
   SIGN_IN_NEEDED: {

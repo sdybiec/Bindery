@@ -57,6 +57,7 @@ import com.humanfactor.emf.bindery.core.EDocumentEditingDomainFactory;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.types.BinderyTypes;
 import com.humanfactor.emf.bindery.core.EDocumentAttachment;
+import com.humanfactor.emf.bindery.core.EDocumentAttachments;
 import com.humanfactor.emf.bindery.core.EDocumentConflict;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentObjectState;
@@ -495,6 +496,37 @@ class VellumDocumentEngineTest {
 		((VellumDocument) online).commit(null, null);
 		EDocument seen = other.open(uri(), signedIn(), null);
 		assertEquals("offline pixels", text(seen.getAttachments().read(shot)));
+	}
+
+	@Test
+	void fs04_removeUnusedRemovesTheNodesOfUnusedContentAsAChangeToCommit() throws Exception {
+		EDocument document = engine.create(uri(), tracker("Orders"), signedIn(), null);
+		EDocumentAttachment shot = document.getAttachments().create(bytes("pixels"), "image/png", "shot.png");
+		EDocumentAttachment log = document.getAttachments().create(bytes("a log"), "text/plain", "crash.log");
+		EObject first = issue("With a screenshot");
+		first.eSet(SCREENSHOT, shot);
+		add(document, first);
+		EObject second = issue("With a log");
+		second.eSet(SCREENSHOT, log);
+		add(document, second);
+		((VellumDocument) document).commit(null, null);
+		set(document, issues(document.getRoot()).get(0), SCREENSHOT, SetCommand.UNSET_VALUE);
+		assertThrows(IllegalStateException.class, () -> document.getAttachments().removeUnused(), "unsaved");
+		document.save(null, null);
+		assertTrue(document.getAttachments().canRemoveUnused());
+
+		assertEquals(new EDocumentAttachments.Removed(1, "pixels".length()), document.getAttachments().removeUnused());
+
+		assertFalse(document.getEditingDomain().getCommandStack().canUndo());
+		assertFalse(document.isSaveNeeded());
+		assertTrue(((VellumDocument) document).isCommitNeeded(), "the removal is a change the next Commit sends");
+		assertEquals("a log", text(document.getAttachments().read(log)));
+		document.close(UnsavedChanges.DISCARD, null, null);
+		EDocument reopened = engine.open(uri(), signedIn(), null);
+		assertEquals(new EDocumentAttachments.Removed(0, 0), reopened.getAttachments().removeUnused(),
+				"the local copy kept the removal");
+		((VellumDocument) reopened).commit(null, null);
+		assertFalse(((VellumDocument) reopened).isCommitNeeded());
 	}
 
 	@Test

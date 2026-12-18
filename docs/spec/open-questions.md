@@ -7,5 +7,4 @@ Resolve each in a pull request that updates the affected spec file and removes t
 
 ## Platform and dependencies
 
-- [ ] **Vellum in the browser.** Bindery's browser API has an XMI engine (05-browser.md). Its Vellum engine, on `@vellum/sapwood` (EMFStore-NG ADR 0022), waits until `@vellum/client` is published. Decide then where it lives (Bindery's `web/` package, or a package in EMFStore-NG that Bindery's API loads), and how SH-09 conflict resolution looks in a browser app. Upgrading in the browser waits on ADR 0022 §9.5.
 

@@ -13,7 +13,7 @@ This folder is the source of truth for Bindery's design. Code follows the spec; 
 | [02-engines.md](02-engines.md) | Filesystem, shared, offline and online engine requirements, closing with unsaved changes, capability matrix |
 | [03-errors.md](03-errors.md) | Error catalog (EDOC codes) and message voice |
 | [04-icons.md](04-icons.md) | Icon set: engine icons, action icons, state overlays |
-| [05-browser.md](05-browser.md) | Bindery for browser apps: the EDocument API over Sapwood, its XMI engine, and the planned Vellum engine (WEB-01 to WEB-06) |
+| [05-browser.md](05-browser.md) | Bindery for browser apps: the EDocument API over Sapwood, its XMI engine, and its Vellum engine (WEB-01 to WEB-07) |
 | [open-questions.md](open-questions.md) | Decisions still to make |
 | [errors.json](errors.json) | Machine-readable error catalog, kept in step with 03-errors.md |
 | [architecture.svg](architecture.svg) | The SPI layer diagram |

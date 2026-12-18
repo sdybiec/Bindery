@@ -1,0 +1,33 @@
+{
+  "name": "@humanfactor/bindery-web-vellum",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bindery's Vellum engine for browser apps: the EDocument API of @humanfactor/bindery-web over a Vellum workspace, through @vellum/sapwood. Built against the EMFStore-NG commit releng/emfstore-ng-web.ref pins; see docs/spec/05-browser.md.",
+  "license": "EPL-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@emf-sapwood/core": "0.1.0",
+    "@emf-sapwood/edit": "0.1.0",
+    "@emf-sapwood/storage": "0.1.0",
+    "@emf-sapwood/xmi": "0.1.0",
+    "@humanfactor/bindery-web": "file:../web",
+    "@vellum/sapwood": "file:../.emfstore-ng/vellum-sapwood-web"
+  },
+  "devDependencies": {
+    "@vellum/client": "file:../.emfstore-ng/vellum-client-web",
+    "@vellum/testkit": "file:../.emfstore-ng/vellum-testkit-web",
+    "vitest": "2.1.9"
+  }
+}

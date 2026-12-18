@@ -1,0 +1,7 @@
+# The EMFStore-NG commit Bindery's browser Vellum engine (web-vellum/, 05-browser.md, Vellum engine) builds against.
+# Vellum's JavaScript packages, @vellum/client and @vellum/sapwood, are kept off npm, so releng/emfstore-ng-web.sh
+# builds them, and the engine they run, from this commit into .emfstore-ng/, where web-vellum/package.json links
+# them by path. Change it to take a fix from EMFStore-NG; if the packages are ever published, web-vellum takes them
+# from the registry and this file goes.
+# EMFStore-NG main, with pull request 49 (@vellum/sapwood sends custom data types as their factory string).
+472f70b2b75a4a74bff767969e5a9ae81127304b

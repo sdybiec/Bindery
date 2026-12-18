@@ -13,6 +13,31 @@
   <description>One way to open, save and share EMF models, wherever they live.</description>
   <url>https://github.com/sdybiec/Bindery</url>
 
+  <!-- Maven Central requires a license, developers and SCM in every POM it publishes (docs/spec/00-overview.md,
+       Maven Central). -->
+  <licenses>
+    <license>
+      <name>Eclipse Public License - v 2.0</name>
+      <url>https://www.eclipse.org/legal/epl-2.0/</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <developers>
+    <developer>
+      <id>sdybiec</id>
+      <name>Human Factor</name>
+      <organization>Human Factor</organization>
+      <url>https://github.com/sdybiec</url>
+    </developer>
+  </developers>
+
+  <scm>
+    <url>https://github.com/sdybiec/Bindery</url>
+    <connection>scm:git:https://github.com/sdybiec/Bindery.git</connection>
+    <developerConnection>scm:git:https://github.com/sdybiec/Bindery.git</developerConnection>
+  </scm>
+
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>21</maven.compiler.release>
@@ -93,4 +118,111 @@
       </plugins>
     </pluginManagement>
   </build>
+  <profiles>
+    <!-- Maven Central, through the Central Portal (docs/spec/00-overview.md, Maven Central): attach sources and
+         javadoc jars, GPG-sign every file, and upload the reactor as one deployment. Limit the reactor to the
+         bundles releng/central/bundles.txt lists, as .github/workflows/central.yml does:
+           mvn -Pcentral -pl "$(python3 releng/central/pom.py modules)" -DskipTests deploy
+         Kept in a profile so ordinary builds never run javadoc or sign. -->
+    <profile>
+      <id>central</id>
+      <properties>
+        <!-- false: a validated deployment waits in the Central Portal until "Publish" is clicked there. -->
+        <central.autoPublish>false</central.autoPublish>
+        <central.waitUntil>VALIDATED</central.waitUntil>
+      </properties>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.eclipse.tycho</groupId>
+            <artifactId>tycho-source-plugin</artifactId>
+            <version>${tycho.version}</version>
+            <executions>
+              <execution>
+                <id>attach-sources</id>
+                <goals>
+                  <goal>plugin-source</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-javadoc-plugin</artifactId>
+            <version>3.12.0</version>
+            <configuration>
+              <doclint>none</doclint>
+              <quiet>true</quiet>
+            </configuration>
+            <executions>
+              <execution>
+                <id>attach-javadocs</id>
+                <goals>
+                  <goal>jar</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <!-- The published POM, written from the bundle's manifest by releng/central/pom.py over the one Tycho
+               made: Tycho's leaves out requirements it can't trace to a Maven artifact, and lacks the name, URL,
+               license, developers and SCM Central requires. Tycho writes its POM to .tycho-consumer-pom.xml and
+               deploys that file; the script replaces it in place, before signing, so the signature covers it. -->
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>exec-maven-plugin</artifactId>
+            <version>3.6.2</version>
+            <executions>
+              <execution>
+                <id>central-pom</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>exec</goal>
+                </goals>
+                <configuration>
+                  <executable>python3</executable>
+                  <arguments>
+                    <argument>${maven.multiModuleProjectDirectory}/releng/central/pom.py</argument>
+                    <argument>write</argument>
+                    <argument>${project.basedir}</argument>
+                    <argument>${project.version}</argument>
+                    <argument>${project.basedir}/.tycho-consumer-pom.xml</argument>
+                  </arguments>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>3.2.8</version>
+            <executions>
+              <execution>
+                <id>sign-artifacts</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>sign</goal>
+                </goals>
+                <configuration>
+                  <!-- The passphrase from MAVEN_GPG_PASSPHRASE, handed to gpg directly, as a CI runner needs. -->
+                  <bestPractices>true</bestPractices>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>0.12.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <autoPublish>${central.autoPublish}</autoPublish>
+              <waitUntil>${central.waitUntil}</waitUntil>
+              <deploymentName>Bindery ${project.version}</deploymentName>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

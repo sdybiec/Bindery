@@ -104,6 +104,16 @@ Sapwood brings EMF to TypeScript and the browser. Two pieces keep Bindery and Sa
 - `web-vellum/` adds a Vellum engine for browser apps, on Vellum's Sapwood binding, with change notification and element states. Vellum's JavaScript packages aren't on npm, so build them first from the EMFStore-NG commit `releng/emfstore-ng-web.ref` pins, with `releng/emfstore-ng-web.sh` (Java 21, Maven and Node.js), then run `npm ci --prefix web-vellum` and `npm --prefix web-vellum test`.
 - An interop check reads the documents Bindery's XMI engine writes with Sapwood. After the Maven build, install the Sapwood packages it uses with `npm ci --prefix tools/sapwood`, then run `node tools/sapwood/interop.mjs`.
 
+### Maven Central
+
+The bundles that plain Java and Maven builds can use, the core and the code generation bundle, can also be published to Maven Central (`docs/spec/00-overview.md`, Maven Central). The rest need artifacts that aren't on Central and stay in the p2 repository. `releng/central/bundles.txt` lists the published bundles, and `python3 releng/central/pom.py check --online` checks that everything they require is on Central. To see what would be uploaded without uploading it, after `releng/tessera.sh`:
+
+```bash
+mvn -Pcentral -Dgpg.skip -DskipUpload=true -DskipTests -pl "$(python3 releng/central/pom.py modules)" deploy
+```
+
+The files are in `com.humanfactor.emf.bindery.core/target/central-deferred`. The "Publish to Maven Central" workflow (`.github/workflows/central.yml`) uploads them for real. It runs only when started from the Actions tab, refuses a `-SNAPSHOT` version, and needs four repository secrets: `CENTRAL_TOKEN_USERNAME` and `CENTRAL_TOKEN_PASSWORD` (a Central Portal user token for the `com.humanfactor` namespace), and `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` (the signing key, whose public half is on a key server Central reads).
+
 ## License
 
 Bindery is made available under the [Eclipse Public License 2.0](LICENSE) (`SPDX-License-Identifier: EPL-2.0`).

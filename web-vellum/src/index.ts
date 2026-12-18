@@ -13,6 +13,7 @@ import { type CommandStack, EditingDomain } from "@emf-sapwood/edit";
 import {
   displayName,
   type EDocument,
+  type EDocumentAttachments,
   type EDocumentEngine,
   EDocumentError,
   EDocumentException,
@@ -23,6 +24,16 @@ import {
   type UnsavedChanges,
 } from "@humanfactor/bindery-web";
 import { type BindableWorkspace, idOf, projectOf, SapwoodBinding } from "@vellum/sapwood";
+import {
+  type AttachmentsHost,
+  MemoryContentStore,
+  namedDigests,
+  VellumAttachments,
+  type VellumBlobs,
+  type VellumContent,
+} from "./attachments.ts";
+
+export { MemoryContentStore, VellumAttachments, type VellumBlobs, type VellumContent, type VellumContentStore } from "./attachments.ts";
 
 /**
  * The Vellum workspace a document works through: `WorkspaceFacade` from `@vellum/client` has these. Kept structural, as
@@ -68,6 +79,17 @@ export interface VellumDocumentEngineOptions {
   watch?(server: string, project: string, onVersion: (event: VersionAnnouncement) => void): VellumWatch;
   /** The branch documents work on, whose announcements count: Vellum's default branch, `trunk`, unless set. */
   readonly branch?: string;
+  /**
+   * A server's blob store, as `@vellum/client`'s `transportBlobs` gives it. With it, documents have attachment content
+   * (SH-05); without it, attachment values travel without their content and `attachments` is undefined.
+   */
+  blobs?(server: string): VellumBlobs;
+  /**
+   * Where a project's attachment content waits on the device, as `@vellum/client`'s `IndexedDbBlobCache` keeps it:
+   * `pending` for content the server hasn't received, `cache` for content it has. Without it the engine keeps content
+   * in memory, and content saved but not committed is lost when the page goes.
+   */
+  content?(server: string, project: string): VellumContent | Promise<VellumContent>;
   /**
    * Whether Open checks a model out when there is no local copy: `true` unless set. With it off, Open of a model with
    * no local copy fails with EDOC-108, and `checkout` checks it out. {@link VellumOptions} sets it for one call.
@@ -137,6 +159,8 @@ export class VellumDocumentEngine implements EDocumentEngine {
   readonly schemes: readonly string[] = ["vellum"];
   readonly #options: VellumDocumentEngineOptions;
   readonly #local: VellumLocalMetamodels;
+  /** Content kept in memory for each project, when the app gives no stores. */
+  readonly #memory = new Map<string, VellumContent>();
 
   constructor(options: VellumDocumentEngineOptions) {
     this.#options = options;
@@ -171,16 +195,33 @@ export class VellumDocumentEngine implements EDocumentEngine {
     const seeded = newResource(uri);
     seeded.contents.add(root);
     const pkg = root.eClass().ePackage!;
+    const attachments = await this.attachmentsFor(
+      { displayName: displayName(uri), isReadOnly: false, roots: () => [root] },
+      server,
+      project,
+      options.contentSource,
+    );
+    let files: unknown[] = [];
     if (options.shareOnNew ?? this.#options.shareOnNew ?? true) {
-      await shareAs(workspace, seeded, uri, server);
+      if (attachments !== undefined) {
+        try {
+          files = await attachments.shareContent([root], options.contentSource === undefined, displayName(uri));
+        } catch (e) {
+          throw failure(e, uri, server);
+        }
+      }
+      await shareAs(workspace, seeded, uri, server, files);
       return this.#bind(uri, server, project, workspace, pkg, options);
     }
     if (await hasLocalCopy(workspace)) {
       await askToReplace(uri, options);
       await workspace.forget();
     }
+    if (attachments !== undefined) {
+      files = await attachments.keepLocally([root], options.contentSource === undefined, displayName(uri));
+    }
     try {
-      await workspace.open(projectOf(seeded), LOCAL_VERSION);
+      await workspace.open({ elements: [...projectOf(seeded).elements, ...files] }, LOCAL_VERSION);
     } catch (e) {
       throw failure(e, uri, server);
     }
@@ -270,6 +311,33 @@ export class VellumDocumentEngine implements EDocumentEngine {
     }
   }
 
+  /** A document's attachments, when the app gave the engine a blob store (SH-05). */
+  async attachmentsFor(
+    host: AttachmentsHost,
+    server: string,
+    project: string,
+    source?: EDocumentAttachments,
+  ): Promise<VellumAttachments | undefined> {
+    if (this.#options.blobs === undefined) {
+      return undefined;
+    }
+    return new VellumAttachments(host, this.#options.blobs(server), await this.contentFor(server, project), source);
+  }
+
+  /** Where a project's content waits on the device. */
+  async contentFor(server: string, project: string): Promise<VellumContent> {
+    if (this.#options.content !== undefined) {
+      return this.#options.content(server, project);
+    }
+    const key = `${server}/${project}`;
+    let content = this.#memory.get(key);
+    if (content === undefined) {
+      content = { pending: new MemoryContentStore(), cache: new MemoryContentStore() };
+      this.#memory.set(key, content);
+    }
+    return content;
+  }
+
   get policy(): string {
     return this.#options.policy ?? "AbortOnHardConflict";
   }
@@ -308,6 +376,7 @@ export class VellumDocumentEngine implements EDocumentEngine {
     }
     const document = new VellumDocument(this, uri, server, project, workspace, binding, pkg, options.readOnly === true);
     document.localOnly = await this.isLocalOnly(server, project);
+    document.attachments = await this.attachmentsFor(document.attachmentsHost, server, project, options.contentSource);
     await document.loadStates();
     return document;
   }
@@ -337,6 +406,18 @@ export class VellumDocument implements EDocument {
   localOnly = false;
   #announced: string | null = null;
   #outOfDate = false;
+  /** The document's attachment content (SH-05), when the engine has a blob store. */
+  attachments: VellumAttachments | undefined;
+  /** @internal What the attachments read of the document. */
+  readonly attachmentsHost: AttachmentsHost = ((document: VellumDocument): AttachmentsHost => ({
+    get displayName() {
+      return document.displayName;
+    },
+    get isReadOnly() {
+      return document.isReadOnly;
+    },
+    roots: () => (document.isOpen ? document.rootResource.contents.toArray() : []),
+  }))(this);
 
   constructor(
     engine: VellumDocumentEngine,
@@ -492,7 +573,15 @@ export class VellumDocument implements EDocument {
     }
     void options;
     const workspace = await this.engine.workspaceFor(server, project);
-    await shareAs(workspace, this.#binding.resource, uri, server);
+    let files: unknown[] = [];
+    if (this.attachments !== undefined) {
+      try {
+        files = await this.attachments.shareContent(this.#binding.resource.contents.toArray(), false, displayName(uri));
+      } catch (e) {
+        throw failure(e, uri, server);
+      }
+    }
+    await shareAs(workspace, this.#binding.resource, uri, server, files);
     let binding: SapwoodBinding;
     try {
       binding = await SapwoodBinding.open(newResource(uri), this.#pkg, workspace);
@@ -515,9 +604,16 @@ export class VellumDocument implements EDocument {
     }
     await this.#record();
     this.#saved();
-    const model = projectOf(this.#binding.resource);
-    const message = `Shared ${this.displayName}`;
     const workspace = this.#workspace;
+    // The local copy as saved, with the File nodes naming its attachment content, which goes to the server first.
+    const model = (await workspace.project()) as { elements: unknown[] };
+    const named = namedDigests(model);
+    try {
+      await this.attachments?.upload(named);
+    } catch (e) {
+      throw failure(e, this.#uri, this.#server);
+    }
+    const message = `Shared ${this.displayName}`;
     const keepLocal = async (): Promise<void> => {
       await workspace.forget();
       await workspace.open(model, LOCAL_VERSION);
@@ -535,8 +631,10 @@ export class VellumDocument implements EDocument {
         throw exists;
       }
       await this.#shareOnto(model, message, keepLocal);
+      await this.attachments?.sent(named);
       return;
     }
+    await this.attachments?.sent(named);
     await this.engine.shared(this.#server, this.#project);
     this.localOnly = false;
     await this.loadStates();
@@ -590,6 +688,11 @@ export class VellumDocument implements EDocument {
     this.#project = project;
     this.#conflicts = 0;
     this.#conflictIds = new Set();
+    if (this.attachments !== undefined) {
+      const previous = this.attachments;
+      const moved = await this.engine.attachmentsFor(this.attachmentsHost, server, project, previous);
+      this.attachments = moved;
+    }
     this.#saved();
     this.#startWatching();
     await this.loadStates();
@@ -602,7 +705,7 @@ export class VellumDocument implements EDocument {
     if (!target.canHandle(uri)) {
       throw new EDocumentException(EDocumentError.NO_ENGINE_FOR_SCHEME, { scheme: scheme(uri) });
     }
-    return target.create(uri, copyOf(this.root), options);
+    return target.create(uri, copyOf(this.root), { ...options, contentSource: this.attachments ?? options.contentSource });
   }
 
   /**
@@ -618,8 +721,14 @@ export class VellumDocument implements EDocument {
     if (!(await this.#workspace.hasPending())) {
       return;
     }
+    let named = new Set<string>();
     try {
+      if (this.attachments !== undefined) {
+        named = await this.#named();
+        await this.attachments.upload(named);
+      }
       await this.#binding.commit(message);
+      await this.attachments?.sent(named);
     } catch (e) {
       await this.loadStates();
       throw failure(e, this.#uri, this.#server);
@@ -724,12 +833,30 @@ export class VellumDocument implements EDocument {
     return domain;
   }
 
+  /**
+   * Hands the edits made since the last Save to the workspace, after naming the content of new attachment values with
+   * File nodes (SH-05). EDOC-404 for content the document doesn't have leaves the edits unsaved.
+   */
   async #record(): Promise<void> {
     try {
+      if (this.attachments !== undefined) {
+        const files = await this.attachments.nameNew(namedDigests(await this.#workspace.project()));
+        if (files.length > 0) {
+          await this.#workspace.edit(files);
+        }
+      }
       await this.#binding.record();
     } catch (e) {
+      if (e instanceof EDocumentException) {
+        throw e;
+      }
       throw new EDocumentException(EDocumentError.SAVE_FAILED, { uri: this.displayName, detail: detailOf(e) }, { cause: e });
     }
+  }
+
+  /** Commit and Sync: the digests the project's File nodes name. */
+  async #named(): Promise<Set<string>> {
+    return namedDigests(await this.#workspace.project());
   }
 
   /** After an update, commit or resolve changed the model from the server: earlier commands may no longer apply. */
@@ -841,10 +968,20 @@ function newResource(uri: string): Resource {
   return new ResourceSet().createResource(uri, { useUUIDs: true });
 }
 
-/** Shares `resource` as a project's first version (EDOC-103 when the server already has the project). */
-async function shareAs(workspace: VellumWorkspace, resource: Resource, uri: string, server: string): Promise<void> {
+/**
+ * Shares `resource` as a project's first version, with the File nodes `files` naming its attachment content (EDOC-103
+ * when the server already has the project).
+ */
+async function shareAs(
+  workspace: VellumWorkspace,
+  resource: Resource,
+  uri: string,
+  server: string,
+  files: unknown[] = [],
+): Promise<void> {
+  const project = projectOf(resource);
   try {
-    await workspace.share(projectOf(resource), `Shared ${displayName(uri)}`);
+    await workspace.share({ elements: [...project.elements, ...files] }, `Shared ${displayName(uri)}`);
   } catch (e) {
     if (kindOf(e) === "ConflictError") {
       throw new EDocumentException(EDocumentError.ALREADY_EXISTS, { uri: displayName(uri) }, { cause: e });

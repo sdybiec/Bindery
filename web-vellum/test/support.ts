@@ -30,8 +30,15 @@ import {
 import { type EngineBundle, MemoryRealtimeServer, MemoryVellumServer } from "@vellum/testkit";
 import { loadEngineBundle } from "@vellum/testkit/engine";
 import { EDocumentEngines, XmiDocumentEngine } from "@humanfactor/bindery-web";
-import { VellumDocumentEngine, type VellumDocumentEngineOptions, type VellumWorkspace } from "../src/index.ts";
-import { fixture, LIBRARY, memoryWith } from "../../web/test/fixtures.ts";
+import {
+  MemoryContentStore,
+  type VellumBlobs,
+  type VellumContent,
+  VellumDocumentEngine,
+  type VellumDocumentEngineOptions,
+  type VellumWorkspace,
+} from "../src/index.ts";
+import { LIBRARY, library, memoryWith } from "../../web/test/fixtures.ts";
 
 export { fixture, LIBRARY, registerLibrary } from "../../web/test/fixtures.ts";
 
@@ -64,6 +71,8 @@ let tokens = 0;
  */
 export class Browser {
   readonly #storage = new Map<string, { store: MemoryWorkspaceStore; pendingLog: MemoryPendingLogStore }>();
+  /** Attachment content kept per server and project, as a browser's IndexedDB keeps it across reloads. */
+  readonly #content = new Map<string, VellumContent>();
   readonly servers: ReadonlyMap<string, MemoryVellumServer>;
   readonly author: string;
 
@@ -117,16 +126,43 @@ export class Browser {
     return VersionEventStream.open(client, project, { onEvent: onVersion });
   }
 
-  /** The engines this browser's app registers: XMI in memory, with the library fixture, and Vellum. */
+  /** This browser's durable attachment content for a project. */
+  content(server: string, project: string): VellumContent {
+    const key = `${server}/${project}`;
+    let content = this.#content.get(key);
+    if (content === undefined) {
+      content = { pending: new MemoryContentStore(), cache: new MemoryContentStore() };
+      this.#content.set(key, content);
+    }
+    return content;
+  }
+
+  /**
+   * The engines this browser's app registers: XMI in memory, with the library fixture and its attachment content, and
+   * Vellum. With `blobs`, Vellum documents have attachment content: `true` for the servers' own blob stores, or a
+   * function giving a server's.
+   */
   async engines(
-    options: { metamodel?: string | null; realtime?: MemoryRealtimeServer; vellum?: Partial<VellumDocumentEngineOptions> } = {},
+    options: {
+      metamodel?: string | null;
+      realtime?: MemoryRealtimeServer;
+      blobs?: boolean | ((server: string) => VellumBlobs);
+      vellum?: Partial<VellumDocumentEngineOptions>;
+    } = {},
   ) {
-    const memory = await memoryWith({ "Library.library": fixture("Library.library") });
+    const memory = await memoryWith(library());
+    const blobs = options.blobs === true
+      ? (server: string) => this.servers.get(server)!.blobs
+      : options.blobs === false || options.blobs === undefined
+      ? undefined
+      : options.blobs;
     const xmi = new XmiDocumentEngine({ memory });
     const vellum = new VellumDocumentEngine({
       workspace: (server, project) => this.workspace(server, project),
       metamodel: () => (options.metamodel === undefined ? LIBRARY : options.metamodel),
       watch: options.realtime === undefined ? undefined : (_server, project, onVersion) => this.watch(options.realtime!, project, onVersion),
+      blobs,
+      content: blobs === undefined ? undefined : (server, project) => this.content(server, project),
       ...options.vellum,
     });
     const engines = new EDocumentEngines();

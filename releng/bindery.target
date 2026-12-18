@@ -83,45 +83,44 @@
         </dependency>
       </dependencies>
     </location>
-    <!-- EMFStore-NG, for the Vellum engine (02-engines.md, Vellum engine, Client library): built from the commit
-         releng/emfstore-ng.ref pins and installed into the local Maven repository by releng/emfstore-ng.sh, since
-         Vellum has no release yet. The server and H2 are only for the tests, which start a server in process. -->
+    <!-- EMFStore-NG, for the Vellum engine (02-engines.md, Vellum engine, Client library): Vellum 1.0.1 from Maven
+         Central. The server and H2 are only for the tests, which start a server in process. -->
     <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="false" missingManifest="error" type="Maven">
       <dependencies>
         <dependency>
           <groupId>com.humanfactor.emf</groupId>
           <artifactId>repository-core</artifactId>
-          <version>1.0.0</version>
+          <version>1.0.1</version>
           <type>jar</type>
         </dependency>
         <dependency>
           <groupId>com.humanfactor.emf</groupId>
           <artifactId>repository-client</artifactId>
-          <version>1.0.0</version>
+          <version>1.0.1</version>
           <type>jar</type>
         </dependency>
         <dependency>
           <groupId>com.humanfactor.emf</groupId>
           <artifactId>repository-clientkit</artifactId>
-          <version>1.0.0</version>
+          <version>1.0.1</version>
           <type>jar</type>
         </dependency>
         <dependency>
           <groupId>com.humanfactor.emf</groupId>
           <artifactId>repository-clientkit-emf</artifactId>
-          <version>1.0.0</version>
+          <version>1.0.1</version>
           <type>jar</type>
         </dependency>
         <dependency>
           <groupId>com.humanfactor.emf</groupId>
           <artifactId>com.vellum.ui.host</artifactId>
-          <version>1.0.0</version>
+          <version>1.0.1</version>
           <type>jar</type>
         </dependency>
         <dependency>
           <groupId>com.humanfactor.emf</groupId>
           <artifactId>repository-server</artifactId>
-          <version>1.0.0</version>
+          <version>1.0.1</version>
           <type>jar</type>
         </dependency>
         <dependency>

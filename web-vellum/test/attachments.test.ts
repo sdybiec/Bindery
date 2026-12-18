@@ -13,6 +13,7 @@ import type { EObject } from "@emf-sapwood/core";
 import { SetCommand } from "@emf-sapwood/edit";
 import { type EDocument, EDocumentAttachment, EDocumentException } from "@humanfactor/bindery-web";
 import { copyOf, type VellumBlobs, type VellumDocument } from "../src/index.ts";
+import { namedDigests } from "../src/attachments.ts";
 import { Browser, newServer, registerLibrary } from "./support.ts";
 import { COVER, COVER_DIGEST, LOG, LOG_DIGEST, stored, text } from "../../web/test/fixtures.ts";
 
@@ -204,6 +205,10 @@ describe("Vellum attachments in a local-only document", () => {
     const document = (await app.vellum.create(URI, copyOf(source.root), {
       contentSource: source.attachments,
     })) as VellumDocument;
+    // From New on, the local copy names the model's content with File nodes, and holds it on the device.
+    const local = await app.vellum.workspaceFor(SERVER, "library");
+    await local.open();
+    expect([...namedDigests(await local.project())].sort()).toEqual([COVER_DIGEST, LOG_DIGEST].sort());
     expect(blobs.has(COVER_DIGEST)).toBe(false);
     expect(await bytesOf(await document.attachments!.read(book(document).eGet("cover") as EDocumentAttachment))).toBe(
       text(COVER),

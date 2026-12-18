@@ -45,7 +45,7 @@ import {
 } from "./attachments.ts";
 import { EDocumentError, type EDocumentErrorInfo } from "./errors.ts";
 
-/** The namespace URI of a Tessera descriptor (FS-03), which the browser can't open yet. */
+/** The namespace URI of a Tessera descriptor (FS-03), which the browser opens read-only (05-browser.md, XMI engine). */
 const PARTITIONED = "http://www.humanfactor.com/bindery/partitioned/";
 
 /** Where a document is stored, and whether the engine may write there (WEB-04). */
@@ -129,10 +129,7 @@ export class XmiDocumentEngine implements EDocumentEngine {
     const resource = newResource(uri, store);
     const nsURI = rootNsURI(stored.contents);
     if (nsURI?.startsWith(PARTITIONED)) {
-      throw new EDocumentException(EDocumentError.UNREADABLE, {
-        uri: displayName(uri),
-        detail: "partitioned documents can't be opened in the browser yet",
-      });
+      return this.#openPartitioned(uri, store, stored.contents, options);
     }
     if (nsURI !== null && globalRegistry.getEPackage(nsURI) === null) {
       throw new EDocumentException(EDocumentError.UNKNOWN_CONTENT_TYPE, { uri: displayName(uri), nsUri: nsURI });
@@ -157,6 +154,64 @@ export class XmiDocumentEngine implements EDocumentEngine {
     }
     const readOnly = !store.writable || options.readOnly === true;
     return new XmiDocument(this, uri, store, resource, readOnly, stored.contents);
+  }
+
+  /**
+   * Open of a Tessera-partitioned document (FS-03): reads the descriptor at `uri`, then the root partition and every
+   * partition it reaches, and opens the document read-only (05-browser.md, XMI engine, Partitioned documents).
+   * @throws EDocumentException EDOC-301 for a descriptor without its partitions, EDOC-201, EDOC-202, EDOC-304 for a
+   *     partition that isn't stored, EDOC-301 for one that can't be read, EDOC-302 for a root partition with no root
+   */
+  async #openPartitioned(uri: string, store: Store, descriptorBytes: Uint8Array, options: EDocumentOptions): Promise<EDocument> {
+    const descriptor = readDescriptor(descriptorBytes);
+    if (descriptor === null) {
+      throw new EDocumentException(EDocumentError.UNREADABLE, {
+        uri: displayName(uri),
+        detail: "its descriptor doesn't name its content type, partitions and root partition",
+      });
+    }
+    if (globalRegistry.getEPackage(descriptor.contentType) === null) {
+      throw new EDocumentException(EDocumentError.UNKNOWN_CONTENT_TYPE, {
+        uri: displayName(uri),
+        nsUri: descriptor.contentType,
+      });
+    }
+    const older = olderThanRequired(descriptor.contentType);
+    if (older !== null && !options.readOnly) {
+      throw new EDocumentException(EDocumentError.UPGRADE_NEEDED, { uri: displayName(uri), from: older.from, to: older.to });
+    }
+    const folder = URI.createURI(`${descriptor.partitions}/partitions/`).resolve(URI.createURI(uri)).toString();
+    const rootUri = `${folder}${descriptor.rootPartition}.xmi`;
+    const missing = (id: string) =>
+      new EDocumentException(EDocumentError.MISSING_PARTITION, { partition: id, uri: displayName(uri) });
+    const unreadable = (detail: string, cause?: unknown) =>
+      new EDocumentException(EDocumentError.UNREADABLE, { uri: displayName(uri), detail }, { cause });
+    if (!(await exists(store, rootUri))) {
+      throw missing(descriptor.rootPartition);
+    }
+    const resource = newResource(rootUri, store);
+    installAttachmentConversion();
+    try {
+      loadXmi(resource, (await store.handler.read(URI.createURI(rootUri))).contents);
+      await resource.resourceSet!.resolveAll();
+    } catch (e) {
+      const detail = resource.errors.map((each) => each.message).join("; ") || reason(e);
+      throw unreadable(detail, e);
+    }
+    for (const partition of resource.resourceSet!.resources) {
+      if (partition.errors.length === 0) {
+        continue;
+      }
+      const id = partitionId(partition.uri.toString());
+      if (!(await exists(store, partition.uri.toString()))) {
+        throw missing(id);
+      }
+      throw unreadable(`partition ${id}: ${partition.errors.map((each) => each.message).join("; ")}`);
+    }
+    if (resource.contents.size === 0) {
+      throw new EDocumentException(EDocumentError.MISSING_ROOT, { uri: displayName(uri) });
+    }
+    return new XmiDocument(this, uri, store, resource, true, descriptorBytes, undefined, true);
   }
 
   /** The store for `uri`. @throws EDocumentException EDOC-104 for a scheme it doesn't serve, EDOC-402 to write to http */
@@ -200,6 +255,8 @@ class XmiDocument implements EDocument {
   readonly engine: XmiDocumentEngine;
   readonly editingDomain: EditingDomain;
   readonly isReadOnly: boolean;
+  /** Whether the document is Tessera-partitioned (FS-03): then it is read-only, and has no Save As... or Save On... yet. */
+  readonly isPartitioned: boolean;
   /** @internal The document's attachment content (FS-04, XMI storage). */
   readonly storedAttachments: XmiAttachments;
   #uri: string;
@@ -220,8 +277,10 @@ class XmiDocument implements EDocument {
     readOnly: boolean,
     stored?: Uint8Array,
     contentSource?: EDocumentAttachments,
+    partitioned = false,
   ) {
     this.engine = engine;
+    this.isPartitioned = partitioned;
     this.#uri = uri;
     this.#store = store;
     this.#resource = resource;
@@ -294,6 +353,7 @@ class XmiDocument implements EDocument {
   /** Save As...: writes the document to `uri` on this engine and makes that its URI. Asks before replacing (EDOC-103). */
   async saveAs(uri: string, options: EDocumentOptions = {}): Promise<void> {
     this.#mustBeOpen();
+    this.#mayCopy("Save As...");
     if (!this.engine.canHandle(uri)) {
       throw new EDocumentException(EDocumentError.NO_ENGINE_FOR_SCHEME, { scheme: scheme(uri) });
     }
@@ -321,6 +381,7 @@ class XmiDocument implements EDocument {
    */
   async saveOn(uri: string, options: EDocumentOptions = {}, target: EDocumentEngine = this.engine): Promise<EDocument> {
     this.#mustBeOpen();
+    this.#mayCopy("Save On...");
     if (!target.canHandle(uri)) {
       throw new EDocumentException(EDocumentError.NO_ENGINE_FOR_SCHEME, { scheme: scheme(uri) });
     }
@@ -350,7 +411,9 @@ class XmiDocument implements EDocument {
     }
     this.#open = false;
     this.commandStack.flush();
-    this.#resource.unload();
+    for (const resource of [...(this.#resource.resourceSet?.resources ?? [this.#resource])]) {
+      resource.unload(); // every partition of a partitioned document
+    }
     for (const listener of [...this.#listeners]) {
       listener.closed?.(this);
     }
@@ -405,6 +468,13 @@ class XmiDocument implements EDocument {
     }
     if (now !== known) {
       throw new EDocumentException(EDocumentError.CHANGED_ELSEWHERE, { uri: this.displayName });
+    }
+  }
+
+  /** Partitioned documents can't be copied in the browser yet: writing one out needs Tessera's layout (FS-03). */
+  #mayCopy(action: string): void {
+    if (this.isPartitioned) {
+      throw new Error(`${action} isn't offered for partitioned documents in the browser yet: ${this.displayName} is partitioned`);
     }
   }
 
@@ -591,6 +661,47 @@ async function exists(store: Store, uri: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** What a Tessera descriptor names (FS-03): the content type, the partition folder and the root partition. */
+interface Descriptor {
+  readonly contentType: string;
+  readonly partitions: string;
+  readonly rootPartition: string;
+}
+
+/** The descriptor's attributes, from its root element, or null if one is missing. */
+function readDescriptor(bytes: Uint8Array): Descriptor | null {
+  const start = /<[A-Za-z_][\w.-]*:PartitionedDocument\b([^>]*)>/.exec(new TextDecoder().decode(bytes));
+  if (start === null) {
+    return null;
+  }
+  const attribute = (name: string): string | null => {
+    const found = new RegExp(`\\s${name}="([^"]*)"`).exec(start[1]);
+    return found === null ? null : unescapeXml(found[1]);
+  };
+  const contentType = attribute("contentType");
+  const partitions = attribute("partitions");
+  const rootPartition = attribute("rootPartition");
+  return contentType && partitions && rootPartition ? { contentType, partitions, rootPartition } : null;
+}
+
+function unescapeXml(text: string): string {
+  return text.replace(/&(lt|gt|quot|apos|amp|#\d+|#x[0-9a-fA-F]+);/g, (whole, name: string) => {
+    switch (name) {
+      case "lt": return "<";
+      case "gt": return ">";
+      case "quot": return '"';
+      case "apos": return "'";
+      case "amp": return "&";
+      default: return String.fromCodePoint(name.startsWith("#x") ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10));
+    }
+  });
+}
+
+/** A partition's ID: its file name without `.xmi`. */
+function partitionId(uri: string): string {
+  return uri.slice(uri.lastIndexOf("/") + 1).replace(/\.xmi$/, "");
 }
 
 /** A resource for `uri` in a set of its own, whose storage is `store`. */

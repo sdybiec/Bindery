@@ -45,6 +45,14 @@
       <unit id="junit-platform-suite-engine" version="0.0.0"/>
       <unit id="junit-platform-suite-commons" version="0.0.0"/>
     </location>
+    <!-- EMFStore 1.9.0 (02-engines.md, EMFStore engine; open-questions.md): only for the prototype test that checks
+         whether it runs on Java 21 and Eclipse 2025-09. Its dependencies come from the Eclipse release. -->
+    <location includeAllPlatforms="false" includeConfigurePhase="false" includeMode="planner" includeSource="true" type="InstallableUnit">
+      <repository location="https://download.eclipse.org/emfstore/releases_19/190"/>
+      <repository location="https://download.eclipse.org/releases/2025-09/"/>
+      <unit id="org.eclipse.emf.emfstore.client" version="0.0.0"/>
+      <unit id="org.eclipse.emf.emfstore.server" version="0.0.0"/>
+    </location>
     <!-- Cambium (SPI-05) from Maven Central, pinned: Cambium's private 4.2.x releases would sort
          higher (00-overview.md, Platform). Their other dependencies come from the Eclipse release above. The
          evolution builder is only for the tests, which build a real Cambium evolution. -->

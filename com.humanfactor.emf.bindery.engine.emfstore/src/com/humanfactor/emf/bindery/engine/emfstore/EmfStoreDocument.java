@@ -43,8 +43,10 @@ import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
+import org.eclipse.emf.emfstore.client.observer.ESMergeObserver;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdToEObjectMapping;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictException;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
@@ -535,6 +537,7 @@ public final class EmfStoreDocument implements EDocument {
 	 */
 	private void receive(Monitor monitor, Set<String> keepTheirs) throws EDocumentException {
 		Incoming incoming = new Incoming(keepTheirs);
+		ESWorkspaceProviderImpl.getObserverBus().register(incoming, ESMergeObserver.class);
 		try {
 			onServer(() -> project.update(ESVersionSpec.FACTORY.createHEAD(), incoming,
 					EmfStoreDocumentEngine.progress(monitor)));
@@ -544,6 +547,8 @@ public final class EmfStoreDocument implements EDocument {
 		} catch (ESException | RuntimeException e) {
 			incoming.end();
 			throw engine.failure(e, address, EDocumentError.UNREADABLE, "read");
+		} finally {
+			ESWorkspaceProviderImpl.getObserverBus().unregister(incoming, ESMergeObserver.class);
 		}
 		if (incoming.found != null) {
 			incoming.end();
@@ -908,10 +913,11 @@ public final class EmfStoreDocument implements EDocument {
 	};
 
 	/**
-	 * Update's callback: tells listeners {@code updating} before EMFStore applies the server's changes, and records
-	 * conflicts, which cancel the update so the copy stays untouched; or, when resolving, decides them.
+	 * Update's callback: records conflicts, which cancel the update so the copy stays untouched, or, when resolving,
+	 * decides them; and, as a merge observer, tells listeners {@code updating} when EMFStore starts changing the
+	 * copy, which it does only after its conflict check, so an Update that conflicts tells them nothing (SPI-11).
 	 */
-	private final class Incoming implements ESUpdateCallback {
+	private final class Incoming implements ESUpdateCallback, ESMergeObserver {
 		private final Set<String> keepTheirs;
 		boolean started;
 		List<EmfStoreConflicts.Found> found;
@@ -924,11 +930,31 @@ public final class EmfStoreDocument implements EDocument {
 		@Override
 		public boolean inspectChanges(ESLocalProject project, List<ESChangePackage> changes,
 				ESModelElementIdToEObjectMapping idToEObjectMapping) {
-			if (!started) {
+			return true;
+		}
+
+		/** EMFStore reverts the copy's pending changes first, whether there are any or not, then applies theirs. */
+		@Override
+		public void preRevertMyChanges(ESLocalProject changed, ESChangePackage changePackage) {
+			if (!started && changed.getLocalProjectId().getId().equals(project.getLocalProjectId().getId())) {
 				started = true;
 				listeners.fire(l -> l.updating(EmfStoreDocument.this));
 			}
-			return true;
+		}
+
+		@Override
+		public void postRevertMyChanges(ESLocalProject changed) {
+			// started already
+		}
+
+		@Override
+		public void postApplyTheirChanges(ESLocalProject changed, List<ESChangePackage> theirChangePackages) {
+			// started already
+		}
+
+		@Override
+		public void postApplyMergedChanges(ESLocalProject changed, ESChangePackage changePackage) {
+			// ended by receive, once the copy is saved
 		}
 
 		@Override

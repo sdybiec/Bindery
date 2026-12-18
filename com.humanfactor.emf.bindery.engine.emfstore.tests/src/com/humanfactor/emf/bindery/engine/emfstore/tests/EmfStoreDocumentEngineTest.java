@@ -256,15 +256,18 @@ class EmfStoreDocumentEngineTest {
 		ESLocalProject theirs = otherCopy(document);
 		renameTheirs(theirs, "Tome");
 		rename(document, "Volume");
+		List<String> heard = listen(document);
 
 		EDocumentException e = assertThrows(EDocumentException.class, () -> document.update(options, null));
 		assertEquals(EDocumentError.MERGE_NEEDED, e.getError());
 		assertTrue(document.hasConflicts());
 		assertEquals("Volume", book(document).getName());
 		assertTrue(document.isCommitNeeded());
+		assertEquals(List.of(), heard, "nothing came in, so listeners hear neither updating nor updated (SPI-11)");
 
 		EDocumentException synced = assertThrows(EDocumentException.class, () -> document.sync(options, null));
 		assertEquals(EDocumentError.MERGE_NEEDED, synced.getError());
+		assertEquals(List.of(), heard, "nor does a Sync that conflicts");
 	}
 
 	@Test

@@ -14,6 +14,7 @@ import {
   displayName,
   type EDocument,
   type EDocumentAttachments,
+  type EDocumentAttachmentsRemoved,
   type EDocumentEngine,
   EDocumentError,
   EDocumentException,
@@ -417,6 +418,7 @@ export class VellumDocument implements EDocument {
       return document.isReadOnly;
     },
     roots: () => (document.isOpen ? document.rootResource.contents.toArray() : []),
+    removeUnused: () => document.removeUnusedAttachments(),
   }))(this);
 
   constructor(
@@ -518,6 +520,41 @@ export class VellumDocument implements EDocument {
     await this.#record();
     this.#saved();
     await this.loadStates();
+  }
+
+  /**
+   * Removing unused content (02-engines.md, Attachments; 05-browser.md, Vellum engine, Attachments): deletes the File
+   * nodes naming digests no value of the model uses, as a change the next Commit sends, drops their content from this
+   * device, and empties the command stack. Needs an open, writable document with nothing unsaved. Reached through
+   * `attachments.removeUnused()`.
+   */
+  async removeUnusedAttachments(): Promise<EDocumentAttachmentsRemoved> {
+    this.#mustBeOpen();
+    if (this.isReadOnly) {
+      throw new Error(`${this.displayName} is read-only: unused attachment content can't be removed`);
+    }
+    if (this.isSaveNeeded) {
+      throw new Error(`${this.displayName} has unsaved changes: save it before removing unused attachment content`);
+    }
+    const attachments = this.attachments;
+    if (attachments === undefined) {
+      return { count: 0, bytes: 0 };
+    }
+    let found: ReturnType<VellumAttachments["unusedNodes"]>;
+    try {
+      found = attachments.unusedNodes(await this.#workspace.project());
+      if (found.ops.length > 0) {
+        await this.#workspace.edit(found.ops);
+      }
+      await attachments.dropUnused(found.used);
+    } catch (e) {
+      throw new EDocumentException(EDocumentError.SAVE_FAILED, { uri: this.displayName, detail: detailOf(e) }, { cause: e });
+    }
+    this.commandStack.flush();
+    this.commandStack.saveIsDone();
+    this.#checkDirty();
+    await this.loadStates();
+    return found.removed;
   }
 
   /**

@@ -39,6 +39,7 @@ import {
   bytesOf,
   EDocumentAttachment,
   type EDocumentAttachments,
+  type EDocumentAttachmentsRemoved,
   inlineContent,
   installAttachmentConversion,
 } from "./attachments.ts";
@@ -481,6 +482,11 @@ class XmiAttachments implements EDocumentAttachments {
 
   canRemoveUnused(): boolean {
     return false;
+  }
+
+  /** Not offered: browser storage can't list a folder through Sapwood's storage handlers (05-browser.md). */
+  async removeUnused(): Promise<EDocumentAttachmentsRemoved> {
+    throw new Error("Removing unused attachment content isn't offered for XMI documents in the browser yet");
   }
 
   /**

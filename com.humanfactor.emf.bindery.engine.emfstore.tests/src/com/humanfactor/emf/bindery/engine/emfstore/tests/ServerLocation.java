@@ -14,7 +14,7 @@ import java.io.File;
 import org.eclipse.emf.emfstore.server.ESLocationProvider;
 
 /**
- * Puts EMFStore's server files in the folder that {@link EmfStorePrototypeTest} chooses.
+ * Puts EMFStore's server files in the folder that {@link TestServer} chooses.
  */
 public final class ServerLocation implements ESLocationProvider {
 

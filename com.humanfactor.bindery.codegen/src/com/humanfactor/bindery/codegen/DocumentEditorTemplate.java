@@ -85,6 +85,7 @@ public class DocumentEditorTemplate {
 				import org.eclipse.swt.widgets.Composite;
 				import org.eclipse.ui.IEditorPart;
 				import org.eclipse.ui.ISaveablePart2;
+				import org.eclipse.ui.views.contentoutline.IContentOutlinePage;
 				import org.eclipse.ui.views.properties.PropertySheetPage;
 
 				import com.humanfactor.bindery.core.AdapterFactoryProvider;
@@ -220,7 +221,94 @@ public class DocumentEditorTemplate {
 						editingDomain.getResourceSet().eAdapters().add(problemIndicationAdapter);
 					}
 
+				""");
+		out.append("""
 					/**
+					 * Creates the pages, then gives their viewers to the document support, for a model whose engine
+					 * unloads parts of it to save memory (02-engines.md, Partitioning, Eviction).
+					 * <!-- begin-user-doc -->
+					 * <!-- end-user-doc -->
+					 * @generated
+					 */
+					@Override
+					public void createPages()
+					{
+						super.createPages();
+						manageViewers();
+					}
+
+					/**
+					 * Gives the editor's viewers to the document support: for a model whose engine unloads parts of
+					 * it, they find elements by ID, report what they show, and refresh after parts are unloaded.
+					 * <!-- begin-user-doc -->
+					 * <!-- end-user-doc -->
+					 * @generated
+					 */
+					protected void manageViewers()
+					{
+						if (documentSupport == null)
+						{
+							return;
+						}
+						if (selectionViewer != null)
+						{
+							documentSupport.manage(selectionViewer);
+						}
+				""");
+		if (genPackage.isMultipleEditorPages()) {
+			out.append("""
+							if (parentViewer != null)
+							{
+								documentSupport.manage(parentViewer);
+							}
+							if (treeViewer != null)
+							{
+								documentSupport.manage(treeViewer);
+							}
+							if (listViewer != null)
+							{
+								documentSupport.manage(listViewer);
+							}
+							if (tableViewer != null)
+							{
+								documentSupport.manage(tableViewer);
+							}
+							if (treeViewerWithColumns != null)
+							{
+								documentSupport.manage(treeViewerWithColumns);
+							}
+					""");
+		}
+		out.append("""
+					}
+
+					/**
+					 * The outline page, whose viewer is given to the document support once the page has made it.
+					 * <!-- begin-user-doc -->
+					 * <!-- end-user-doc -->
+					 * @generated
+					 */
+					@Override
+					public IContentOutlinePage getContentOutlinePage()
+					{
+						IContentOutlinePage page = super.getContentOutlinePage();
+						getSite().getShell().getDisplay().asyncExec
+							(new Runnable()
+							 {
+								 @Override
+								 public void run()
+								 {
+									 if (documentSupport != null && contentOutlineViewer != null
+											 && !contentOutlineViewer.getControl().isDisposed())
+									 {
+										 documentSupport.manage(contentOutlineViewer);
+									 }
+								 }
+							 });
+						return page;
+					}
+
+									/**
 					 * Shows another document in place of the one the editor showed: after Save On..., Revert, or a
 					 * change on disk.
 					 * <!-- begin-user-doc -->

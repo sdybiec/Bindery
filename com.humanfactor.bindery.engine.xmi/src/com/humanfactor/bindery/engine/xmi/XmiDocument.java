@@ -21,7 +21,9 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.Executor;
 
 import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.common.command.CommandStack;
@@ -59,6 +61,7 @@ import com.humanfactor.bindery.core.EDocumentStackOperation;
 import com.humanfactor.bindery.core.EDocumentEditingDomainFactory;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.core.EDocumentUnloading;
 import com.humanfactor.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.bindery.core.types.BinderyTypes;
 import com.humanfactor.emf.partitioning.concurrency.ConflictException;
@@ -66,6 +69,8 @@ import com.humanfactor.emf.partitioning.core.DefaultPartitionManager;
 import com.humanfactor.emf.partitioning.core.PartitionReadException;
 import com.humanfactor.emf.partitioning.core.PartitionManager;
 import com.humanfactor.emf.partitioning.core.StaleObjectException;
+import com.humanfactor.emf.partitioning.edit.EvictionRefresher;
+import com.humanfactor.emf.partitioning.edit.ShownPartitions;
 import com.humanfactor.emf.partitioning.edit.TesseraEditingDomain;
 import com.humanfactor.emf.partitioning.eviction.DefaultEvictionManager;
 import com.humanfactor.emf.partitioning.eviction.DirtyPolicy;
@@ -82,7 +87,7 @@ import com.humanfactor.emf.upgrade.NewerVersionException;
  * partitioned when New or Save As... wrote it, or Open read a descriptor; one opened from a plain XMI
  * file stays one file until Save As....
  */
-final class XmiDocument implements EDocument {
+final class XmiDocument implements EDocument, EDocumentUnloading {
 
 	private static final Map<String, Object> SAVE_OPTIONS = Map.of(
 			Resource.OPTION_SAVE_ONLY_IF_CHANGED, Resource.OPTION_SAVE_ONLY_IF_CHANGED_MEMORY_BUFFER,
@@ -98,6 +103,8 @@ final class XmiDocument implements EDocument {
 	private final AdapterFactoryEditingDomain editingDomain;
 	/** Upgrades files with Cambium as they load (SPI-05), or {@code null} if no upgrader is known. */
 	private final UpgradingURIHandler upgrader;
+	/** What the views show, unloaded last; {@code null} without an eviction budget (FS-03, Eviction). */
+	private final ShownPartitions shown;
 	/**
 	 * A partitioned document Open upgraded (SPI-05): the folder its old partitions are in and the upgrade.
 	 * The first Save partitions it again; {@code null} otherwise.
@@ -161,7 +168,12 @@ final class XmiDocument implements EDocument {
 			DefaultEvictionManager eviction = new DefaultEvictionManager();
 			eviction.setResidentBudget(budget);
 			eviction.setDirtyPolicy(DirtyPolicy.REFUSE_DIRTY);
+			// What the views show goes last (Editors).
+			shown = new ShownPartitions(model.manager());
+			eviction.setAdvisor(shown);
 			model.manager().installEviction(eviction);
+		} else {
+			shown = null;
 		}
 		EDocumentCommandStack commandStack = supplied != null ? supplied
 				: budget > 0
@@ -1286,6 +1298,32 @@ final class XmiDocument implements EDocument {
 	 * What the execution listeners hear when a command throws (SPI-06): a change to an element that was unloaded
 	 * is EDOC-307, naming the element; anything else as it was thrown.
 	 */
+	@Override
+	public boolean isUnloading() {
+		return shown != null;
+	}
+
+	@Override
+	public void show(Collection<?> elements) {
+		if (shown != null) {
+			shown.show(elements);
+		}
+	}
+
+	@Override
+	public AutoCloseable onUnloaded(Executor executor, Runnable refresh) {
+		Objects.requireNonNull(executor, "executor");
+		Objects.requireNonNull(refresh, "refresh");
+		if (shown == null) {
+			return () -> {
+			};
+		}
+		EvictionRefresher refresher = new EvictionRefresher(executor, refresh);
+		DefaultPartitionManager manager = model.manager();
+		manager.addLifecycleListener(refresher);
+		return () -> manager.removeLifecycleListener(refresher);
+	}
+
 	private Exception commandFailure(Exception thrown, Command command) {
 		StaleObjectException stale = find(thrown, StaleObjectException.class);
 		if (stale == null) {

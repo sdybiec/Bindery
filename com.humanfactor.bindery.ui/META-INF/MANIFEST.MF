@@ -14,6 +14,7 @@ Require-Bundle: com.humanfactor.bindery.core;visibility:=reexport,
  org.eclipse.core.runtime,
  org.eclipse.emf.edit.ui,
  org.eclipse.equinox.security
+Import-Package: com.humanfactor.emf.partitioning.jface;version="[2.5.0,3.0.0)";resolution:=optional
 Export-Package: com.humanfactor.bindery.ui,
  com.humanfactor.bindery.ui.dialogs,
  com.humanfactor.bindery.ui.internal;x-friends:="com.humanfactor.bindery.ui.tests"

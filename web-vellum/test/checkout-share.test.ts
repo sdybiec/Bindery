@@ -132,12 +132,15 @@ describe("Share", () => {
     const source = await bobs.engines.open("mem:/Library.library");
     await bobs.vellum.create(URI, copyOf(source.root));
     const first = server.head("library");
-    const { document } = await localOnly(ana);
-    rename(document, "Ana's");
-    await rejects(document.share(), "EDOC-103");
-    expect(document.isShared).toBe(false);
+    const { document: draft, engines } = await localOnly(ana);
+    rename(draft, "Ana's");
+    await rejects(draft.share(), "EDOC-103");
+    expect(draft.isShared).toBe(false);
     expect(server.head("library")).toBe(first);
+    await draft.close();
+    const document = (await engines.open(URI)) as VellumDocument; // the local copy kept the document as saved
     expect(nameOf(document)).toBe("Ana's");
+    expect(document.isShared).toBe(false);
     await document.share({ confirm: yes });
     expect(document.isShared).toBe(true);
     expect(server.head("library")).not.toBe(first);

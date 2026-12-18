@@ -3,6 +3,6 @@
 # commit as version 2.6.0-SNAPSHOT into the local Maven repository, where releng/bindery.target finds it. Change it
 # to take a fix from Tessera; once a release with the pinned fixes is out, the target platform takes it from
 # Maven Central and this file goes.
-# Tessera's branch claude/bindery-command-holds-1797554470, pull request 201 (command holds through saves; live
-# partition roots in their containers; the editing domain registers itself), on Tessera 2.5.0 and main.
-2259c831e1a43898b897bc0da8b19e588ece7a92
+# Tessera main, with pull request 201 (command holds through saves; live partition roots in their containers;
+# the editing domain registers itself).
+a83c05a4cd1260a51b14c93e35a90c8bed4320e5

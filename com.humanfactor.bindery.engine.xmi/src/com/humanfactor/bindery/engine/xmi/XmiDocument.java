@@ -45,6 +45,7 @@ import org.eclipse.emf.ecore.xmi.XMIException;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
+import org.eclipse.emf.edit.domain.IEditingDomainProvider;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.edit.provider.IDisposable;
 import org.eclipse.emf.edit.provider.IItemLabelProvider;
@@ -105,6 +106,8 @@ final class XmiDocument implements EDocument, EDocumentUnloading {
 	private final UpgradingURIHandler upgrader;
 	/** What the views show, unloaded last; {@code null} without an eviction budget (FS-03, Eviction). */
 	private final ShownPartitions shown;
+	/** The partitions of what the views select, kept loaded until the selection changes (Editors). */
+	private DefaultEvictionManager.Hold selectionHold;
 	/**
 	 * A partitioned document Open upgraded (SPI-05): the folder its old partitions are in and the upgrade.
 	 * The first Save partitions it again; {@code null} otherwise.
@@ -194,6 +197,11 @@ final class XmiDocument implements EDocument, EDocumentUnloading {
 		} else {
 			// Commands act on live objects, should their partitions have been unloaded (FS-03, Eviction).
 			this.editingDomain = new PartitionedDomain(adapterFactory, commandStack, model.manager());
+		}
+		if (resourceSet != null && EcoreUtil.getExistingAdapter(resourceSet, IEditingDomainProvider.class) == null) {
+			// The Properties view finds the editing domain from the element's resource set, and changes the element
+			// directly if it finds none: no undo, no Unsaved marker (SPI-06).
+			resourceSet.eAdapters().add(new AdapterFactoryEditingDomain.EditingDomainProvider(editingDomain));
 		}
 		if (model != null) {
 			// Partitions load as they are navigated to: note when each was read, for EDOC-403.
@@ -1158,6 +1166,7 @@ final class XmiDocument implements EDocument, EDocumentUnloading {
 	}
 
 	private void unload() {
+		releaseSelection();
 		if (model != null) {
 			try {
 				model.release();
@@ -1308,6 +1317,52 @@ final class XmiDocument implements EDocument, EDocumentUnloading {
 		if (shown != null) {
 			shown.show(elements);
 		}
+	}
+
+	@Override
+	public void select(Collection<?> selected) {
+		if (shown == null) {
+			return;
+		}
+		DefaultEvictionManager.Hold next = null;
+		synchronized (this) {
+			if (model != null && open) {
+				List<EObject> live = new ArrayList<>();
+				for (Object element : selected) {
+					if (element instanceof EObject object && !object.eIsProxy() && object.eResource() != null
+							&& model.manager().partitionOf(object) != null) {
+						live.add(object);
+					}
+				}
+				if (!live.isEmpty()) {
+					next = model.manager().hold(live.toArray(EObject[]::new));
+				}
+			}
+			// The new selection is held before the old one is let go, so what both select stays loaded.
+			releaseSelection();
+			selectionHold = next;
+		}
+	}
+
+	private synchronized void releaseSelection() {
+		if (selectionHold != null) {
+			selectionHold.close();
+			selectionHold = null;
+		}
+	}
+
+	@Override
+	public Object current(Object element) {
+		TesseraModel live = model;
+		return element instanceof EObject object && live != null && object.eIsProxy() && open
+				? live.manager().current(object)
+				: element;
+	}
+
+	@Override
+	public boolean isPart(Resource resource) {
+		return model != null && resource != null && resource != rootResource
+				&& resource.getResourceSet() == model.resourceSet();
 	}
 
 	@Override

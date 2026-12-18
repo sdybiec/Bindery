@@ -71,7 +71,9 @@ public class DocumentEditorTemplate {
 		out.append("""
 
 				import java.util.EventObject;
+				import java.util.HashMap;
 				import java.util.Iterator;
+				import java.util.Map;
 				import java.util.function.Consumer;
 
 				import org.eclipse.core.runtime.IProgressMonitor;
@@ -80,6 +82,7 @@ public class DocumentEditorTemplate {
 				import org.eclipse.emf.common.command.CommandStackListener;
 				import org.eclipse.emf.common.notify.AdapterFactory;
 				import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
+				import org.eclipse.jface.viewers.ISelection;
 				import org.eclipse.jface.viewers.StructuredSelection;
 				import org.eclipse.swt.graphics.Image;
 				import org.eclipse.swt.widgets.Composite;
@@ -177,7 +180,8 @@ public class DocumentEditorTemplate {
 									 {
 										 return documentAdapterFactory;
 									 }
-								 });
+								 },
+								 documentOptions());
 						documentSupport.setListeners
 							(documentCommandStackListener,
 							 new Runnable()
@@ -207,6 +211,20 @@ public class DocumentEditorTemplate {
 									 }
 								 });
 						}
+					}
+
+					/**
+					 * The options the editor passes when it opens, saves and closes its document, such as
+					 * XmiDocumentEngine.OPTION_EVICTION_BUDGET, so that a large partitioned model is not kept in memory
+					 * whole (02-engines.md, Partitioning, Eviction). None by default: mark it {@code @generated NOT} to set
+					 * them.
+					 * <!-- begin-user-doc -->
+					 * <!-- end-user-doc -->
+					 * @generated
+					 */
+					protected Map<String, Object> documentOptions()
+					{
+						return new HashMap<String, Object>();
 					}
 
 					/**
@@ -308,7 +326,7 @@ public class DocumentEditorTemplate {
 						return page;
 					}
 
-									/**
+					/**
 					 * Shows another document in place of the one the editor showed: after Save On..., Revert, or a
 					 * change on disk.
 					 * <!-- begin-user-doc -->
@@ -442,6 +460,32 @@ public class DocumentEditorTemplate {
 					public EDocument getDocument()
 					{
 						return documentSupport == null ? null : documentSupport.getDocument();
+					}
+
+					/**
+					 * The selection, with each element whose part of the model was unloaded replaced by its live
+					 * element, so actions and the Properties view change the model rather than an unloaded copy.
+					 * <!-- begin-user-doc -->
+					 * <!-- end-user-doc -->
+					 * @generated
+					 */
+					@Override
+					public ISelection getSelection()
+					{
+						ISelection selection = super.getSelection();
+						return documentSupport == null ? selection : documentSupport.liveSelection(selection);
+					}
+
+					/**
+					 * Tells the selection's listeners, such as the actions and the Properties view, of live elements.
+					 * <!-- begin-user-doc -->
+					 * <!-- end-user-doc -->
+					 * @generated
+					 */
+					@Override
+					public void setSelection(ISelection selection)
+					{
+						super.setSelection(documentSupport == null ? selection : documentSupport.liveSelection(selection));
 					}
 
 					/**

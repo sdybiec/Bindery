@@ -22,18 +22,25 @@ import java.util.function.Supplier;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.common.command.CommandStackListener;
 import org.eclipse.emf.common.notify.AdapterFactory;
+import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.common.util.BasicMonitor;
 import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
+import org.eclipse.emf.edit.ui.provider.AdapterFactoryContentProvider;
 import org.eclipse.emf.edit.ui.util.EditUIUtil;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.viewers.AbstractTreeViewer;
 import org.eclipse.jface.viewers.IElementComparer;
+import org.eclipse.jface.viewers.ISelection;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.ITreeViewerListener;
+import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.jface.viewers.StructuredViewer;
 import org.eclipse.jface.viewers.TreeExpansionEvent;
+import org.eclipse.jface.viewers.Viewer;
+import org.eclipse.jface.viewers.ViewerFilter;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
@@ -46,6 +53,7 @@ import com.humanfactor.bindery.core.AdapterFactoryProvider;
 import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocument.UnsavedChanges;
 import com.humanfactor.bindery.core.EDocumentCommandStack;
+import com.humanfactor.bindery.core.EDocumentCommandStack.ExecutionListener;
 import com.humanfactor.bindery.core.EDocumentCommandStack.SaveNeededListener;
 import com.humanfactor.bindery.core.EDocumentEngines;
 import com.humanfactor.bindery.core.EDocumentException;
@@ -95,6 +103,19 @@ public class EDocumentEditorSupport {
 	private Display viewerDisplay;
 	/** Stops the refreshes after parts of the shown document are unloaded; {@code null} if none. */
 	private AutoCloseable unloadedRefresh;
+	/** Shows a notice on the status line (03-errors.md, Message voice: info goes there); {@code null} for none. */
+	private Consumer<String> statusLine;
+	/** Says that the oldest changes can no longer be undone, when the undo history drops them (SPI-06). */
+	private final ExecutionListener historyListener = new ExecutionListener() {
+		@Override
+		public void historyShortened(EDocumentCommandStack stack, int count) {
+			EDocument shown = document;
+			Consumer<String> line = statusLine;
+			if (shown != null && line != null && count > 0) {
+				onDisplay(() -> line.accept(historyShortenedMessage(shown.getDisplayName(), count)));
+			}
+		}
+	};
 	/** Save and Save As... put the document first on the recent list (SPI-11). */
 	private final EDocumentListener documentListener = new EDocumentListener() {
 		@Override
@@ -155,8 +176,23 @@ public class EDocumentEditorSupport {
 	 * editing domain (SPI-06).
 	 */
 	public static EDocumentEditorSupport forEditor(IEditorPart editor, AdapterFactoryProvider adapterFactories) {
+		return forEditor(editor, adapterFactories, Map.of());
+	}
+
+	/**
+	 * The support a generated editor uses, as {@link #forEditor(IEditorPart, AdapterFactoryProvider)}, with
+	 * {@code documentOptions} added to the options every action on the document passes to the SPI: the generated
+	 * editor's {@code documentOptions()}, such as an engine's eviction budget (02-engines.md, Partitioning).
+	 * The support's own options win over them. It also says on the editor's status line when the oldest changes
+	 * can no longer be undone (02-engines.md, Partitioning, Undo and Redo).
+	 */
+	public static EDocumentEditorSupport forEditor(IEditorPart editor, AdapterFactoryProvider adapterFactories,
+			Map<String, ?> documentOptions) {
 		Supplier<Shell> shell = () -> editor.getSite() == null ? null : editor.getSite().getShell();
 		Map<String, Object> options = new HashMap<>();
+		if (documentOptions != null) {
+			options.putAll(documentOptions);
+		}
 		options.put(EDocument.OPTION_WARNING_HANDLER, EDocumentDialogs.warningHandler(shell));
 		options.put(EDocument.OPTION_CREDENTIAL_PROVIDER, EDocumentDialogs.credentialProvider(shell));
 		if (adapterFactories != null) {
@@ -170,6 +206,11 @@ public class EDocumentEditorSupport {
 				() -> PlatformUI.isWorkbenchRunning() && PlatformUI.getWorkbench().isClosing());
 		made[0] = support;
 		support.setRecentDocuments(EDocumentRecentDocuments.getDefault());
+		support.setStatusLine(message -> {
+			if (editor.getEditorSite() != null) {
+				editor.getEditorSite().getActionBars().getStatusLineManager().setMessage(message);
+			}
+		});
 		return support;
 	}
 
@@ -182,6 +223,24 @@ public class EDocumentEditorSupport {
 		if (recentDocuments != null && document != null && document.isOpen()) {
 			recentDocuments.add(document);
 		}
+	}
+
+	/**
+	 * Where the support shows notices, such as that the oldest changes can no longer be undone; {@code null}, the
+	 * default for the constructor, shows none. Called on the display thread.
+	 */
+	public void setStatusLine(Consumer<String> statusLine) {
+		this.statusLine = statusLine;
+	}
+
+	/**
+	 * @return the notice that the {@code count} oldest changes to {@code document} can no longer be undone, which the
+	 *         undo history dropped to keep the memory it holds within its limit (02-engines.md, Partitioning)
+	 */
+	public static String historyShortenedMessage(String document, int count) {
+		return count == 1
+				? "The oldest change to " + document + " can no longer be undone, to save memory."
+				: "The " + count + " oldest changes to " + document + " can no longer be undone, to save memory.";
 	}
 
 	/**
@@ -269,8 +328,12 @@ public class EDocumentEditorSupport {
 	 * partitioned XMI document with an eviction budget (02-engines.md, Partitioning, Eviction). For such a document
 	 * the viewer finds its elements by ID rather than by Java identity, since an unloaded copy of an element is
 	 * another Java object (Tessera's {@code ObjectIdComparer}); its selection and, in a tree, its expanded nodes are
-	 * reported as shown, so their parts are unloaded last ({@link EDocumentUnloading#show}); and it is refreshed once
-	 * on its display after parts are unloaded. For any other document it changes nothing. The generated editor
+	 * reported as shown, so their parts are unloaded last ({@link EDocumentUnloading#show}); its selection's parts
+	 * stay loaded until the selection changes, since actions and the Properties view change it
+	 * ({@link EDocumentUnloading#select}); and it is refreshed once
+	 * on its display after parts are unloaded. A partitioned document's partition resources are left out of the
+	 * viewer, since their elements show under the document's root ({@link EDocumentUnloading#isPart}). For any other
+	 * document it changes nothing. The generated editor
 	 * passes each of its viewers, the outline's included.
 	 */
 	public void manage(StructuredViewer viewer) {
@@ -281,6 +344,14 @@ public class EDocumentEditorSupport {
 		viewers.add(viewer);
 		viewerDisplay = viewer.getControl().getDisplay();
 		viewer.addSelectionChangedListener(event -> reportShown());
+		// A partitioned document's partitions show under its root, not beside it.
+		viewer.addFilter(new ViewerFilter() {
+			@Override
+			public boolean select(Viewer filtered, Object parent, Object element) {
+				return !(element instanceof Resource resource && document != null && document.isOpen()
+						&& document instanceof EDocumentUnloading parts && parts.isPart(resource));
+			}
+		});
 		if (viewer instanceof AbstractTreeViewer tree) {
 			tree.addTreeListener(new ITreeViewerListener() {
 				@Override
@@ -302,10 +373,56 @@ public class EDocumentEditorSupport {
 		EDocumentUnloading unloading = unloading();
 		if (unloading != null) {
 			compareById(viewer);
+			ignoreResolves(viewer);
 			if (unloadedRefresh == null) {
 				unloadedRefresh = unloading.onUnloaded(viewerDisplay::asyncExec, this::refreshViewers);
 			}
 			reportShown();
+		}
+	}
+
+	/**
+	 * The selection with each unloaded copy of a model element replaced by its live element
+	 * ({@link EDocumentUnloading#current}), and elements deleted since left out. The generated editor hands this
+	 * out as its selection, so actions and the Properties view change the model rather than an unloaded copy. For
+	 * a document whose parts are never unloaded, {@code selection} as it is.
+	 */
+	public ISelection liveSelection(ISelection selection) {
+		EDocumentUnloading unloading = unloading();
+		if (unloading == null || !(selection instanceof IStructuredSelection structured) || structured.isEmpty()) {
+			return selection;
+		}
+		List<Object> live = new ArrayList<>();
+		boolean changed = false;
+		for (Object element : structured.toList()) {
+			Object current = unloading.current(element);
+			changed |= current != element;
+			if (current != null) {
+				live.add(current);
+			}
+		}
+		return changed ? new StructuredSelection(live) : selection;
+	}
+
+	/**
+	 * EMF.Edit's content provider refreshes the viewer for each element resolved when its part of the model is loaded
+	 * again. A viewer that shows more parts than the budget holds then refreshes for ever: each refresh loads the
+	 * parts it shows, unloading others, which resolve when read again. A resolve changes nothing the viewer shows, and
+	 * the viewer refreshes once after parts are unloaded, so the content provider leaves resolves out.
+	 */
+	private static void ignoreResolves(StructuredViewer viewer) {
+		if (viewer.getContentProvider() != null
+				&& viewer.getContentProvider().getClass() == AdapterFactoryContentProvider.class) {
+			AdapterFactoryContentProvider old = (AdapterFactoryContentProvider) viewer.getContentProvider();
+			viewer.setContentProvider(new AdapterFactoryContentProvider(old.getAdapterFactory()) {
+				@Override
+				public void notifyChanged(Notification notification) {
+					if (notification.getEventType() != Notification.RESOLVE) {
+						super.notifyChanged(notification);
+					}
+				}
+			});
+			old.dispose();
 		}
 	}
 
@@ -339,18 +456,28 @@ public class EDocumentEditorSupport {
 			return;
 		}
 		List<Object> shown = new ArrayList<>();
+		List<Object> selected = new ArrayList<>();
 		for (StructuredViewer viewer : viewers) {
 			if (viewer.getControl().isDisposed()) {
 				continue;
 			}
 			if (viewer.getSelection() instanceof IStructuredSelection selection) {
-				shown.addAll(selection.toList());
+				// The live elements: a viewer may still hold unloaded copies of what it selects, and the selection
+				// is what the actions and the Properties view are about to change.
+				for (Object element : selection.toList()) {
+					Object live = unloading.current(element);
+					if (live != null) {
+						selected.add(live);
+						shown.add(live);
+					}
+				}
 			}
 			if (viewer instanceof AbstractTreeViewer tree) {
 				shown.addAll(Arrays.asList(tree.getExpandedElements()));
 			}
 		}
 		unloading.show(shown);
+		unloading.select(selected);
 	}
 
 	/** After parts were unloaded: the viewers hold unloaded copies, so they show the live elements again. */
@@ -515,6 +642,7 @@ public class EDocumentEditorSupport {
 		}
 		stack.addCommandStackListener(stateListener);
 		stack.addSaveNeededListener(saveNeededListener);
+		stack.addExecutionListener(historyListener);
 		document.addListener(documentListener);
 		EDocumentUnloading unloading = unloading();
 		if (unloading != null && !viewers.isEmpty()) {
@@ -534,6 +662,7 @@ public class EDocumentEditorSupport {
 		}
 		stack.removeCommandStackListener(stateListener);
 		stack.removeSaveNeededListener(saveNeededListener);
+		stack.removeExecutionListener(historyListener);
 		document.removeListener(documentListener);
 		stopUnloadedRefresh();
 	}

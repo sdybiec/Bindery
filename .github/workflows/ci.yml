@@ -100,8 +100,8 @@ jobs:
           persist-credentials: false
       - name: Build EMFStore-NG
         run: releng/emfstore-ng.sh
-      # The XMI engine builds against the Tessera commit releng/tessera.ref pins, built from source as 2.5.0-SNAPSHOT
-      # until Tessera 2.5.0 is on Maven Central (00-overview.md, Platform).
+      # The XMI engine builds against the Tessera commit releng/tessera.ref pins, built from source as 2.6.0-SNAPSHOT
+      # until a Tessera release with its fixes is on Maven Central (00-overview.md, Platform).
       - name: Read the Tessera pin
         id: tessera
         run: echo "ref=$(grep -v '^#' releng/tessera.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"

@@ -33,12 +33,18 @@ import {
   scheme,
   type UnsavedChanges,
 } from "./document.ts";
+import {
+  attachmentValues,
+  bytesOf,
+  EDocumentAttachment,
+  type EDocumentAttachments,
+  inlineContent,
+  installAttachmentConversion,
+} from "./attachments.ts";
 import { EDocumentError, type EDocumentErrorInfo } from "./errors.ts";
 
 /** The namespace URI of a Tessera descriptor (FS-03), which the browser can't open yet. */
 const PARTITIONED = "http://www.humanfactor.com/bindery/partitioned/";
-/** Bindery's types package, whose Attachment values the browser keeps as the text the file holds (FS-04). */
-const TYPES = "http://www.humanfactor.com/bindery/types/";
 
 /** Where a document is stored, and whether the engine may write there (WEB-04). */
 interface Store {
@@ -91,11 +97,24 @@ export class XmiDocumentEngine implements EDocumentEngine {
     return this.#picked.register(handle);
   }
 
+  /**
+   * Registers a folder the user picked with `showDirectoryPicker` and returns the `picked:` URI of the folder, ending
+   * in `/`, to open documents in it, or save them to it, by. A document in a picked folder keeps its attachment content
+   * beside it, as on the desktop; a picked file has no folder to keep it in (05-browser.md, Attachments).
+   */
+  pickFolder(handle: FileSystemDirectoryHandle): string {
+    return this.#picked.registerFolder(handle);
+  }
+
   /** New: stores `root` as a new document, asking (EDOC-103) before replacing what is stored at `uri`. */
   async create(uri: string, root: EObject, options: EDocumentOptions = {}): Promise<EDocument> {
     const store = this.#store(uri, true);
     await this.#mayReplace(store, uri, options);
-    const document = new XmiDocument(this, uri, store, newResource(uri, store), false);
+    const document = new XmiDocument(this, uri, store, newResource(uri, store), false, undefined, options.contentSource);
+    // Content first, so a root whose content can't be stored stays where it was.
+    // Without a content source, such as from a browser Vellum document, which keeps no content yet, values whose content
+    // New isn't given are kept as they are (05-browser.md, Attachments).
+    await document.storedAttachments.store(store, uri, ATTACHMENT_NOT_SAVED, [root], options.contentSource === undefined);
     document.rootResource.contents.add(root);
     await document.write(SAVE_FAILED);
     return document;
@@ -124,7 +143,7 @@ export class XmiDocumentEngine implements EDocumentEngine {
         to: older.to,
       });
     }
-    keepAttachmentText();
+    installAttachmentConversion();
     try {
       loadXmi(resource, stored.contents);
     } catch (e) {
@@ -172,12 +191,15 @@ export class XmiDocumentEngine implements EDocumentEngine {
 }
 
 const SAVE_FAILED = EDocumentError.SAVE_FAILED;
+const ATTACHMENT_NOT_SAVED = EDocumentError.ATTACHMENT_NOT_SAVED;
 
 /** An open XMI document (SPI-02). */
 class XmiDocument implements EDocument {
   readonly engine: XmiDocumentEngine;
   readonly editingDomain: EditingDomain;
   readonly isReadOnly: boolean;
+  /** @internal The document's attachment content (FS-04, XMI storage). */
+  readonly storedAttachments: XmiAttachments;
   #uri: string;
   #store: Store;
   #resource: Resource;
@@ -195,12 +217,14 @@ class XmiDocument implements EDocument {
     resource: Resource,
     readOnly: boolean,
     stored?: Uint8Array,
+    contentSource?: EDocumentAttachments,
   ) {
     this.engine = engine;
     this.#uri = uri;
     this.#store = store;
     this.#resource = resource;
     this.isReadOnly = readOnly;
+    this.storedAttachments = new XmiAttachments(this, contentSource);
     this.editingDomain = new EditingDomain(resource.resourceSet!);
     this.editingDomain.commandStack.addCommandStackListener(() => this.#dirtyMayHaveChanged());
     if (stored !== undefined) {
@@ -210,6 +234,15 @@ class XmiDocument implements EDocument {
 
   get uri(): string {
     return this.#uri;
+  }
+
+  get attachments(): EDocumentAttachments {
+    return this.storedAttachments;
+  }
+
+  /** @internal Where the document is stored now. */
+  get store(): Store {
+    return this.#store;
   }
 
   get displayName(): string {
@@ -246,6 +279,7 @@ class XmiDocument implements EDocument {
       return;
     }
     await this.#unchangedInStorage();
+    await this.storedAttachments.store(this.#store, this.#uri, ATTACHMENT_NOT_SAVED);
     await this.write(SAVE_FAILED);
     this.#saved();
   }
@@ -260,8 +294,12 @@ class XmiDocument implements EDocument {
     if (uri !== this.#uri) {
       await this.engine.mayReplace(store, uri, options);
     }
+    await this.storedAttachments.store(store, uri, SAVE_FAILED);
     const bytes = this.#bytes();
     await writeTo(store, uri, bytes, SAVE_FAILED);
+    if (uri !== this.#uri) {
+      this.storedAttachments.movedFrom(this.#store, this.#uri);
+    }
     this.#uri = uri;
     this.#store = store;
     this.#resource.uri = uri;
@@ -282,11 +320,12 @@ class XmiDocument implements EDocument {
     if (target === this.engine) {
       const store = this.engine.storeFor(uri);
       await this.engine.mayReplace(store, uri, options);
+      await this.storedAttachments.store(store, uri, ATTACHMENT_NOT_SAVED);
       await writeTo(store, uri, this.#bytes(), SAVE_FAILED);
       return this.engine.open(uri, {});
     }
     const copy = this.#copyOfRoot(uri);
-    return target.create(uri, copy, options);
+    return target.create(uri, copy, { ...options, contentSource: this.storedAttachments });
   }
 
   /** Close (02-engines.md, Closing with unsaved changes). With unsaved changes, `unsavedChanges` is required. */
@@ -388,6 +427,160 @@ class XmiDocument implements EDocument {
   }
 }
 
+/**
+ * An XMI document's attachment content (02-engines.md, XMI storage): one file per digest in the folder beside the
+ * document, `<document>.attachments/`, and content created since it was last stored, held in memory.
+ */
+class XmiAttachments implements EDocumentAttachments {
+  readonly #document: XmiDocument;
+  readonly #source: EDocumentAttachments | undefined;
+  /** Content created since it was last stored, by digest. */
+  readonly #pending = new Map<string, Uint8Array>();
+  /** Where the document was stored before Save As..., read for content the new folder didn't get. */
+  readonly #earlier: { store: Store; uri: string }[] = [];
+
+  constructor(document: XmiDocument, source?: EDocumentAttachments) {
+    this.#document = document;
+    this.#source = source;
+  }
+
+  async create(
+    content: Blob | Uint8Array | ArrayBuffer,
+    mediaType?: string | null,
+    name?: string | null,
+  ): Promise<EDocumentAttachment> {
+    if (this.#document.isReadOnly) {
+      throw new EDocumentException(EDocumentError.READ_ONLY, { uri: this.#document.displayName });
+    }
+    const bytes = await bytesOf(content);
+    const value = await EDocumentAttachment.of(bytes, mediaType, name);
+    this.#pending.set(value.digest, bytes);
+    return value;
+  }
+
+  async read(value: EDocumentAttachment): Promise<Blob> {
+    const bytes = await this.#find(value);
+    if (bytes === null) {
+      throw new EDocumentException(EDocumentError.MISSING_ATTACHMENT, {
+        name: value.displayName,
+        uri: this.#document.displayName,
+      });
+    }
+    return new Blob([bytes as unknown as ArrayBuffer], { type: value.mediaType });
+  }
+
+  async contains(value: EDocumentAttachment): Promise<boolean> {
+    return (await this.#find(value)) !== null;
+  }
+
+  canRemoveUnused(): boolean {
+    return false;
+  }
+
+  /**
+   * Writes to the folder beside `uri` the content of every value the document uses that the folder doesn't have yet
+   * (Save, Save As..., Save On..., New), or of the values under `roots`. Deletes nothing. With `keepUnknown`, a value
+   * whose content the document doesn't have is left as it is rather than failing.
+   *
+   * @throws EDocumentException EDOC-404 for content the document was never given, and `writeError` if a write fails
+   */
+  async store(
+    store: Store,
+    uri: string,
+    writeError: EDocumentErrorInfo,
+    roots: Iterable<EObject> = this.#document.rootResource.contents.toArray(),
+    keepUnknown = false,
+  ): Promise<void> {
+    // A file picked on its own has no folder: its values are kept, and only content it holds can't be stored.
+    const noFolder = store.handler instanceof PickedFileURIHandler && !store.handler.isInFolder(URI.createURI(uri));
+    const done = new Set<string>();
+    for (const value of attachmentValues(roots)) {
+      if (done.has(value.digest)) {
+        continue;
+      }
+      done.add(value.digest);
+      const at = contentURI(uri, value.digest);
+      if (noFolder) {
+        if (this.#holds(value)) {
+          throw new EDocumentException(ATTACHMENT_NOT_SAVED, { name: value.displayName, uri: displayName(uri) });
+        }
+        continue;
+      }
+      if (await exists(store, at)) {
+        continue;
+      }
+      const bytes = await this.#find(value);
+      if (bytes === null && keepUnknown) {
+        continue;
+      }
+      if (bytes === null) {
+        throw new EDocumentException(ATTACHMENT_NOT_SAVED, { name: value.displayName, uri: displayName(uri) });
+      }
+      try {
+        await store.handler.write(URI.createURI(at), bytes, value.mediaType);
+      } catch (e) {
+        const values = writeError === ATTACHMENT_NOT_SAVED
+          ? { name: value.displayName, uri: displayName(uri) }
+          : { uri: displayName(uri), detail: reason(e) };
+        throw new EDocumentException(writeError, values, { cause: e });
+      }
+      if (store === this.#document.store && uri === this.#document.uri) {
+        this.#pending.delete(value.digest);
+      }
+    }
+  }
+
+  /** Save As... moved the document from `uri`: its folder there stays readable. */
+  movedFrom(store: Store, uri: string): void {
+    this.#earlier.unshift({ store, uri });
+  }
+
+  /** Whether the value's content is held in memory: created since it was stored, or read in the `data:` form. */
+  #holds(value: EDocumentAttachment): boolean {
+    return this.#pending.has(value.digest) || inlineContent(value) !== undefined;
+  }
+
+  /** The value's content, from wherever the document has it, or null; content whose size isn't the value's is gone. */
+  async #find(value: EDocumentAttachment): Promise<Uint8Array | null> {
+    const fits = (bytes: Uint8Array | null | undefined) =>
+      bytes !== null && bytes !== undefined && bytes.byteLength === value.size ? bytes : null;
+    const held = fits(this.#pending.get(value.digest)) ?? fits(inlineContent(value));
+    if (held !== null) {
+      return held;
+    }
+    for (const folder of [{ store: this.#document.store, uri: this.#document.uri }, ...this.#earlier]) {
+      try {
+        const at = URI.createURI(contentURI(folder.uri, value.digest));
+        if (await folder.store.handler.exists(at)) {
+          const found = fits((await folder.store.handler.read(at)).contents);
+          if (found !== null) {
+            return found;
+          }
+        }
+      } catch {
+        // not there
+      }
+    }
+    if (this.#source !== undefined && (await this.#source.contains(value))) {
+      return fits(new Uint8Array(await (await this.#source.read(value)).arrayBuffer()));
+    }
+    return null;
+  }
+}
+
+/** The URI of the file holding `digest` in the attachment folder beside the document at `uri`. */
+function contentURI(uri: string, digest: string): string {
+  return `${uri}.attachments/${digest}`;
+}
+
+async function exists(store: Store, uri: string): Promise<boolean> {
+  try {
+    return await store.handler.exists(URI.createURI(uri));
+  } catch {
+    return false;
+  }
+}
+
 /** A resource for `uri` in a set of its own, whose storage is `store`. */
 function newResource(uri: string, store: Store): Resource {
   const set = new ResourceSet();
@@ -438,30 +631,6 @@ function olderThanRequired(nsURI: string): { from: string; to: string } | null {
   return { from: text(found.version), to: text(wanted.version) };
 }
 
-/**
- * Keeps Bindery's Attachment values (FS-04) as the text the file holds, so they survive Save: Sapwood has no conversion
- * for a data type it doesn't know (00-overview.md, Sapwood, What a Sapwood app needs).
- */
-function keepAttachmentText(): void {
-  for (const nsURI of globalRegistry.versions(`${TYPES}1.0.0`)) {
-    const types = globalRegistry.getEPackage(nsURI);
-    const attachment = types?.getEClassifier("Attachment");
-    if (types && attachment) {
-      (types.eGet("eFactoryInstance") as AttachmentFactory).setConversion(attachment, {
-        createFromString: (literal: string) => literal,
-        convertToString: (value: unknown) => String(value),
-      });
-    }
-  }
-}
-
-interface AttachmentFactory {
-  setConversion(
-    type: unknown,
-    conversion: { createFromString(literal: string): unknown; convertToString(value: unknown): string },
-  ): void;
-}
-
 async function digest(bytes: Uint8Array): Promise<string> {
   const hash = await crypto.subtle.digest("SHA-256", bytes as unknown as ArrayBuffer);
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -477,7 +646,36 @@ function reason(e: unknown): string {
  */
 class PickedFileURIHandler implements URIHandler {
   readonly #handles = new Map<string, FileSystemFileHandle>();
+  /** Picked folders, by their URI, each served as an OPFS-like tree of its own. */
+  readonly #folders = new Map<string, { handle: FileSystemDirectoryHandle; handler: OPFSURIHandler }>();
   #next = 1;
+
+  registerFolder(handle: FileSystemDirectoryHandle): string {
+    for (const [uri, known] of this.#folders) {
+      if (known.handle === handle) {
+        return uri;
+      }
+    }
+    const uri = `picked:/${this.#next++}/`;
+    this.#folders.set(uri, { handle, handler: new OPFSURIHandler({ scheme: "picked", root: async () => handle }) });
+    return uri;
+  }
+
+  /** Whether `uri` is in a picked folder, rather than a file picked on its own. */
+  isInFolder(uri: URI): boolean {
+    return this.#inFolder(uri) !== null;
+  }
+
+  /** The picked folder `uri` is in, and `uri` as a path within it, or null. */
+  #inFolder(uri: URI): { handler: OPFSURIHandler; uri: URI } | null {
+    const text = uri.toString();
+    for (const [prefix, folder] of this.#folders) {
+      if (text.startsWith(prefix) && text.length > prefix.length) {
+        return { handler: folder.handler, uri: URI.createURI(`picked:/${text.slice(prefix.length)}`) };
+      }
+    }
+    return null;
+  }
 
   register(handle: FileSystemFileHandle): string {
     for (const [uri, known] of this.#handles) {
@@ -495,17 +693,29 @@ class PickedFileURIHandler implements URIHandler {
   }
 
   async read(uri: URI): Promise<StoredContents> {
+    const folder = this.#inFolder(uri);
+    if (folder !== null) {
+      return folder.handler.read(folder.uri);
+    }
     const file = await this.#handle(uri).getFile();
     return { contents: new Uint8Array(await file.arrayBuffer()), contentType: null };
   }
 
   async write(uri: URI, contents: Uint8Array): Promise<void> {
+    const folder = this.#inFolder(uri);
+    if (folder !== null) {
+      return folder.handler.write(folder.uri, contents);
+    }
     const writable = await this.#handle(uri).createWritable();
     await writable.write(contents as unknown as ArrayBuffer);
     await writable.close();
   }
 
   async exists(uri: URI): Promise<boolean> {
+    const folder = this.#inFolder(uri);
+    if (folder !== null) {
+      return folder.handler.exists(folder.uri);
+    }
     const handle = this.#handles.get(uri.toString());
     if (handle === undefined) {
       return false;
@@ -517,14 +727,18 @@ class PickedFileURIHandler implements URIHandler {
     }
   }
 
-  async delete(): Promise<void> {
+  async delete(uri: URI): Promise<void> {
+    const folder = this.#inFolder(uri);
+    if (folder !== null) {
+      return folder.handler.delete(folder.uri);
+    }
     throw new Error("a picked file can't be deleted");
   }
 
   #handle(uri: URI): FileSystemFileHandle {
     const handle = this.#handles.get(uri.toString());
     if (handle === undefined) {
-      throw new Error(`no file was picked for ${uri.toString()}`);
+      throw new Error(`no file or folder was picked for ${uri.toString()}`);
     }
     return handle;
   }

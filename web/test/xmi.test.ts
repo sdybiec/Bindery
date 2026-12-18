@@ -12,11 +12,11 @@ import { before, test } from "node:test";
 import { URI } from "@emf-sapwood/core";
 import { SetCommand } from "@emf-sapwood/edit";
 import { type EDocument, EDocumentEngines, EDocumentException, XmiDocumentEngine } from "../src/index.ts";
-import { fixture, list, memoryWith, registerLibrary, stored, text } from "./fixtures.ts";
+import { COVER_DIGEST, fixture, library, list, memoryWith, registerLibrary, stored, text } from "./fixtures.ts";
 
 before(registerLibrary);
 
-async function setUp(files: Record<string, Uint8Array> = { "Library.library": fixture("Library.library") }) {
+async function setUp(files: Record<string, Uint8Array> = library()) {
   const memory = await memoryWith(files);
   const engine = new XmiDocumentEngine({ memory });
   const engines = new EDocumentEngines();
@@ -166,9 +166,18 @@ test("EDOC-103 New asks before replacing a stored document, and replaces it only
 test("WEB-04 New stores a new document", async () => {
   const { memory, engines } = await setUp();
   const source = await engines.open("mem:/Library.library");
-  const created = await engines.create("mem:/New.library", source.root);
+  const empty = await (await setUp({ "Other.library": fixture("Library.library") })).engines.open("mem:/Other.library");
+  await rejects(engines.create("mem:/Lost.library", source.root, { contentSource: empty.attachments }), "EDOC-404");
+  assert.equal(await memory.exists(URI.createURI("mem:/Lost.library")), false, "nothing written without the content");
+  const created = await engines.create("mem:/New.library", source.root, { contentSource: source.attachments });
   assert.equal(created.displayName, "New");
   assert.match(await stored(memory, "New.library"), /<library:Library /);
+  assert.equal(await stored(memory, `New.library.attachments/${COVER_DIGEST}`), "not really a PNG");
+  // Without a content source, such as from a browser Vellum document, the values are kept as they are.
+  const other = await (await setUp({ "Other.library": fixture("Library.library") })).engines.open("mem:/Other.library");
+  await engines.create("mem:/Kept.library", other.root);
+  assert.match(await stored(memory, "Kept.library"), /cover="sha256:9d2438/);
+  assert.equal(await memory.exists(URI.createURI(`mem:/Kept.library.attachments/${COVER_DIGEST}`)), false);
 });
 
 test("WEB-04 http(s) documents open read-only, and Save fails with EDOC-402", async () => {

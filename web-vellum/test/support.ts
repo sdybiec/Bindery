@@ -35,6 +35,7 @@ import {
   type VellumBlobs,
   type VellumContent,
   VellumDocumentEngine,
+  type VellumDocumentEngineOptions,
   type VellumWorkspace,
 } from "../src/index.ts";
 import { LIBRARY, library, memoryWith } from "../../web/test/fixtures.ts";
@@ -146,6 +147,7 @@ export class Browser {
       metamodel?: string | null;
       realtime?: MemoryRealtimeServer;
       blobs?: boolean | ((server: string) => VellumBlobs);
+      vellum?: Partial<VellumDocumentEngineOptions>;
     } = {},
   ) {
     const memory = await memoryWith(library());
@@ -161,6 +163,7 @@ export class Browser {
       watch: options.realtime === undefined ? undefined : (_server, project, onVersion) => this.watch(options.realtime!, project, onVersion),
       blobs,
       content: blobs === undefined ? undefined : (server, project) => this.content(server, project),
+      ...options.vellum,
     });
     const engines = new EDocumentEngines();
     engines.register(xmi);

@@ -41,7 +41,14 @@ export { MemoryContentStore, VellumAttachments, type VellumBlobs, type VellumCon
  * `@vellum/sapwood`'s `BindableWorkspace` is, so this package doesn't load the client itself.
  */
 export interface VellumWorkspace extends BindableWorkspace {
+  /**
+   * Resumes the local copy, or, when there is none, starts a local-only one from `initialBase` (as `version`); with no
+   * `initialBase` and no local copy it fails.
+   */
+  open(initialBase?: unknown, initialVersion?: string): Promise<void>;
   checkout(): Promise<void>;
+  /** Drops the local copy and its pending operations. */
+  forget(): Promise<void>;
   baseVersion(): Promise<string>;
   /** The operations the server hasn't received, in Vellum's wire form. */
   pending(): Promise<unknown[]>;
@@ -84,6 +91,47 @@ export interface VellumDocumentEngineOptions {
    * in memory, and content saved but not committed is lost when the page goes.
    */
   content?(server: string, project: string): VellumContent | Promise<VellumContent>;
+  /**
+   * Whether Open checks a model out when there is no local copy: `true` unless set. With it off, Open of a model with
+   * no local copy fails with EDOC-108, and `checkout` checks it out. {@link VellumOptions} sets it for one call.
+   */
+  readonly checkoutOnOpen?: boolean;
+  /**
+   * Whether New shares the new project: `true` unless set. With it off, New makes a project that exists only in the
+   * local workspace, and `share` publishes it. {@link VellumOptions} sets it for one call.
+   */
+  readonly shareOnNew?: boolean;
+  /**
+   * Where the engine keeps the metamodel of each project that exists only locally, so Open finds it without the
+   * server. In memory unless given, so a local-only project then reopens only until the page is reloaded.
+   */
+  readonly localMetamodels?: VellumLocalMetamodels;
+}
+
+/** The metamodel namespace URI of each local-only project, by server and project. */
+export interface VellumLocalMetamodels {
+  get(server: string, project: string): string | null | undefined | Promise<string | null | undefined>;
+  set(server: string, project: string, nsUri: string | null): void | Promise<void>;
+}
+
+/** Options for one Vellum Open or New, as the desktop's `OPTION_CHECKOUT_ON_OPEN` and `OPTION_SHARE_ON_NEW`. */
+export interface VellumOptions extends EDocumentOptions {
+  readonly checkoutOnOpen?: boolean;
+  readonly shareOnNew?: boolean;
+}
+
+/** The version a local-only project's copy is based on until it's shared. */
+const LOCAL_VERSION = "local";
+
+class MemoryLocalMetamodels implements VellumLocalMetamodels {
+  readonly #map = new Map<string, string>();
+  get(server: string, project: string): string | undefined {
+    return this.#map.get(`${server}\u0000${project}`);
+  }
+  set(server: string, project: string, nsUri: string | null): void {
+    if (nsUri === null) this.#map.delete(`${server}\u0000${project}`);
+    else this.#map.set(`${server}\u0000${project}`, nsUri);
+  }
 }
 
 /** A version a server announced for a project's branch. */
@@ -111,11 +159,13 @@ export class VellumDocumentEngine implements EDocumentEngine {
   readonly id = "vellum";
   readonly schemes: readonly string[] = ["vellum"];
   readonly #options: VellumDocumentEngineOptions;
+  readonly #local: VellumLocalMetamodels;
   /** Content kept in memory for each project, when the app gives no stores. */
   readonly #memory = new Map<string, VellumContent>();
 
   constructor(options: VellumDocumentEngineOptions) {
     this.#options = options;
+    this.#local = options.localMetamodels ?? new MemoryLocalMetamodels();
   }
 
   canHandle(uri: string): boolean {
@@ -135,34 +185,104 @@ export class VellumDocumentEngine implements EDocumentEngine {
     return { server, project };
   }
 
-  /** New: shares a new project seeded with `root` (EDOC-103 when the server already has the project). */
-  async create(uri: string, root: EObject, options: EDocumentOptions = {}): Promise<EDocument> {
+  /**
+   * New: shares a new project seeded with `root` (EDOC-103 when the server already has the project). With sharing on
+   * New off, makes a project that exists only in the local workspace, without the server, asking first (EDOC-103) if
+   * a local copy is already there; `share` publishes it.
+   */
+  async create(uri: string, root: EObject, options: VellumOptions = {}): Promise<EDocument> {
     const { server, project } = this.address(uri);
     const workspace = await this.workspaceFor(server, project);
     const seeded = newResource(uri);
     seeded.contents.add(root);
-    let files: unknown[] = [];
+    const pkg = root.eClass().ePackage!;
     const attachments = await this.attachmentsFor(
       { displayName: displayName(uri), isReadOnly: false, roots: () => [root] },
       server,
       project,
       options.contentSource,
     );
+    let files: unknown[] = [];
+    if (options.shareOnNew ?? this.#options.shareOnNew ?? true) {
+      if (attachments !== undefined) {
+        try {
+          files = await attachments.shareContent([root], options.contentSource === undefined, displayName(uri));
+        } catch (e) {
+          throw failure(e, uri, server);
+        }
+      }
+      await shareAs(workspace, seeded, uri, server, files);
+      return this.#bind(uri, server, project, workspace, pkg, options);
+    }
+    if (await hasLocalCopy(workspace)) {
+      await askToReplace(uri, options);
+      await workspace.forget();
+    }
     if (attachments !== undefined) {
+      files = await attachments.keepLocally([root], options.contentSource === undefined, displayName(uri));
+    }
+    try {
+      await workspace.open({ elements: [...projectOf(seeded).elements, ...files] }, LOCAL_VERSION);
+    } catch (e) {
+      throw failure(e, uri, server);
+    }
+    await this.#local.set(server, project, pkg.nsURI);
+    return this.#bind(uri, server, project, workspace, pkg, options);
+  }
+
+  /**
+   * Open: resumes the workspace's local copy with its saved changes pending, or checks the project out. With
+   * checking out on Open off, a model with no local copy fails with EDOC-108. A local-only project opens without the
+   * server.
+   */
+  async open(uri: string, options: VellumOptions = {}): Promise<EDocument> {
+    const { server, project } = this.address(uri);
+    const workspace = await this.workspaceFor(server, project);
+    if (!(options.checkoutOnOpen ?? this.#options.checkoutOnOpen ?? true)) {
+      if (!(await hasLocalCopy(workspace))) {
+        throw new EDocumentException(EDocumentError.NO_LOCAL_COPY, { uri: displayName(uri), server });
+      }
+    }
+    const pkg = await this.#packageOf(uri, server, project);
+    try {
+      await workspace.checkout();
+    } catch (e) {
+      throw failure(e, uri, server);
+    }
+    return this.#bind(uri, server, project, workspace, pkg, options);
+  }
+
+  /**
+   * Checkout: checks the model out from the server into the local workspace and opens it. A local copy already
+   * there is replaced, with its saved changes, after asking (EDOC-103).
+   */
+  async checkout(uri: string, options: VellumOptions = {}): Promise<EDocument> {
+    const { server, project } = this.address(uri);
+    const workspace = await this.workspaceFor(server, project);
+    if (await hasLocalCopy(workspace)) {
+      await askToReplace(uri, options);
+      await workspace.forget();
+      await this.#local.set(server, project, null);
+    }
+    const pkg = await this.#packageOf(uri, server, project);
+    try {
+      await workspace.checkout();
+    } catch (e) {
+      throw failure(e, uri, server);
+    }
+    return this.#bind(uri, server, project, workspace, pkg, options);
+  }
+
+  /** The package a project's model is read against: a local-only project's as kept, else the server's (EDOC-201). */
+  async #packageOf(uri: string, server: string, project: string): Promise<EPackage> {
+    let nsUri = (await this.#local.get(server, project)) ?? null;
+    if (nsUri === null) {
       try {
-        files = await attachments.shareContent([root], options.contentSource === undefined, displayName(uri));
+        nsUri = await this.#options.metamodel(server, project);
       } catch (e) {
         throw failure(e, uri, server);
       }
     }
-    await shareAs(workspace, seeded, uri, server, files);
-    return this.#bind(uri, server, project, workspace, root.eClass().ePackage, options);
-  }
-
-  /** Open: checks the project out, or resumes the workspace's local copy with its saved changes pending. */
-  async open(uri: string, options: EDocumentOptions = {}): Promise<EDocument> {
-    const { server, project } = this.address(uri);
-    const nsUri = await this.#options.metamodel(server, project);
     const pkg = nsUri === null ? null : globalRegistry.getEPackage(nsUri);
     if (pkg === null || pkg === undefined) {
       throw new EDocumentException(EDocumentError.UNKNOWN_CONTENT_TYPE, {
@@ -170,13 +290,17 @@ export class VellumDocumentEngine implements EDocumentEngine {
         nsUri: nsUri ?? "(none recorded)",
       });
     }
-    const workspace = await this.workspaceFor(server, project);
-    try {
-      await workspace.checkout();
-    } catch (e) {
-      throw failure(e, uri, server);
-    }
-    return this.#bind(uri, server, project, workspace, pkg, options);
+    return pkg;
+  }
+
+  /** @internal Whether a project exists only in the local workspace, not yet shared. */
+  async isLocalOnly(server: string, project: string): Promise<boolean> {
+    return (await this.#local.get(server, project)) != null;
+  }
+
+  /** @internal Forgets that a project is local-only, once it's shared. */
+  async shared(server: string, project: string): Promise<void> {
+    await this.#local.set(server, project, null);
   }
 
   /** A workspace for another project of a server, for Save As.... */
@@ -252,6 +376,7 @@ export class VellumDocumentEngine implements EDocumentEngine {
       throw new EDocumentException(EDocumentError.MISSING_ROOT, { uri: displayName(uri) });
     }
     const document = new VellumDocument(this, uri, server, project, workspace, binding, pkg, options.readOnly === true);
+    document.localOnly = await this.isLocalOnly(server, project);
     document.attachments = await this.attachmentsFor(document.attachmentsHost, server, project, options.contentSource);
     await document.loadStates();
     return document;
@@ -278,6 +403,8 @@ export class VellumDocument implements EDocument {
   /** The elements the last Update or Sync conflicted over, until resolved (SH-09). */
   #conflictIds = new Set<string>();
   #watch: VellumWatch | null = null;
+  /** @internal Whether the project exists only in the local workspace, until `share` publishes it. */
+  localOnly = false;
   #announced: string | null = null;
   #outOfDate = false;
   /** The document's attachment content (SH-05), when the engine has a blob store. */
@@ -370,6 +497,11 @@ export class VellumDocument implements EDocument {
   /** The number of elements the last Update or Sync conflicted over, until they're resolved (SH-09). */
   get conflictCount(): number {
     return this.#conflicts;
+  }
+
+  /** Whether the project exists only in the local workspace: New with sharing off made it, and it isn't shared yet. */
+  get isShared(): boolean {
+    return !this.localOnly;
   }
 
   /** Whether the workspace holds changes the server hasn't received, saved or committed by Update. */
@@ -493,6 +625,93 @@ export class VellumDocument implements EDocument {
     } catch (e) {
       throw new EDocumentException(EDocumentError.UNREADABLE, { uri: displayName(uri), detail: detailOf(e) }, { cause: e });
     }
+    await this.#rebind(binding, workspace, uri, server, project);
+  }
+
+  /**
+   * Share: publishes a document that exists only locally to the server as its project's first version, saving it
+   * first. If the server already has the project, asks (EDOC-103), then commits the document as that project's next
+   * version. A shared document has nothing to share. On failure the local copy keeps the document as saved.
+   */
+  async share(options: EDocumentOptions = {}): Promise<void> {
+    this.#mustBeOpen();
+    this.#mustBeWritable();
+    if (!this.localOnly) {
+      return;
+    }
+    await this.#record();
+    this.#saved();
+    const workspace = this.#workspace;
+    // The local copy as saved, with the File nodes naming its attachment content, which goes to the server first.
+    const model = (await workspace.project()) as { elements: unknown[] };
+    const named = namedDigests(model);
+    try {
+      await this.attachments?.upload(named);
+    } catch (e) {
+      throw failure(e, this.#uri, this.#server);
+    }
+    const message = `Shared ${this.displayName}`;
+    const keepLocal = async (): Promise<void> => {
+      await workspace.forget();
+      await workspace.open(model, LOCAL_VERSION);
+    };
+    try {
+      await workspace.forget();
+      await workspace.share(model, message);
+    } catch (e) {
+      await keepLocal();
+      if (kindOf(e) !== "ConflictError") {
+        throw failure(e, this.#uri, this.#server);
+      }
+      const exists = new EDocumentException(EDocumentError.ALREADY_EXISTS, { uri: this.displayName }, { cause: e });
+      if (options.confirm === undefined || !(await options.confirm(exists.diagnostic))) {
+        throw exists;
+      }
+      await this.#shareOnto(model, message, keepLocal);
+      await this.attachments?.sent(named);
+      return;
+    }
+    await this.attachments?.sent(named);
+    await this.engine.shared(this.#server, this.#project);
+    this.localOnly = false;
+    await this.loadStates();
+    this.#stopWatching();
+    this.#startWatching();
+  }
+
+  /**
+   * Commits `model` as the next version of the project the server already has: one batch that deletes what the
+   * server's latest version holds and creates the document's elements, so the version is the document as it is.
+   */
+  async #shareOnto(model: { elements: unknown[] }, message: string, keepLocal: () => Promise<void>): Promise<void> {
+    const workspace = this.#workspace;
+    let binding: SapwoodBinding;
+    try {
+      await workspace.forget();
+      await workspace.checkout();
+      const theirs = (await workspace.project()) as { elements: unknown[] };
+      await workspace.edit([
+        { op: "createDelete", isDelete: true, elements: theirs.elements },
+        { op: "createDelete", isDelete: false, elements: model.elements },
+      ]);
+      await workspace.commit(message, { withChanges: true });
+      binding = await SapwoodBinding.open(newResource(this.#uri), this.#pkg, workspace);
+    } catch (e) {
+      await keepLocal();
+      throw failure(e, this.#uri, this.#server);
+    }
+    await this.engine.shared(this.#server, this.#project);
+    this.localOnly = false;
+    await this.#rebind(binding, workspace, this.#uri, this.#server, this.#project);
+  }
+
+  async #rebind(
+    binding: SapwoodBinding,
+    workspace: VellumWorkspace,
+    uri: string,
+    server: string,
+    project: string,
+  ): Promise<void> {
     const old = this.#binding;
     this.#stopWatching();
     old.dispose();
@@ -533,6 +752,7 @@ export class VellumDocument implements EDocument {
   async commit(message: string): Promise<void> {
     this.#mustBeOpen();
     this.#mustBeWritable();
+    this.#mustBeShared();
     await this.#record();
     this.#saved();
     if (!(await this.#workspace.hasPending())) {
@@ -562,6 +782,7 @@ export class VellumDocument implements EDocument {
   async update(): Promise<void> {
     this.#mustBeOpen();
     this.#mustBeWritable();
+    this.#mustBeShared();
     await this.#record();
     this.#saved();
     let status: string;
@@ -579,6 +800,8 @@ export class VellumDocument implements EDocument {
 
   /** Sync (SH-04): Update, then Commit if the update didn't conflict. */
   async sync(message: string): Promise<void> {
+    this.#mustBeOpen();
+    this.#mustBeShared();
     await this.update();
     await this.commit(message);
   }
@@ -764,6 +987,12 @@ export class VellumDocument implements EDocument {
     }
   }
 
+  #mustBeShared(): void {
+    if (this.localOnly) {
+      throw new EDocumentException(EDocumentError.NOT_SHARED, { uri: this.displayName, server: this.#server });
+    }
+  }
+
   #mustBeWritable(): void {
     if (this.isReadOnly) {
       throw new EDocumentException(EDocumentError.READ_ONLY, { uri: this.displayName });
@@ -795,6 +1024,24 @@ async function shareAs(
       throw new EDocumentException(EDocumentError.ALREADY_EXISTS, { uri: displayName(uri) }, { cause: e });
     }
     throw failure(e, uri, server);
+  }
+}
+
+/** Whether the workspace has a local copy: opening it with no initial base fails when there is none. */
+async function hasLocalCopy(workspace: VellumWorkspace): Promise<boolean> {
+  try {
+    await workspace.open();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Asks before replacing a local copy (EDOC-103); without a yes, fails with it. */
+async function askToReplace(uri: string, options: EDocumentOptions): Promise<void> {
+  const exists = new EDocumentException(EDocumentError.ALREADY_EXISTS, { uri: displayName(uri) });
+  if (options.confirm === undefined || !(await options.confirm(exists.diagnostic))) {
+    throw exists;
   }
 }
 

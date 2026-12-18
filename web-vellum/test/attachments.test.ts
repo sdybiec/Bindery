@@ -12,7 +12,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { EObject } from "@emf-sapwood/core";
 import { SetCommand } from "@emf-sapwood/edit";
 import { type EDocument, EDocumentAttachment, EDocumentException } from "@humanfactor/bindery-web";
-import type { VellumBlobs, VellumDocument } from "../src/index.ts";
+import { copyOf, type VellumBlobs, type VellumDocument } from "../src/index.ts";
+import { namedDigests } from "../src/attachments.ts";
 import { Browser, newServer, registerLibrary } from "./support.ts";
 import { COVER, COVER_DIGEST, LOG, LOG_DIGEST, stored, text } from "../../web/test/fixtures.ts";
 
@@ -193,5 +194,36 @@ describe("Vellum attachments in the browser", () => {
     expect(blobs.count).toBe(0);
     expect(namedOnServer(servers)).toEqual([]);
     expect((book(document).eGet("cover") as EDocumentAttachment).digest).toBe(COVER_DIGEST);
+  });
+});
+
+describe("Vellum attachments in a local-only document", () => {
+  it("SH-05 New with sharing off keeps the content on the device; Share uploads it and names it on the server", async () => {
+    const { ana, bob, blobs, servers } = setUp();
+    const app = await ana.engines({ blobs: true, vellum: { shareOnNew: false } });
+    const source = await app.engines.open("mem:/Library.library");
+    const document = (await app.vellum.create(URI, copyOf(source.root), {
+      contentSource: source.attachments,
+    })) as VellumDocument;
+    // From New on, the local copy names the model's content with File nodes, and holds it on the device.
+    const local = await app.vellum.workspaceFor(SERVER, "library");
+    await local.open();
+    expect([...namedDigests(await local.project())].sort()).toEqual([COVER_DIGEST, LOG_DIGEST].sort());
+    expect(blobs.has(COVER_DIGEST)).toBe(false);
+    expect(await bytesOf(await document.attachments!.read(book(document).eGet("cover") as EDocumentAttachment))).toBe(
+      text(COVER),
+    );
+    const photo = await document.attachments!.create(new Blob([PHOTO]), "image/png", "photo.png");
+    setCover(document, photo, 1);
+    await document.save();
+    expect(blobs.has(photo.digest)).toBe(false);
+
+    await document.share();
+    expect(blobs.has(COVER_DIGEST) && blobs.has(LOG_DIGEST) && blobs.has(photo.digest)).toBe(true);
+    expect(namedOnServer(servers)).toEqual([COVER_DIGEST, LOG_DIGEST, photo.digest].sort());
+    const theirs = await (await bob.engines({ blobs: true })).engines.open(URI);
+    expect(await bytesOf(await theirs.attachments!.read(book(theirs, 1).eGet("cover") as EDocumentAttachment))).toBe(
+      text(PHOTO),
+    );
   });
 });

@@ -87,17 +87,21 @@ The browser's Vellum engine, `VellumDocumentEngine`, short ID `vellum`, keeps do
 
 | Action | Behavior |
 | --- | --- |
-| New | Shares a new project seeded with the root (`share`). Fails with EDOC-103 if the server already has the project. |
-| Open | Checks the project out, or resumes the workspace's copy with its saved changes pending (`checkout`). Fails with EDOC-101 if the server has no such project, and EDOC-601 if the server can't be reached. |
+| New | Shares a new project seeded with the root (`share`). Fails with EDOC-103 if the server already has the project. With sharing on New off, makes a project only the local workspace has instead (Checkout and Share, below). |
+| Open | Checks the project out, or resumes the workspace's copy with its saved changes pending (`checkout`). Fails with EDOC-101 if the server has no such project, and EDOC-601 if the server can't be reached. With checking out on Open off, a model with no local copy fails with EDOC-108. A project only the local workspace has opens without the server. |
+| Checkout | `checkout(uri)` on the engine checks the model out from the server and opens it. A local copy already there is replaced, with its saved changes, after asking (EDOC-103). |
+| Share | `share()` on a document only the local workspace has saves it, uploads its waiting attachment content, then publishes it, with the File nodes that name that content, as its project's first version. If the server already has the project, asks (EDOC-103), then commits the document as that project's next version: one batch deletes what the latest version holds and creates the document's elements. If sharing fails, the local copy keeps the document as saved. A shared document has nothing to share. |
 | Save | Hands the edits made since the last Save to the workspace (`record`), which keeps them pending in its durable store; commits nothing, so it works without the server. |
 | Save As... | Shares the model as it is now, unsaved changes included, as a new project on the same server; the document then is that project, with a new root, resource and editing domain, and no undo history. The original project's workspace keeps its last save. Fails with EDOC-102 for another server's URI (that is Save On...) and EDOC-103 for a project the server already has. |
 | Save On... | As for XMI: a copy made by the target engine's New, opened as its own document. A Vellum document saved on to an XMI URI writes the same XMI as the document it was shared from (WEB-03). |
 | Close | As on the desktop: Close with Discard hands nothing to the workspace, so the next Open resumes the last save with its changes pending. |
-| Commit | Saves, then sends what is pending as a new version. A stale base fails with EDOC-703: Update or Sync first. Does nothing when there's nothing to send. |
+| Commit | Saves, then sends what is pending as a new version. A stale base fails with EDOC-703: Update or Sync first. Does nothing when there's nothing to send. Commit, Update and Sync of a document that isn't shared fail with EDOC-706. |
 | Update | Saves, then brings in the server's newer versions. Changes to different elements merge; a conflict leaves the model as it was and fails with EDOC-702, and `conflictCount` says how many elements conflict. |
 | Sync | Update, then Commit. |
 
 After Commit, Update, Sync or Resolve, the model may have changed under earlier commands, so the undo history is emptied.
+
+**Checkout and Share.** As on the desktop (02-engines.md, Vellum engine, Checkout and Share), Open checks a model out when there is no local copy and New shares the new project unless the app turns either off: the engine options `checkoutOnOpen` and `shareOnNew`, both `true` unless set, and the same names in the options of one Open or New (`VellumOptions`). With sharing on New off, New makes a project only the local workspace has, asking first (EDOC-103) if a local copy is already there, and keeps the model's attachment content waiting on the device with File nodes naming it, as Save does; Save, Close and Open work on it without the server, `isShared` is false, and Commit, Update and Sync fail with EDOC-706 until `share()` publishes it. Open finds such a project's metamodel without the server: the engine keeps it in `localMetamodels`, which the app gives to keep it across page loads (in IndexedDB, say); without it the engine keeps it in memory, so after a reload Open asks the server, which has none, and fails with EDOC-201.
 
 **Conflict resolution (SH-09).** Update and Sync use Vellum's `AbortOnHardConflict` policy by default, so a conflict is the user's to decide; an app can choose another policy. `resolve("KEEP_MINE")` or `resolve("KEEP_THEIRS")` merges the server's newer versions in, keeping mine or theirs for every conflict at once. Choosing element by element, as the desktop's Resolve Conflicts does, isn't in the browser yet: Vellum's browser workspace resolves by policy only.
 
@@ -117,4 +121,4 @@ After Commit, Update, Sync or Resolve, the model may have changed under earlier 
 
 **Errors.** `@vellum/client` reports failures by kind, and the engine maps them: not found to EDOC-101, sign-in needed to EDOC-501, access denied to EDOC-502, a stale base to EDOC-703, a network failure or an unavailable server to EDOC-601, and anything else to EDOC-401 with Vellum's reason.
 
-**Not in the browser yet.** Checkout and Share as separate steps, upgrading (SPI-05), and model segments other than the project.
+**Not in the browser yet.** Upgrading (SPI-05), and model segments other than the project.

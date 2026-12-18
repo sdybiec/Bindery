@@ -10,6 +10,5 @@ bin/
 Thumbs.db
 .idea/
 *.iml
-.emfstore-ng/
 .tessera/
 .sapwood/

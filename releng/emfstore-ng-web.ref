@@ -3,5 +3,6 @@
 # builds them, and the engine they run, from this commit into .emfstore-ng/, where web-vellum/package.json links
 # them by path. Change it to take a fix from EMFStore-NG; if the packages are ever published, web-vellum takes them
 # from the registry and this file goes.
-# EMFStore-NG main, with pull request 53 (@vellum/sapwood on Sapwood 0.2.0).
+# EMFStore-NG main, with pull requests 52 (File nodes beside a Sapwood model and longs on the wire, for attachments,
+# SH-05) and 53 (@vellum/sapwood on Sapwood 0.2.0).
 146773171eafdbccf6d5224231057782a4adcbe1

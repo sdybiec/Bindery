@@ -29,6 +29,7 @@ import { type BindableWorkspace, projectOf, SapwoodBinding } from "@vellum/sapwo
  */
 export interface VellumWorkspace extends BindableWorkspace {
   checkout(): Promise<void>;
+  baseVersion(): Promise<string>;
   share(initial: unknown, message?: string): Promise<{ version: string }>;
   conflicts(): Promise<readonly { local: readonly unknown[]; incoming: readonly unknown[] }[]>;
   resolve(policy: string, options: { withChanges: true }): Promise<{ status: string; changes?: unknown }>;
@@ -50,6 +51,24 @@ export interface VellumDocumentEngineOptions {
   metamodel(server: string, project: string): string | null | Promise<string | null>;
   /** The merge policy Update and Sync use: `AbortOnHardConflict` by default, so a conflict is the user's (SH-09). */
   readonly policy?: string;
+  /**
+   * Watches a project's version events, as `@vellum/client`'s `VersionEventStream` delivers them, calling `onVersion`
+   * for each, until the returned watch is closed. Without it, documents aren't told of other users' commits.
+   */
+  watch?(server: string, project: string, onVersion: (event: VersionAnnouncement) => void): VellumWatch;
+  /** The branch documents work on, whose announcements count: Vellum's default branch, `trunk`, unless set. */
+  readonly branch?: string;
+}
+
+/** A version a server announced for a project's branch. */
+export interface VersionAnnouncement {
+  readonly branch: string;
+  readonly version: string;
+}
+
+/** A watch on a project's version events. */
+export interface VellumWatch {
+  close(): void;
 }
 
 /** How Resolve settles every conflict of the last Update or Sync (SH-09): keep mine, or keep theirs. */
@@ -131,6 +150,19 @@ export class VellumDocumentEngine implements EDocumentEngine {
     return this.#options.policy ?? "AbortOnHardConflict";
   }
 
+  /** Watches a project for its document, if the app gave the engine a way to (05-browser.md, Change notification). */
+  watch(server: string, project: string, onVersion: (version: string) => void): VellumWatch | null {
+    if (this.#options.watch === undefined) {
+      return null;
+    }
+    const branch = this.#options.branch ?? "trunk";
+    return this.#options.watch(server, project, (event) => {
+      if (event.branch === branch) {
+        onVersion(event.version);
+      }
+    });
+  }
+
   async #bind(
     uri: string,
     server: string,
@@ -169,6 +201,9 @@ export class VellumDocument implements EDocument {
   #open = true;
   #dirty = false;
   #conflicts = 0;
+  #watch: VellumWatch | null = null;
+  #announced: string | null = null;
+  #outOfDate = false;
 
   constructor(
     engine: VellumDocumentEngine,
@@ -189,6 +224,7 @@ export class VellumDocument implements EDocument {
     this.#pkg = pkg;
     this.isReadOnly = readOnly;
     this.#domain = this.#domainFor(binding.resource);
+    this.#startWatching();
   }
 
   /** The editing domain over the document's resource; Save As... gives the document a new one. */
@@ -232,6 +268,14 @@ export class VellumDocument implements EDocument {
 
   get isSaveNeeded(): boolean {
     return this.#open && this.commandStack.isSaveNeeded;
+  }
+
+  /**
+   * Whether the server announced a version of the project that the document isn't based on, such as another user's
+   * commit, and Update or Sync hasn't brought it in yet (05-browser.md, Change notification).
+   */
+  get isOutOfDate(): boolean {
+    return this.#outOfDate;
   }
 
   /** The number of elements the last Update or Sync conflicted over, until they're resolved (SH-09). */
@@ -281,6 +325,7 @@ export class VellumDocument implements EDocument {
       throw new EDocumentException(EDocumentError.UNREADABLE, { uri: displayName(uri), detail: detailOf(e) }, { cause: e });
     }
     const old = this.#binding;
+    this.#stopWatching();
     old.dispose();
     this.commandStack.flush();
     old.resource.unload();
@@ -292,6 +337,8 @@ export class VellumDocument implements EDocument {
     this.#project = project;
     this.#conflicts = 0;
     this.#saved();
+    this.#startWatching();
+    await this.#checkOutOfDate();
   }
 
   /** Save On...: a copy at `uri`, made by `target` (New there), opened as its own document. This one is unchanged. */
@@ -321,6 +368,7 @@ export class VellumDocument implements EDocument {
       throw failure(e, this.#uri, this.#server);
     }
     this.#changedFromServer();
+    await this.#checkOutOfDate();
   }
 
   /**
@@ -339,6 +387,7 @@ export class VellumDocument implements EDocument {
       throw failure(e, this.#uri, this.#server);
     }
     this.#changedFromServer();
+    await this.#checkOutOfDate();
     await this.#settled(status);
   }
 
@@ -364,6 +413,7 @@ export class VellumDocument implements EDocument {
     }
     await this.#binding.reload();
     this.#changedFromServer();
+    await this.#checkOutOfDate();
     await this.#settled(out.status);
   }
 
@@ -384,6 +434,7 @@ export class VellumDocument implements EDocument {
       }
     }
     this.#open = false;
+    this.#stopWatching();
     this.#binding.dispose();
     this.commandStack.flush();
     this.#binding.resource.unload();
@@ -422,6 +473,40 @@ export class VellumDocument implements EDocument {
     this.commandStack.flush();
     this.commandStack.saveIsDone();
     this.#checkDirty();
+  }
+
+  #startWatching(): void {
+    this.#announced = null;
+    this.#watch = this.engine.watch(this.#server, this.#project, (version) => {
+      this.#announced = version;
+      void this.#checkOutOfDate();
+    });
+  }
+
+  #stopWatching(): void {
+    this.#watch?.close();
+    this.#watch = null;
+  }
+
+  /** Out of date while the last version announced isn't the one the workspace is based on. */
+  async #checkOutOfDate(): Promise<void> {
+    if (!this.#open) {
+      return;
+    }
+    let outOfDate = false;
+    if (this.#announced !== null) {
+      try {
+        outOfDate = this.#announced !== (await this.#workspace.baseVersion());
+      } catch {
+        return; // best effort: the next announcement, Update or Sync looks again
+      }
+    }
+    if (outOfDate !== this.#outOfDate && this.#open) {
+      this.#outOfDate = outOfDate;
+      for (const listener of [...this.#listeners]) {
+        listener.serverChanged?.(this);
+      }
+    }
   }
 
   /** Counts the conflicts an update stopped on, and fails with EDOC-702 if there are any. */

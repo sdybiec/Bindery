@@ -18,13 +18,16 @@ import {
   loopback,
   MemoryPendingLogStore,
   MemoryWorkspaceStore,
+  Realtime,
   serveEngine,
+  VellumTransport,
+  VersionEventStream,
   WORKSPACE_HOST_MUTATING_METHODS,
   WorkspaceClient,
   workspaceFacade,
   WorkspaceHost,
 } from "@vellum/client";
-import { type EngineBundle, MemoryVellumServer } from "@vellum/testkit";
+import { type EngineBundle, MemoryRealtimeServer, MemoryVellumServer } from "@vellum/testkit";
 import { loadEngineBundle } from "@vellum/testkit/engine";
 import { EDocumentEngines, XmiDocumentEngine } from "@humanfactor/bindery-web";
 import { VellumDocumentEngine, type VellumWorkspace } from "../src/index.ts";
@@ -98,17 +101,46 @@ export class Browser {
     return workspaceFacade(new WorkspaceClient(main)) as unknown as VellumWorkspace;
   }
 
+  /**
+   * Version events for a server's projects, through @vellum/client's own Realtime and VersionEventStream, over the
+   * testkit's in-memory realtime server: only the stream ticket's HTTP call is answered here.
+   */
+  watch(realtime: MemoryRealtimeServer, project: string, onVersion: (event: { branch: string; version: string }) => void) {
+    const transport = new VellumTransport({
+      baseUrl: "https://vellum.example",
+      fetch: async () => new Response(JSON.stringify({ ticket: `ticket-${++tokens}`, expiresInSeconds: 60 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    });
+    const client = new Realtime(transport, realtime.factoriesFor(this.author));
+    return VersionEventStream.open(client, project, { onEvent: onVersion });
+  }
+
   /** The engines this browser's app registers: XMI in memory, with the library fixture, and Vellum. */
-  async engines(options: { metamodel?: string | null } = {}) {
+  async engines(options: { metamodel?: string | null; realtime?: MemoryRealtimeServer } = {}) {
     const memory = await memoryWith({ "Library.library": fixture("Library.library") });
     const xmi = new XmiDocumentEngine({ memory });
     const vellum = new VellumDocumentEngine({
       workspace: (server, project) => this.workspace(server, project),
       metamodel: () => (options.metamodel === undefined ? LIBRARY : options.metamodel),
+      watch: options.realtime === undefined ? undefined : (_server, project, onVersion) => this.watch(options.realtime!, project, onVersion),
     });
     const engines = new EDocumentEngines();
     engines.register(xmi);
     engines.register(vellum);
     return { memory, xmi, vellum, engines };
+  }
+}
+
+/** What the server does after a commit: announces the project's new head on its version-event stream. */
+export function announce(realtime: MemoryRealtimeServer, server: MemoryVellumServer, project: string): void {
+  realtime.publishVersion({ projectId: project, branch: DEFAULT_BRANCH, version: server.head(project) });
+}
+
+/** Lets the stream mint its ticket and connect, and the document look at its base version. */
+export async function settle(): Promise<void> {
+  for (let i = 0; i < 10; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
 }

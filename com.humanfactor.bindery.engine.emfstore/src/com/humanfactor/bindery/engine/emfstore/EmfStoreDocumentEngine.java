@@ -1,0 +1,779 @@
+/*
+ * Copyright (c) 2026 Bindery contributors.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package com.humanfactor.bindery.engine.emfstore;
+
+import java.io.InputStream;
+import java.net.SocketTimeoutException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+
+import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.emfstore.client.ESLocalProject;
+import org.eclipse.emf.emfstore.client.ESRemoteProject;
+import org.eclipse.emf.emfstore.client.ESServer;
+import org.eclipse.emf.emfstore.client.ESUsersession;
+import org.eclipse.emf.emfstore.client.ESWorkspace;
+import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
+import org.eclipse.emf.emfstore.client.exceptions.ESCertificateException;
+import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
+import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
+import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
+import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
+import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.ConnectionException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidProjectIdException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
+import org.eclipse.emf.emfstore.internal.server.exceptions.UnknownSessionException;
+import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
+
+import com.humanfactor.bindery.core.EDocument;
+import com.humanfactor.bindery.core.EDocumentCredentialProvider;
+import com.humanfactor.bindery.core.EDocumentDiagnostic;
+import com.humanfactor.bindery.core.EDocumentEngine;
+import com.humanfactor.bindery.core.EDocumentEngines;
+import com.humanfactor.bindery.core.EDocumentError;
+import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.core.EDocumentNamespace;
+import com.humanfactor.bindery.core.EDocumentWarningHandler;
+import org.eclipse.emf.common.util.Monitor;
+
+/**
+ * The EMFStore engine (02-engines.md, EMFStore engine): documents are projects on EMFStore 1.9.0 servers, reached
+ * with EMFStore's client. A shared document's URI is {@code emfstore://<host>[:port]/<projectId>}, naming the
+ * project by its global ID (SPI-02).
+ * <p>
+ * EMFStore keeps one client workspace per runtime, which holds the local copy of every project (OFF-03). Save writes
+ * the local copy and commits nothing, so it works without the server; Commit, Update and Sync talk to the server
+ * (OFF-01). Open resumes the local copy when there is one, and opens it without the server when the server can't be
+ * reached.
+ */
+public final class EmfStoreDocumentEngine implements EDocumentEngine {
+
+	/** The engine's short ID. */
+	public static final String ID = "emfstore";
+
+	/**
+	 * Whether Open checks a project out when there is no local copy (02-engines.md, EMFStore engine, Checkout and
+	 * Share): a {@link Boolean}, {@code true} by default. With {@code false}, Open of a project with no local copy
+	 * fails with EDOC-108, and the application checks it out with {@link #checkout}. Overrides
+	 * {@link #setCheckoutOnOpen} for one call.
+	 */
+	public static final String OPTION_CHECKOUT_ON_OPEN = "com.humanfactor.bindery.engine.emfstore.checkoutOnOpen";
+
+	/**
+	 * Whether New shares the new project on the server (02-engines.md, EMFStore engine, Checkout and Share): a
+	 * {@link Boolean}, {@code true} by default. With {@code false}, New makes a document that exists only in the local
+	 * workspace until {@link EmfStoreDocument#share}. Overrides {@link #setShareOnNew} for one call.
+	 */
+	public static final String OPTION_SHARE_ON_NEW = "com.humanfactor.bindery.engine.emfstore.shareOnNew";
+
+	/** How often an open shared document asks its server whether a newer version exists, by default. */
+	public static final Duration DEFAULT_POLL_INTERVAL = Duration.ofMinutes(5);
+
+	/** The seconds EDOC-603 names: EMFStore's client gives up on a call after this long. */
+	static final int TIMEOUT_SECONDS = 60;
+
+	private static Path folder;
+	private static boolean started;
+
+	private final Supplier<EDocumentEngines> engines;
+	private final Map<String, Server> servers = new HashMap<>();
+	private final Map<URI, EmfStoreDocument> openDocuments = new HashMap<>();
+	private final Set<URI> serverRoots = new LinkedHashSet<>();
+	/** The user name last used on each server (SH-07), to offer when it asks again. */
+	private final Map<String, String> lastUsers = new HashMap<>();
+	/** The credential provider New or Open last gave, for the namespace and polling, whose calls take no options. */
+	private EDocumentCredentialProvider lastProvider;
+	private final EmfStoreNamespace namespace = new EmfStoreNamespace(this);
+	private boolean checkoutOnOpen = true;
+	private boolean shareOnNew = true;
+	private Duration pollInterval = DEFAULT_POLL_INTERVAL;
+	private ScheduledExecutorService poller;
+	private ScheduledFuture<?> polling;
+
+	/** Creates the engine for the shared registry; this is what the extension point does. */
+	public EmfStoreDocumentEngine() {
+		this(EDocumentEngines::getDefault);
+	}
+
+	/** @param engines the registry Save On... uses to find the target engine */
+	public EmfStoreDocumentEngine(Supplier<EDocumentEngines> engines) {
+		this.engines = engines;
+	}
+
+	// --- The local workspace ---
+
+	/**
+	 * Names the folder of EMFStore's client workspace (02-engines.md, EMFStore engine, Local workspace). EMFStore has
+	 * one client workspace per runtime and asks for its folder once, when it starts, so this must come before any
+	 * engine reaches EMFStore; by default the folder is the engine bundle's data area.
+	 *
+	 * @throws IllegalStateException if EMFStore's workspace has started
+	 */
+	public static synchronized void setWorkspaceFolder(Path folder) {
+		if (started) {
+			throw new IllegalStateException("EMFStore's client workspace has started");
+		}
+		EmfStoreDocumentEngine.folder = folder;
+	}
+
+	/** @return the folder EMFStore's client workspace is kept in */
+	static synchronized Path workspaceFolder() {
+		return folder != null ? folder : bundleDataArea();
+	}
+
+	/** @return EMFStore's client workspace, which starts on first use */
+	static ESWorkspace workspace() {
+		synchronized (EmfStoreDocumentEngine.class) {
+			started = true;
+		}
+		return ESWorkspaceProvider.INSTANCE.getWorkspace();
+	}
+
+	// --- EDocumentEngine ---
+
+	@Override
+	public String getId() {
+		return ID;
+	}
+
+	@Override
+	public String getName() {
+		return "EMFStore";
+	}
+
+	/**
+	 * Accepts {@code emfstore://<host>[:port]}, {@code .../<projectId>}, {@code .../new/<name>} and
+	 * {@code .../local/<localId>} URIs (SPI-02).
+	 */
+	@Override
+	public boolean canHandle(URI uri) {
+		return EmfStoreAddress.parse(uri) != null;
+	}
+
+	@Override
+	public EDocumentNamespace getNamespace() {
+		return namespace;
+	}
+
+	/**
+	 * The display name is the project's name, when the document is open or has a local copy; otherwise the name
+	 * New gives, or the project ID.
+	 */
+	@Override
+	public String getDisplayName(URI uri) {
+		EmfStoreAddress address = EmfStoreAddress.parse(uri);
+		if (address == null || address.kind() == EmfStoreAddress.Kind.SERVER) {
+			return EDocumentEngine.super.getDisplayName(uri);
+		}
+		if (address.kind() == EmfStoreAddress.Kind.NEW) {
+			return address.id();
+		}
+		synchronized (this) {
+			EmfStoreDocument open = openDocuments.get(address.toURI());
+			if (open != null) {
+				return open.projectName();
+			}
+		}
+		if (started) {
+			try {
+				ESLocalProject local = findLocal(address);
+				if (local != null && local.getProjectName() != null) {
+					return local.getProjectName();
+				}
+			} catch (RuntimeException e) {
+				// the ID will do
+			}
+		}
+		return address.id();
+	}
+
+	/**
+	 * Names a server, {@code emfstore://<host>[:port]}, as a root of the namespace (SPI-01), and gives the client the
+	 * certificate it trusts the server by (02-engines.md, EMFStore engine, Certificates). Servers a document was
+	 * created or opened on are roots too. Call it before the first document on the server opens; calling it again
+	 * replaces the certificate.
+	 *
+	 * @param certificate the server's X.509 certificate, PEM or DER, which this closes; or {@code null} to keep the
+	 *                    certificate the client already has for the server
+	 * @return the server's URI
+	 * @throws IllegalArgumentException if {@code certificate} isn't a certificate
+	 */
+	public synchronized URI addServer(String host, int port, InputStream certificate) {
+		EmfStoreAddress address = EmfStoreAddress.server(host, port);
+		if (EmfStoreAddress.parse(address.toURI()) == null) {
+			throw new IllegalArgumentException("Not a server address: " + host + ":" + port);
+		}
+		String alias = certificateAlias(address);
+		if (certificate != null) {
+			try (InputStream in = certificate) {
+				KeyStoreManager.getInstance().addCertificate(alias, in);
+			} catch (ESCertificateException | java.io.IOException e) {
+				throw new IllegalArgumentException("Not a certificate for " + address.serverName(), e);
+			}
+		}
+		ESServer server = findServer(address);
+		if (server == null) {
+			workspace().addServer(ESServer.FACTORY.createServer(host, port, alias));
+		} else if (!alias.equals(server.getCertificateAlias())) {
+			RunESCommand.run(() -> {
+				server.setCertificateAlias(alias);
+				return null;
+			});
+		}
+		servers.remove(address.serverName()); // a new certificate needs a new session
+		serverRoots.add(address.toURI());
+		return address.toURI();
+	}
+
+	/**
+	 * Sets whether Open checks a project out when there is no local copy, for calls that don't pass
+	 * {@link #OPTION_CHECKOUT_ON_OPEN}. {@code true} at first.
+	 */
+	public synchronized void setCheckoutOnOpen(boolean checkoutOnOpen) {
+		this.checkoutOnOpen = checkoutOnOpen;
+	}
+
+	/** @return whether Open checks a project out when there is no local copy and no option says otherwise */
+	public synchronized boolean isCheckoutOnOpen() {
+		return checkoutOnOpen;
+	}
+
+	/**
+	 * Sets whether New shares the new project on the server, for calls that don't pass {@link #OPTION_SHARE_ON_NEW}.
+	 * {@code true} at first.
+	 */
+	public synchronized void setShareOnNew(boolean shareOnNew) {
+		this.shareOnNew = shareOnNew;
+	}
+
+	/** @return whether New shares the new project when no option says otherwise */
+	public synchronized boolean isShareOnNew() {
+		return shareOnNew;
+	}
+
+	/**
+	 * Sets how often each open shared document asks its server whether a newer version exists (02-engines.md,
+	 * EMFStore engine, Change notification); {@link #DEFAULT_POLL_INTERVAL} at first. {@link Duration#ZERO} stops
+	 * asking.
+	 */
+	public synchronized void setPollInterval(Duration interval) {
+		if (interval == null || interval.isNegative()) {
+			throw new IllegalArgumentException("Not an interval: " + interval);
+		}
+		this.pollInterval = interval;
+		schedulePolling();
+	}
+
+	/** @return how often open shared documents ask their server whether a newer version exists */
+	public synchronized Duration getPollInterval() {
+		return pollInterval;
+	}
+
+	private static boolean flag(Map<String, ?> options, String key, boolean otherwise) {
+		Object value = options == null ? null : options.get(key);
+		return value instanceof Boolean b ? b : otherwise;
+	}
+
+	synchronized List<URI> servers() {
+		return new ArrayList<>(serverRoots);
+	}
+
+	/**
+	 * New (SPI-03): creates a project named by {@code emfstore://<host>[:port]/new/<name>} in the local workspace,
+	 * holding a copy of {@code root}, and shares it (OFF-01, Share). The document's URI then names the project by
+	 * the global ID the server gave it. When sharing on New is off ({@link #OPTION_SHARE_ON_NEW}), the project
+	 * exists only in the local workspace until {@link EmfStoreDocument#share}, and its URI is
+	 * {@code emfstore://<host>[:port]/local/<localId>}. Project names need not be unique, so New never replaces a
+	 * project.
+	 *
+	 * @throws EDocumentException EDOC-102 if {@code uri} doesn't name a new project; EDOC-501, EDOC-502, EDOC-601 or
+	 *                            EDOC-603 if the server can't be used, and nothing is left in the local workspace;
+	 *                            EDOC-401 otherwise
+	 */
+	@Override
+	public EDocument create(URI uri, EObject root, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
+		if (root == null) {
+			throw new IllegalArgumentException("A new document needs a root element");
+		}
+		EmfStoreAddress address = EmfStoreAddress.parse(uri);
+		if (address == null || address.kind() != EmfStoreAddress.Kind.NEW) {
+			throw diagnostic(EDocumentError.INVALID_URI, uri).value("engine", getName()).toException();
+		}
+		EmfStoreDocument document = createProject(address, EcoreUtil.copy(root), options, monitor);
+		synchronized (this) {
+			opened(document);
+		}
+		return document;
+	}
+
+	/** Creates and, unless sharing on New is off, shares a project holding {@code root}; not registered as open. */
+	EmfStoreDocument createProject(EmfStoreAddress address, EObject root, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
+		boolean share = flag(options, OPTION_SHARE_ON_NEW, isShareOnNew());
+		Server server = share ? signIn(address, options) : null;
+		ESLocalProject local;
+		try {
+			local = workspace().createLocalProject(address.id());
+			RunESCommand.run(() -> {
+				local.getModelElements().add(root);
+				return null;
+			});
+			local.save();
+		} catch (RuntimeException e) {
+			throw failure(e, address, EDocumentError.SAVE_FAILED, "write");
+		}
+		EmfStoreAddress created;
+		try {
+			if (share) {
+				server.assign(local);
+				local.shareProject(server.session, progress(monitor));
+				local.save();
+				created = address.project(local.getGlobalProjectId().getId());
+			} else {
+				created = address.local(local.getLocalProjectId().getId());
+			}
+		} catch (ESException | RuntimeException e) {
+			deleteQuietly(local);
+			throw failure(e, address, EDocumentError.SAVE_FAILED, "write");
+		}
+		return new EmfStoreDocument(this, created, local, options, false);
+	}
+
+	/**
+	 * Open (SPI-03): resumes the local copy if there is one, with its saved changes pending, or checks the project
+	 * out. When the server can't be reached, the local copy opens as last saved (OFF-01). A local copy that was never
+	 * shared opens without the server. If the document is already open, returns the open document (EDOC-105).
+	 * <p>
+	 * When checking out on Open is off ({@link #OPTION_CHECKOUT_ON_OPEN}), a project with no local copy fails with
+	 * EDOC-108; {@link #checkout} checks it out.
+	 *
+	 * @throws EDocumentException EDOC-102 for an address that names no project; EDOC-101 if there is no such project,
+	 *                            or no such local project; EDOC-108 if there is no local copy and checking out on
+	 *                            Open is off; EDOC-302 if the project has no root element; EDOC-501, EDOC-502,
+	 *                            EDOC-601 or EDOC-603 if the server can't be used and there is no local copy;
+	 *                            EDOC-301 otherwise
+	 */
+	@Override
+	public synchronized EDocument open(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		EmfStoreAddress address = checkAddress(uri);
+		EmfStoreDocument open = openDocuments.get(address.toURI());
+		if (open != null) {
+			return open;
+		}
+		boolean readOnly = options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
+		ESLocalProject local = findLocal(address);
+		if (local != null) {
+			if (local.isShared()) {
+				try {
+					signIn(address, options).assign(local);
+				} catch (EDocumentException e) {
+					if (e.getError() != EDocumentError.SERVER_UNREACHABLE && e.getError() != EDocumentError.TIMED_OUT) {
+						throw e;
+					}
+					// Offline: the copy opens as last saved (02-engines.md, EMFStore engine, Actions).
+				}
+			}
+			return opened(address, local, options, readOnly);
+		}
+		if (address.kind() == EmfStoreAddress.Kind.LOCAL) {
+			throw diagnostic(EDocumentError.NOT_FOUND, uri).toException();
+		}
+		if (!flag(options, OPTION_CHECKOUT_ON_OPEN, checkoutOnOpen)) {
+			throw diagnostic(EDocumentError.NO_LOCAL_COPY, uri).value("server", address.serverName()).toException();
+		}
+		return opened(address, checkOut(address, options, monitor), options, readOnly);
+	}
+
+	/**
+	 * Checkout (OFF-01): checks the project out from the server into the local workspace and opens it, whether or not
+	 * Open would (02-engines.md, EMFStore engine, Checkout and Share). A local copy already there is replaced after
+	 * asking (EDOC-103), losing its changes that weren't committed.
+	 *
+	 * @throws IllegalStateException if the document is open
+	 * @throws EDocumentException    EDOC-102 if {@code uri} doesn't name a shared project; EDOC-103 if replacing the
+	 *                               local copy was cancelled; otherwise as {@link #open} when it checks out
+	 */
+	public synchronized EDocument checkout(URI uri, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
+		EmfStoreAddress address = checkAddress(uri);
+		if (address.kind() != EmfStoreAddress.Kind.PROJECT) {
+			throw diagnostic(EDocumentError.INVALID_URI, uri).value("engine", getName()).toException();
+		}
+		if (openDocuments.containsKey(address.toURI())) {
+			throw new IllegalStateException("The document is open: " + address.toURI());
+		}
+		ESLocalProject existing = findLocal(address);
+		if (existing != null) {
+			EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
+		}
+		ESLocalProject local = checkOut(address, options, monitor);
+		if (existing != null) {
+			deleteQuietly(existing);
+		}
+		boolean readOnly = options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
+		return opened(address, local, options, readOnly);
+	}
+
+	private ESLocalProject checkOut(EmfStoreAddress address, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
+		Server server = signIn(address, options);
+		try {
+			ESRemoteProject remote = server.remoteProject(address.id());
+			if (remote == null) {
+				throw diagnostic(EDocumentError.NOT_FOUND, address.toURI()).toException();
+			}
+			ESLocalProject local = remote.checkout(remote.getProjectName(), server.session, progress(monitor));
+			server.assign(local);
+			local.save();
+			return local;
+		} catch (ESException | RuntimeException e) {
+			throw failure(e, address, EDocumentError.UNREADABLE, "read");
+		}
+	}
+
+	private EmfStoreDocument opened(EmfStoreAddress address, ESLocalProject local, Map<String, ?> options,
+			boolean readOnly) throws EDocumentException {
+		if (local.getModelElements().isEmpty()) {
+			throw diagnostic(EDocumentError.MISSING_ROOT, address.toURI()).toException();
+		}
+		EmfStoreDocument document = new EmfStoreDocument(this, address, local, options, readOnly);
+		opened(document);
+		return document;
+	}
+
+	/** Closes every open document without saving, and stops polling. */
+	public synchronized void dispose() {
+		for (EmfStoreDocument document : new ArrayList<>(openDocuments.values())) {
+			document.dispose();
+		}
+		openDocuments.clear();
+		servers.clear();
+		if (poller != null) {
+			poller.shutdownNow();
+			poller = null;
+			polling = null;
+		}
+	}
+
+	// --- For documents and the namespace ---
+
+	EDocumentEngines getEngines() {
+		return engines.get();
+	}
+
+	private void opened(EmfStoreDocument document) {
+		openDocuments.put(document.getURI(), document);
+		serverRoots.add(document.address().serverAddress().toURI());
+		schedulePolling();
+	}
+
+	synchronized void moved(URI from, EmfStoreDocument document) {
+		openDocuments.remove(from, document);
+		opened(document);
+	}
+
+	synchronized void closed(EmfStoreDocument document) {
+		openDocuments.remove(document.getURI(), document);
+	}
+
+	synchronized boolean isOpen(URI uri) {
+		return openDocuments.containsKey(uri);
+	}
+
+	/** @return the address of a project {@code uri} names: a shared project or a local one */
+	EmfStoreAddress checkAddress(URI uri) throws EDocumentException {
+		EmfStoreAddress address = EmfStoreAddress.parse(uri);
+		if (address == null || address.kind() == EmfStoreAddress.Kind.SERVER
+				|| address.kind() == EmfStoreAddress.Kind.NEW) {
+			throw diagnostic(EDocumentError.INVALID_URI, uri).value("engine", getName()).toException();
+		}
+		return address;
+	}
+
+	EDocumentDiagnostic.Builder diagnostic(EDocumentError error, URI uri) {
+		return EDocumentDiagnostic.of(error).document(uri, getDisplayName(uri)).engine(ID);
+	}
+
+	/** @return the local copy {@code address} names, or null: a shared project by global ID, or a local one */
+	static ESLocalProject findLocal(EmfStoreAddress address) {
+		for (ESLocalProject local : workspace().getLocalProjects()) {
+			if (address.kind() == EmfStoreAddress.Kind.PROJECT && local.isShared()
+					&& address.id().equals(local.getGlobalProjectId().getId())) {
+				return local;
+			}
+			if (address.kind() == EmfStoreAddress.Kind.LOCAL && !local.isShared()
+					&& address.id().equals(local.getLocalProjectId().getId())) {
+				return local;
+			}
+		}
+		return null;
+	}
+
+	static void deleteQuietly(ESLocalProject local) {
+		try {
+			local.delete(new NullProgressMonitor());
+		} catch (Exception e) {
+			// The project stays in the local workspace; nothing names it.
+		}
+	}
+
+	static NullProgressMonitor progress(Monitor monitor) {
+		return new NullProgressMonitor() {
+			@Override
+			public boolean isCanceled() {
+				return monitor != null && monitor.isCanceled();
+			}
+		};
+	}
+
+	// --- Polling ---
+
+	private synchronized void schedulePolling() {
+		if (polling != null) {
+			polling.cancel(false);
+			polling = null;
+		}
+		if (pollInterval.isZero() || openDocuments.isEmpty()) {
+			return;
+		}
+		if (poller == null) {
+			poller = Executors.newSingleThreadScheduledExecutor(task -> {
+				Thread thread = new Thread(task, "EMFStore change notification");
+				thread.setDaemon(true);
+				return thread;
+			});
+		}
+		long millis = Math.max(1, pollInterval.toMillis());
+		polling = poller.scheduleWithFixedDelay(this::poll, millis, millis, TimeUnit.MILLISECONDS);
+	}
+
+	private void poll() {
+		List<EmfStoreDocument> documents;
+		synchronized (this) {
+			documents = new ArrayList<>(openDocuments.values());
+		}
+		for (EmfStoreDocument document : documents) {
+			try {
+				document.poll();
+			} catch (RuntimeException e) {
+				// Best effort: the next poll asks again.
+			}
+		}
+	}
+
+	// --- Servers and sign-in ---
+
+	/** A server the engine has reached, and its session once signed in. */
+	final class Server {
+		final EmfStoreAddress address;
+		final ESServer server;
+		ESUsersession session;
+
+		Server(EmfStoreAddress address, ESServer server) {
+			this.address = address;
+			this.server = server;
+		}
+
+		/** Makes the project's calls to the server use this session, not EMFStore's sign-in prompt. */
+		void assign(ESLocalProject local) {
+			if (session == null) {
+				return;
+			}
+			ProjectSpace space = ((ESLocalProjectImpl) local).toInternalAPI();
+			RunESCommand.run(() -> {
+				space.setUsersession(((ESUsersessionImpl) session).toInternalAPI());
+				return null;
+			});
+		}
+
+		ESRemoteProject remoteProject(String projectId) throws ESException {
+			for (ESRemoteProject remote : server.getRemoteProjects(session)) {
+				if (projectId.equals(remote.getGlobalProjectId().getId())) {
+					return remote;
+				}
+			}
+			return null;
+		}
+	}
+
+	private static String certificateAlias(EmfStoreAddress address) {
+		return "bindery " + address.host() + ":" + address.port();
+	}
+
+	private static ESServer findServer(EmfStoreAddress address) {
+		for (ESServer server : workspace().getServers()) {
+			if (address.host().equalsIgnoreCase(server.getURL()) && address.port() == server.getPort()) {
+				return server;
+			}
+		}
+		return null;
+	}
+
+	/** @return the server {@code address} is on, known to EMFStore's workspace */
+	synchronized Server server(EmfStoreAddress address, Map<String, ?> options) {
+		EDocumentCredentialProvider provider = EDocumentCredentialProvider.from(options);
+		if (provider != null) {
+			lastProvider = provider;
+		}
+		return servers.computeIfAbsent(address.serverName(), name -> {
+			EmfStoreAddress serverAddress = address.serverAddress();
+			ESServer server = findServer(serverAddress);
+			if (server == null) {
+				String alias = certificateAlias(serverAddress);
+				try {
+					if (!KeyStoreManager.getInstance().contains(alias)) {
+						alias = KeyStoreManager.DEFAULT_CERTIFICATE;
+					}
+				} catch (ESCertificateException e) {
+					alias = KeyStoreManager.DEFAULT_CERTIFICATE;
+				}
+				server = workspace().addServer(ESServer.FACTORY.createServer(address.host(), address.port(), alias));
+			}
+			return new Server(serverAddress, server);
+		});
+	}
+
+	/**
+	 * @return the server, signed in: EMFStore always asks for one, so the first call to a server asks the credential
+	 *         provider, up to three times (SH-07, OFF-04). A password is never kept by EMFStore.
+	 * @throws EDocumentException EDOC-501 if the sign-in was refused or not given; EDOC-601 or EDOC-603
+	 */
+	synchronized Server signIn(EmfStoreAddress address, Map<String, ?> options) throws EDocumentException {
+		Server server = server(address, options);
+		if (server.session != null && server.session.isLoggedIn()) {
+			return server;
+		}
+		URI uri = address.toURI();
+		EDocumentCredentialProvider provider = EDocumentCredentialProvider.from(options);
+		if (provider == null) {
+			provider = lastProvider;
+		}
+		EDocumentDiagnostic reason = diagnostic(EDocumentError.SIGN_IN_NEEDED, uri)
+				.value("server", address.serverName()).build();
+		for (int attempt = 1; provider != null && attempt <= 3; attempt++) {
+			EDocumentCredentialProvider.Request request = new EDocumentCredentialProvider.Request(ID,
+					address.serverName(), lastUsers.get(address.serverName()), reason);
+			EDocumentCredentialProvider.Credentials given = provider.ask(request);
+			if (given == null) {
+				break;
+			}
+			try {
+				ESUsersession session = server.server.login(given.getUserName(), new String(given.getSecret()));
+				RunESCommand.run(() -> {
+					session.setSavePassword(false);
+					return null;
+				});
+				server.session = session;
+				lastUsers.put(address.serverName(), given.getUserName());
+				provider.accepted(request, given);
+				return server;
+			} catch (ESException | RuntimeException e) {
+				if (!isRefused(e)) {
+					throw failure(e, address, EDocumentError.UNREADABLE, "read");
+				}
+				provider.rejected(request, given);
+			} finally {
+				given.clear();
+			}
+		}
+		throw new EDocumentException(reason);
+	}
+
+	/** Whether {@code e} is the server refusing a user name and password, rather than failing to answer. */
+	private static boolean isRefused(Throwable e) {
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof ConnectionException) {
+				return false;
+			}
+			if (t instanceof AccessControlException) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Forgets a server's session, so the next call that needs it signs in again (EDOC-503). */
+	synchronized void sessionExpired(EmfStoreAddress address) {
+		Server server = servers.get(address.serverName());
+		if (server != null) {
+			server.session = null;
+		}
+	}
+
+	/**
+	 * Maps a failure to reach or use a server: a copy behind the server (EDOC-703), an expired session (EDOC-503),
+	 * refused access (EDOC-502), an unknown project (EDOC-101), a server that doesn't answer (EDOC-603) or can't be
+	 * reached (EDOC-601), or, failing those, {@code otherwise} with the failure as its detail.
+	 *
+	 * @param permission the access the call needed, for EDOC-502: {@code read} or {@code write}
+	 */
+	EDocumentException failure(Throwable e, EmfStoreAddress address, EDocumentError otherwise, String permission) {
+		if (e instanceof EDocumentException d) {
+			return d;
+		}
+		URI uri = address.toURI();
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof ESUpdateRequiredException) {
+				return diagnostic(EDocumentError.OUT_OF_DATE, uri).cause(e).toException();
+			}
+			if (t instanceof SessionTimedOutException || t instanceof UnknownSessionException) {
+				sessionExpired(address);
+				return diagnostic(EDocumentError.SESSION_EXPIRED, uri).value("server", address.serverName()).cause(e)
+						.toException();
+			}
+			if (t instanceof AccessControlException) {
+				return diagnostic(EDocumentError.ACCESS_DENIED, uri).value("permission", permission).cause(e)
+						.toException();
+			}
+			if (t instanceof InvalidProjectIdException) {
+				return diagnostic(EDocumentError.NOT_FOUND, uri).cause(e).toException();
+			}
+			if (t instanceof SocketTimeoutException) {
+				return diagnostic(EDocumentError.TIMED_OUT, uri).value("server", address.serverName())
+						.value("seconds", TIMEOUT_SECONDS).cause(e).toException();
+			}
+		}
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof ConnectionException) {
+				return diagnostic(EDocumentError.SERVER_UNREACHABLE, uri).value("server", address.serverName())
+						.cause(e).toException();
+			}
+		}
+		String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+		return diagnostic(otherwise, uri).value("detail", detail).cause(e).toException();
+	}
+
+	/** The engine bundle's data area, or a folder in the user's home when not running in OSGi. */
+	private static Path bundleDataArea() {
+		org.osgi.framework.Bundle bundle = org.osgi.framework.FrameworkUtil.getBundle(EmfStoreDocumentEngine.class);
+		java.io.File data = bundle == null || bundle.getBundleContext() == null ? null
+				: bundle.getBundleContext().getDataFile("workspace");
+		return data != null ? data.toPath()
+				: Path.of(System.getProperty("user.home"), ".bindery", "emfstore", "workspace");
+	}
+}

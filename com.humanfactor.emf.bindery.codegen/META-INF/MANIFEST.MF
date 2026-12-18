@@ -1,0 +1,13 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: %pluginName
+Bundle-Vendor: %providerName
+Bundle-License: EPL-2.0
+Bundle-SymbolicName: com.humanfactor.emf.bindery.codegen;singleton:=true
+Bundle-Version: 0.1.0.qualifier
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Bundle-Localization: plugin
+Require-Bundle: org.eclipse.emf.codegen.ecore;visibility:=reexport,
+ org.eclipse.core.runtime
+Export-Package: com.humanfactor.emf.bindery.codegen
+Automatic-Module-Name: com.humanfactor.emf.bindery.codegen

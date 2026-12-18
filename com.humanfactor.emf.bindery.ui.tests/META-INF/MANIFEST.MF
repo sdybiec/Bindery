@@ -1,0 +1,18 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: Bindery UI Tests
+Bundle-Vendor: Human Factor
+Bundle-License: EPL-2.0
+Bundle-SymbolicName: com.humanfactor.emf.bindery.ui.tests;singleton:=true
+Bundle-Version: 0.1.0.qualifier
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Require-Bundle: com.humanfactor.emf.bindery.ui,
+ com.humanfactor.emf.bindery.engine.xmi,
+ org.eclipse.equinox.common,
+ org.eclipse.emf.edit.ui,
+ org.eclipse.equinox.security
+Import-Package: org.junit.jupiter.api;version="5.10.0",
+ org.junit.jupiter.api.function;version="5.10.0",
+ org.junit.jupiter.api.io;version="5.10.0",
+ org.osgi.framework
+Automatic-Module-Name: com.humanfactor.emf.bindery.ui.tests

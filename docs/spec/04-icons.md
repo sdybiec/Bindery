@@ -4,7 +4,7 @@ Bindery draws only the icons Eclipse lacks. New, Open, Save, Save As..., and Clo
 
 Every Bindery icon is drawn as SVG and exported at 16 px and 32 px (for high-resolution screens), with light and dark theme variants. State overlays are 7 × 8 px and sit in the standard Eclipse decorator corners. The product mark and the 16 px icon already exist in [docs/brand](../brand/USAGE.md). Icons follow the brand's colors and its one-orange-element rule.
 
-The drawings are in `docs/brand/icons` (`<name>.svg` and `<name>-dark.svg`), written with the PNGs by `tools/brand/export_icons.mjs`. A bundle ships them in its `icons` folder as `<name>.png` and `<name>@2x.png`, with the dark variants in `icons/dark`. `EDocumentImages` in `com.humanfactor.bindery.ui` gives them to code; it uses the dark variants when the list background is dark. An engine's UI bundle contributes its engine icon, and the document overlays only its engine can tell, in the `com.humanfactor.bindery.ui.engines` extension point: an `engine` element with the engine's short ID, the icon's 16 px PNG (the `@2x` file and the `dark` folder beside it are found by name), and an `EDocumentOverlayProvider`. Code can register both with `EDocumentImages` instead. Engines without an icon show the product mark. The drawings are written by `tools/brand/export_icons.mjs`, which puts each PNG in the bundle that ships it.
+The drawings are in `docs/brand/icons` (`<name>.svg` and `<name>-dark.svg`), written with the PNGs by `tools/brand/export_icons.mjs`. A bundle ships them in its `icons` folder as `<name>.png` and `<name>@2x.png`, with the dark variants in `icons/dark`. `EDocumentImages` in `com.humanfactor.emf.bindery.ui` gives them to code; it uses the dark variants when the list background is dark. An engine's UI bundle contributes its engine icon, and the document overlays only its engine can tell, in the `com.humanfactor.emf.bindery.ui.engines` extension point: an `engine` element with the engine's short ID, the icon's 16 px PNG (the `@2x` file and the `dark` folder beside it are found by name), and an `EDocumentOverlayProvider`. Code can register both with `EDocumentImages` instead. Engines without an icon show the product mark. The drawings are written by `tools/brand/export_icons.mjs`, which puts each PNG in the bundle that ships it.
 
 ## Engine icons
 
@@ -12,24 +12,24 @@ Shown in the Save On... and Open From... dialogs, the namespace browser, and edi
 
 | Icon | Bundle |
 | --- | --- |
-| Bindery product mark | `com.humanfactor.bindery.ui` |
-| XMI engine | `com.humanfactor.bindery.ui` |
-| Vellum engine | `com.humanfactor.bindery.engine.vellum.ui` |
-| EMFStore engine | `com.humanfactor.bindery.engine.emfstore.ui` |
-| CDO engine | `com.humanfactor.bindery.engine.cdo.ui` |
+| Bindery product mark | `com.humanfactor.emf.bindery.ui` |
+| XMI engine | `com.humanfactor.emf.bindery.ui` |
+| Vellum engine | `com.humanfactor.emf.bindery.engine.vellum.ui` |
+| EMFStore engine | `com.humanfactor.emf.bindery.engine.emfstore.ui` |
+| CDO engine | `com.humanfactor.emf.bindery.engine.cdo.ui` |
 
 ## Action icons
 
 | Action | Engines | Bundle |
 | --- | --- | --- |
-| Save On... | All | `com.humanfactor.bindery.ui` |
-| Open From... | All | `com.humanfactor.bindery.ui` |
+| Save On... | All | `com.humanfactor.emf.bindery.ui` |
+| Open From... | All | `com.humanfactor.emf.bindery.ui` |
 | Checkout | Offline | Each offline engine's UI bundle |
 | Share | Offline | Each offline engine's UI bundle |
 | Commit | Offline, CDO | Each engine's UI bundle |
 | Update | Offline | Each offline engine's UI bundle |
 | Sync | Offline | Each offline engine's UI bundle |
-| Rollback | CDO | `com.humanfactor.bindery.engine.cdo.ui` |
+| Rollback | CDO | `com.humanfactor.emf.bindery.engine.cdo.ui` |
 
 The offline engines share one drawing per action, so Commit looks the same on Vellum and EMFStore, and CDO's Commit uses it too. Checkout draws the server's store and an arrow bringing a model down beside a local page; Share the same page with the arrow going up. The Vellum UI bundle ships both with its Checkout and Share commands, which it places in no menu (02-engines.md, Vellum engine, Checkout and Share). Save On... draws an arrow carrying the document down into a store, and Open From... one bringing it up out of a store.
 

@@ -1,13 +1,13 @@
 """Generate the EDocumentError enum and its message bundle from docs/spec/errors.json.
 
-Usage: python3 tools/make_error_java.py docs/spec/errors.json com.humanfactor.bindery.core
-       python3 tools/make_error_java.py --check docs/spec/errors.json com.humanfactor.bindery.core
+Usage: python3 tools/make_error_java.py docs/spec/errors.json com.humanfactor.emf.bindery.core
+       python3 tools/make_error_java.py --check docs/spec/errors.json com.humanfactor.emf.bindery.core
 
 --check writes nothing and exits 1 if the generated files are out of date.
 """
 import json, os, sys
 
-PACKAGE = "com.humanfactor.bindery.core"
+PACKAGE = "com.humanfactor.emf.bindery.core"
 SEVERITY = {"error": "ERROR", "warning": "WARNING", "info": "INFO"}
 
 

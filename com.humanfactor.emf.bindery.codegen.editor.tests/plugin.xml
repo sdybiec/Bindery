@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.0"?>
+
+<!--
+ Copyright (c) 2026 Bindery contributors.
+ 
+ This program and the accompanying materials are made available under the
+ terms of the Eclipse Public License 2.0 which is available at
+ https://www.eclipse.org/legal/epl-2.0/
+ 
+ SPDX-License-Identifier: EPL-2.0
+-->
+
+<plugin>
+
+   <extension point="org.eclipse.emf.ecore.generated_package">
+      <!-- @generated shelf -->
+      <package
+            uri="http://bindery.test/editor/shelf/1.0.0"
+            class="com.humanfactor.emf.bindery.codegen.editor.tests.shelf.ShelfPackage"
+            genModel="model/shelf.genmodel"/>
+   </extension>
+
+   <extension point="org.eclipse.emf.edit.itemProviderAdapterFactories">
+      <!-- @generated shelf -->
+      <factory
+            uri="http://bindery.test/editor/shelf/1.0.0"
+            class="com.humanfactor.emf.bindery.codegen.editor.tests.shelf.provider.ShelfItemProviderAdapterFactory"
+            supportedTypes=
+              "org.eclipse.emf.edit.provider.IEditingDomainItemProvider
+               org.eclipse.emf.edit.provider.IStructuredItemContentProvider
+               org.eclipse.emf.edit.provider.ITreeItemContentProvider
+               org.eclipse.emf.edit.provider.IItemLabelProvider
+               org.eclipse.emf.edit.provider.IItemPropertySource"/>
+   </extension>
+
+   <extension point="org.eclipse.ui.newWizards">
+      <!-- @generated shelf -->
+      <category
+            id="org.eclipse.emf.ecore.Wizard.category.ID"
+            name="%_UI_Wizard_category"/>
+      <wizard
+            id="com.humanfactor.emf.bindery.codegen.editor.tests.shelf.presentation.ShelfModelWizardID"
+            name="%_UI_ShelfModelWizard_label"
+            class="com.humanfactor.emf.bindery.codegen.editor.tests.shelf.presentation.ShelfModelWizard"
+            category="org.eclipse.emf.ecore.Wizard.category.ID"
+            icon="icons/full/obj16/ShelfModelFile.gif">
+         <description>%_UI_ShelfModelWizard_description</description>
+         <selection class="org.eclipse.core.resources.IResource"/>
+      </wizard>
+   </extension>
+
+   <extension point="org.eclipse.ui.editors">
+      <!-- @generated shelf -->
+      <editor
+            id="com.humanfactor.emf.bindery.codegen.editor.tests.shelf.presentation.ShelfEditorID"
+            name="%_UI_ShelfEditor_label"
+            icon="icons/full/obj16/ShelfModelFile.gif"
+            extensions="shelf"
+            class="com.humanfactor.emf.bindery.codegen.editor.tests.shelf.presentation.ShelfEditor"
+            contributorClass="com.humanfactor.emf.bindery.codegen.editor.tests.shelf.presentation.ShelfActionBarContributor">
+      </editor>
+   </extension>
+
+   <extension point="org.eclipse.ui.editors">
+      <!-- @generated bindery -->
+      <editor
+            id="com.humanfactor.emf.bindery.codegen.editor.tests.shelf.presentation.ShelfDocumentEditorID"
+            name="%_UI_ShelfDocumentEditor_label"
+            icon="icons/full/obj16/ShelfModelFile.gif"
+            extensions="shelf"
+            class="com.humanfactor.emf.bindery.codegen.editor.tests.shelf.presentation.ShelfDocumentEditor"
+            contributorClass="com.humanfactor.emf.bindery.codegen.editor.tests.shelf.presentation.ShelfActionBarContributor"
+            default="true">
+      </editor>
+   </extension>
+
+   <extension point="com.humanfactor.emf.bindery.ui.editors">
+      <!-- @generated bindery -->
+      <editor id="com.humanfactor.emf.bindery.codegen.editor.tests.shelf.presentation.ShelfDocumentEditorID">
+         <contentType nsURI="http://bindery.test/editor/shelf/1.0.0"/>
+      </editor>
+   </extension>
+
+   <!-- Not generated: what the tests add to the generated plug-in. -->
+
+   <!-- FS-03: the shelf content type is partitioned, one partition per section (02-engines.md, Partitioning). The
+        GenModel generates sections with containmentProxies="true", as partitioning needs. -->
+   <extension point="com.humanfactor.emf.bindery.engine.xmi.partitioning">
+      <contentType nsURI="http://bindery.test/editor/shelf/1.0.0">
+         <boundary eClass="Shelf" reference="sections"/>
+      </contentType>
+   </extension>
+
+   <!-- The generated editor with an eviction budget, as an application sets one through documentOptions(). -->
+   <extension point="org.eclipse.ui.editors">
+      <editor
+            id="com.humanfactor.emf.bindery.codegen.editor.tests.EvictingShelfEditor"
+            name="Shelf Editor with an Eviction Budget"
+            icon="icons/full/obj16/ShelfModelFile.gif"
+            class="com.humanfactor.emf.bindery.codegen.editor.tests.EvictingShelfEditor"
+            contributorClass="com.humanfactor.emf.bindery.codegen.editor.tests.shelf.presentation.ShelfActionBarContributor">
+      </editor>
+   </extension>
+</plugin>

@@ -1,6 +1,6 @@
 # Bindery in the browser
 
-Bindery for browser apps offers the EDocument API in TypeScript, over Sapwood, EMF for TypeScript (00-overview.md, Sapwood). It starts with XMI documents; a Vellum engine follows once Vellum's browser client is published (Vellum engine, below).
+Bindery for browser apps offers the EDocument API in TypeScript, over Sapwood, EMF for TypeScript (00-overview.md, Sapwood). It has an XMI engine and a Vellum engine (below).
 
 | ID | Requirement |
 | --- | --- |
@@ -10,6 +10,7 @@ Bindery for browser apps offers the EDocument API in TypeScript, over Sapwood, E
 | WEB-04 | Stores XMI documents in the browser's private file system, in files the user picks, and in memory, and reads them over http(s). |
 | WEB-05 | Edits through Sapwood's editing domain and command stack, so every change can be undone and the document knows when it has unsaved changes. |
 | WEB-06 | Never overwrites a document that changed in storage after it was read or last saved. |
+| WEB-07 | Keeps Vellum documents in a Vellum workspace in the browser, through Vellum's Sapwood binding, with the desktop's Vellum actions and URIs (02-engines.md, Vellum engine). |
 
 ## Package
 
@@ -61,6 +62,32 @@ The format is XMI whatever the file's extension, as on the desktop.
 - **Attachment content (FS-04).** Attachment values are kept as the text the file holds, so they survive Save, but their content can't be read or stored in the browser yet.
 - **Eviction.** Documents are always loaded whole.
 
-## Vellum engine
+## Vellum engine (WEB-07)
 
-A browser Vellum engine is planned on `@vellum/sapwood`, Vellum's Sapwood binding (EMFStore-NG ADR 0022), with Commit, Update, Sync and conflict resolution (SH-09) behind the same API. It waits until `@vellum/client`, which that binding depends on, is published.
+The browser's Vellum engine, `VellumDocumentEngine`, short ID `vellum`, keeps documents in a Vellum workspace in the browser through `@vellum/sapwood`, Vellum's Sapwood binding (EMFStore-NG ADR 0022): the app edits a Sapwood model, the binding records each change as the operation the desktop would record, and the workspace keeps, merges and sends them.
+
+**Package.** The engine is the `web-vellum/` package, `@humanfactor/bindery-web-vellum`, beside `web/`, so an app that only needs XMI documents needs nothing from Vellum. It isn't published. Vellum's JavaScript packages are kept off npm, so `releng/emfstore-ng-web.sh` builds `@vellum/client`, `@vellum/testkit`, `@vellum/sapwood` and Vellum's engine (transpiled to JavaScript) from the EMFStore-NG commit `releng/emfstore-ng-web.ref` pins, into `.emfstore-ng/`, and `web-vellum/package.json` links them by path. Taking a fix from EMFStore-NG is a change to that commit. An app using the engine builds the same packages the same way. CI runs the engine's tests on Linux, after the build.
+
+**Workspaces.** The app gives the engine two functions. `workspace(server, project)` returns a new, unopened workspace for a project, which the app builds with `@vellum/client`: its durable store (IndexedDB in a browser), its connection to the server, and its engine worker. The engine checks it out, or shares it. `metamodel(server, project)` returns the namespace URI the server records for the project, as `@vellum/client` reads it (`projects.details(project).metamodel`); Open reads the project against the package registered under it in Sapwood's global registry, and fails with EDOC-201 when there is none, or when the server records no metamodel.
+
+**URIs.** As on the desktop: `vellum://<server>/<project>/<model>`, where the model segment is the project ID for now. Any other model segment fails with EDOC-101, and a URI without the three segments with EDOC-102.
+
+| Action | Behavior |
+| --- | --- |
+| New | Shares a new project seeded with the root (`share`). Fails with EDOC-103 if the server already has the project. |
+| Open | Checks the project out, or resumes the workspace's copy with its saved changes pending (`checkout`). Fails with EDOC-101 if the server has no such project, and EDOC-601 if the server can't be reached. |
+| Save | Hands the edits made since the last Save to the workspace (`record`), which keeps them pending in its durable store; commits nothing, so it works without the server. |
+| Save As... | Shares the model as it is now, unsaved changes included, as a new project on the same server; the document then is that project, with a new root, resource and editing domain, and no undo history. The original project's workspace keeps its last save. Fails with EDOC-102 for another server's URI (that is Save On...) and EDOC-103 for a project the server already has. |
+| Save On... | As for XMI: a copy made by the target engine's New, opened as its own document. A Vellum document saved on to an XMI URI writes the same XMI as the document it was shared from (WEB-03). |
+| Close | As on the desktop: Close with Discard hands nothing to the workspace, so the next Open resumes the last save with its changes pending. |
+| Commit | Saves, then sends what is pending as a new version. A stale base fails with EDOC-703: Update or Sync first. Does nothing when there's nothing to send. |
+| Update | Saves, then brings in the server's newer versions. Changes to different elements merge; a conflict leaves the model as it was and fails with EDOC-702, and `conflictCount` says how many elements conflict. |
+| Sync | Update, then Commit. |
+
+After Commit, Update, Sync or Resolve, the model may have changed under earlier commands, so the undo history is emptied.
+
+**Conflict resolution (SH-09).** Update and Sync use Vellum's `AbortOnHardConflict` policy by default, so a conflict is the user's to decide; an app can choose another policy. `resolve("KEEP_MINE")` or `resolve("KEEP_THEIRS")` merges the server's newer versions in, keeping mine or theirs for every conflict at once. Choosing element by element, as the desktop's Resolve Conflicts does, isn't in the browser yet: Vellum's browser workspace resolves by policy only.
+
+**Errors.** `@vellum/client` reports failures by kind, and the engine maps them: not found to EDOC-101, sign-in needed to EDOC-501, access denied to EDOC-502, a stale base to EDOC-703, a network failure or an unavailable server to EDOC-601, and anything else to EDOC-401 with Vellum's reason.
+
+**Not in the browser yet.** Change notification and the Out of date overlay, element states (SH-08), attachment content (SH-05; attachment values travel as their text), Checkout and Share as separate steps, upgrading (SPI-05), and model segments other than the project.

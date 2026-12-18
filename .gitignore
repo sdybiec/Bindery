@@ -11,5 +11,6 @@ Thumbs.db
 .idea/
 *.iml
 .tessera/
+.emfstore-ng/
 .sapwood/
 node_modules/

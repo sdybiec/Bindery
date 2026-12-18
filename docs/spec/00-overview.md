@@ -53,7 +53,7 @@ Sapwood is EMF for TypeScript: Ecore models, XMI and change recording in the bro
 - **What a Sapwood app needs.** Two things the check works around, which any Sapwood app reading Bindery's documents also needs. Sapwood's `ResourceSet` doesn't look up registered packages when it resolves a reference, as EMF's does, so references to Ecore's own types (`http://www.eclipse.org/emf/2002/Ecore#//EString`) in a metamodel file stay proxies until the app resolves them through the package registry, before registering the package. Sapwood has no conversion for Bindery's `Attachment` data type, so the app registers one on the types package's factory that keeps the text form the file holds.
 - **Errors and icons.** The `web/` package (`@humanfactor/bindery-web`, not published) has the error catalog as TypeScript, generated from `errors.json` by `tools/make_errors_ts.py`, with message filling that matches `EDocumentMessages` (03-errors.md, Localizable messages), and the icons of 04-icons.md as SVG, which `tools/brand/export_icons.mjs` writes there too. CI checks that the catalog matches `errors.json` and runs the package's tests.
 
-The same package offers browser apps the EDocument API over Sapwood, with an XMI engine now and a Vellum engine planned ([05-browser.md](05-browser.md)).
+The same package offers browser apps the EDocument API over Sapwood, with an XMI engine, and `web-vellum/` adds a Vellum engine on Vellum's Sapwood binding ([05-browser.md](05-browser.md)).
 
 ## License
 

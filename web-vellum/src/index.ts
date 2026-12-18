@@ -1,0 +1,589 @@
+// Copyright (c) 2026 Bindery contributors.
+//
+// This program and the accompanying materials are made available under the
+// terms of the Eclipse Public License 2.0 which is available at
+// https://www.eclipse.org/legal/epl-2.0/
+//
+// SPDX-License-Identifier: EPL-2.0
+
+// Bindery's Vellum engine for browser apps (05-browser.md, Vellum engine): the EDocument API of
+// @humanfactor/bindery-web over a Vellum workspace, through @vellum/sapwood's binding (EMFStore-NG ADR 0022).
+import { create, type EObject, type EPackage, globalRegistry, type Resource, ResourceSet } from "@emf-sapwood/core";
+import { type CommandStack, EditingDomain } from "@emf-sapwood/edit";
+import {
+  displayName,
+  type EDocument,
+  type EDocumentEngine,
+  EDocumentError,
+  EDocumentException,
+  type EDocumentListener,
+  type EDocumentOptions,
+  scheme,
+  type UnsavedChanges,
+} from "@humanfactor/bindery-web";
+import { type BindableWorkspace, projectOf, SapwoodBinding } from "@vellum/sapwood";
+
+/**
+ * The Vellum workspace a document works through: `WorkspaceFacade` from `@vellum/client` has these. Kept structural, as
+ * `@vellum/sapwood`'s `BindableWorkspace` is, so this package doesn't load the client itself.
+ */
+export interface VellumWorkspace extends BindableWorkspace {
+  checkout(): Promise<void>;
+  share(initial: unknown, message?: string): Promise<{ version: string }>;
+  conflicts(): Promise<readonly { local: readonly unknown[]; incoming: readonly unknown[] }[]>;
+  resolve(policy: string, options: { withChanges: true }): Promise<{ status: string; changes?: unknown }>;
+}
+
+/** What a browser app gives the engine (05-browser.md, Vellum engine). */
+export interface VellumDocumentEngineOptions {
+  /**
+   * A new, unopened workspace for a project on a server, as the app builds one with `@vellum/client`: its durable
+   * store (IndexedDB in a browser), its connection to the server, and its engine worker. The engine checks it out or
+   * shares it. Called once for each document it opens or creates.
+   */
+  workspace(server: string, project: string): VellumWorkspace | Promise<VellumWorkspace>;
+  /**
+   * The namespace URI of the metamodel the server records for a project, as `@vellum/client`'s
+   * `projects.details(project).metamodel` gives it, or null when it records none. Open reads the project against the
+   * package registered under it in Sapwood's global registry (EDOC-201).
+   */
+  metamodel(server: string, project: string): string | null | Promise<string | null>;
+  /** The merge policy Update and Sync use: `AbortOnHardConflict` by default, so a conflict is the user's (SH-09). */
+  readonly policy?: string;
+}
+
+/** How Resolve settles every conflict of the last Update or Sync (SH-09): keep mine, or keep theirs. */
+export type Resolution = "KEEP_MINE" | "KEEP_THEIRS";
+
+/** A `vellum://<server>/<project>/<model>` URI's parts (02-engines.md, Vellum engine, URIs). */
+export interface VellumAddress {
+  readonly server: string;
+  readonly project: string;
+}
+
+/** The engine for `vellum:` URIs (05-browser.md, Vellum engine). */
+export class VellumDocumentEngine implements EDocumentEngine {
+  readonly id = "vellum";
+  readonly schemes: readonly string[] = ["vellum"];
+  readonly #options: VellumDocumentEngineOptions;
+
+  constructor(options: VellumDocumentEngineOptions) {
+    this.#options = options;
+  }
+
+  canHandle(uri: string): boolean {
+    return scheme(uri) === "vellum";
+  }
+
+  /** The server and project a URI names. The model segment must be the project ID for now (EDOC-101, EDOC-102). */
+  address(uri: string): VellumAddress {
+    const match = /^vellum:\/\/([^/?#]+)\/([^/?#]+)\/([^/?#]+)\/?$/i.exec(uri);
+    if (match === null) {
+      throw new EDocumentException(EDocumentError.INVALID_URI, { uri, engine: "Vellum" });
+    }
+    const [, server, project, model] = match.map((each) => decode(each));
+    if (model !== project) {
+      throw new EDocumentException(EDocumentError.NOT_FOUND, { uri: displayName(uri) });
+    }
+    return { server, project };
+  }
+
+  /** New: shares a new project seeded with `root` (EDOC-103 when the server already has the project). */
+  async create(uri: string, root: EObject, options: EDocumentOptions = {}): Promise<EDocument> {
+    const { server, project } = this.address(uri);
+    const workspace = await this.workspaceFor(server, project);
+    const seeded = newResource(uri);
+    seeded.contents.add(root);
+    await shareAs(workspace, seeded, uri, server);
+    return this.#bind(uri, server, project, workspace, root.eClass().ePackage, options);
+  }
+
+  /** Open: checks the project out, or resumes the workspace's local copy with its saved changes pending. */
+  async open(uri: string, options: EDocumentOptions = {}): Promise<EDocument> {
+    const { server, project } = this.address(uri);
+    const nsUri = await this.#options.metamodel(server, project);
+    const pkg = nsUri === null ? null : globalRegistry.getEPackage(nsUri);
+    if (pkg === null || pkg === undefined) {
+      throw new EDocumentException(EDocumentError.UNKNOWN_CONTENT_TYPE, {
+        uri: displayName(uri),
+        nsUri: nsUri ?? "(none recorded)",
+      });
+    }
+    const workspace = await this.workspaceFor(server, project);
+    try {
+      await workspace.checkout();
+    } catch (e) {
+      throw failure(e, uri, server);
+    }
+    return this.#bind(uri, server, project, workspace, pkg, options);
+  }
+
+  /** A workspace for another project of a server, for Save As.... */
+  async workspaceFor(server: string, project: string): Promise<VellumWorkspace> {
+    try {
+      return await this.#options.workspace(server, project);
+    } catch (e) {
+      throw failure(e, `vellum://${server}/${project}/${project}`, server);
+    }
+  }
+
+  get policy(): string {
+    return this.#options.policy ?? "AbortOnHardConflict";
+  }
+
+  async #bind(
+    uri: string,
+    server: string,
+    project: string,
+    workspace: VellumWorkspace,
+    pkg: EPackage,
+    options: EDocumentOptions,
+  ): Promise<VellumDocument> {
+    const resource = newResource(uri);
+    let binding: SapwoodBinding;
+    try {
+      binding = await SapwoodBinding.open(resource, pkg, workspace);
+    } catch (e) {
+      throw new EDocumentException(EDocumentError.UNREADABLE, { uri: displayName(uri), detail: detailOf(e) }, { cause: e });
+    }
+    if (resource.contents.size === 0) {
+      binding.dispose();
+      throw new EDocumentException(EDocumentError.MISSING_ROOT, { uri: displayName(uri) });
+    }
+    return new VellumDocument(this, uri, server, project, workspace, binding, pkg, options.readOnly === true);
+  }
+}
+
+/** A document a Vellum workspace keeps (05-browser.md, Vellum engine). */
+export class VellumDocument implements EDocument {
+  readonly engine: VellumDocumentEngine;
+  readonly isReadOnly: boolean;
+  #domain: EditingDomain;
+  readonly #listeners: EDocumentListener[] = [];
+  readonly #pkg: EPackage;
+  #uri: string;
+  #server: string;
+  #project: string;
+  #workspace: VellumWorkspace;
+  #binding: SapwoodBinding;
+  #open = true;
+  #dirty = false;
+  #conflicts = 0;
+
+  constructor(
+    engine: VellumDocumentEngine,
+    uri: string,
+    server: string,
+    project: string,
+    workspace: VellumWorkspace,
+    binding: SapwoodBinding,
+    pkg: EPackage,
+    readOnly: boolean,
+  ) {
+    this.engine = engine;
+    this.#uri = uri;
+    this.#server = server;
+    this.#project = project;
+    this.#workspace = workspace;
+    this.#binding = binding;
+    this.#pkg = pkg;
+    this.isReadOnly = readOnly;
+    this.#domain = this.#domainFor(binding.resource);
+  }
+
+  /** The editing domain over the document's resource; Save As... gives the document a new one. */
+  get editingDomain(): EditingDomain {
+    return this.#domain;
+  }
+
+  get uri(): string {
+    return this.#uri;
+  }
+
+  get displayName(): string {
+    return displayName(this.#uri);
+  }
+
+  /** The server the document's project is on. */
+  get server(): string {
+    return this.#server;
+  }
+
+  /** The project the document is. */
+  get project(): string {
+    return this.#project;
+  }
+
+  get rootResource(): Resource {
+    return this.#binding.resource;
+  }
+
+  get root(): EObject {
+    return this.#binding.resource.contents.get(0);
+  }
+
+  get commandStack(): CommandStack {
+    return this.editingDomain.commandStack;
+  }
+
+  get isOpen(): boolean {
+    return this.#open;
+  }
+
+  get isSaveNeeded(): boolean {
+    return this.#open && this.commandStack.isSaveNeeded;
+  }
+
+  /** The number of elements the last Update or Sync conflicted over, until they're resolved (SH-09). */
+  get conflictCount(): number {
+    return this.#conflicts;
+  }
+
+  /** Whether the workspace holds changes the server hasn't received, saved or committed by Update. */
+  async hasPending(): Promise<boolean> {
+    this.#mustBeOpen();
+    return this.#workspace.hasPending();
+  }
+
+  /** Save: hands the edits made since the last Save to the workspace, which keeps them pending; commits nothing. */
+  async save(): Promise<void> {
+    this.#mustBeOpen();
+    this.#mustBeWritable();
+    if (!this.isSaveNeeded) {
+      return;
+    }
+    await this.#record();
+    this.#saved();
+  }
+
+  /**
+   * Save As...: shares the model as it is now, unsaved changes included, as a new project on the same server, and
+   * the document then is that project. The original's workspace keeps its last save. Another server's URI fails
+   * with EDOC-102 (that is Save On...); a project the server already has fails with EDOC-103. The document's root,
+   * resource and editing domain are new objects afterwards, and its undo history is gone.
+   */
+  async saveAs(uri: string, options: EDocumentOptions = {}): Promise<void> {
+    this.#mustBeOpen();
+    if (!this.engine.canHandle(uri)) {
+      throw new EDocumentException(EDocumentError.NO_ENGINE_FOR_SCHEME, { scheme: scheme(uri) });
+    }
+    const { server, project } = this.engine.address(uri);
+    if (server !== this.#server) {
+      throw new EDocumentException(EDocumentError.INVALID_URI, { uri, engine: "Vellum" });
+    }
+    void options;
+    const workspace = await this.engine.workspaceFor(server, project);
+    await shareAs(workspace, this.#binding.resource, uri, server);
+    let binding: SapwoodBinding;
+    try {
+      binding = await SapwoodBinding.open(newResource(uri), this.#pkg, workspace);
+    } catch (e) {
+      throw new EDocumentException(EDocumentError.UNREADABLE, { uri: displayName(uri), detail: detailOf(e) }, { cause: e });
+    }
+    const old = this.#binding;
+    old.dispose();
+    this.commandStack.flush();
+    old.resource.unload();
+    this.#binding = binding;
+    this.#domain = this.#domainFor(binding.resource);
+    this.#workspace = workspace;
+    this.#uri = uri;
+    this.#server = server;
+    this.#project = project;
+    this.#conflicts = 0;
+    this.#saved();
+  }
+
+  /** Save On...: a copy at `uri`, made by `target` (New there), opened as its own document. This one is unchanged. */
+  async saveOn(uri: string, options: EDocumentOptions = {}, target: EDocumentEngine = this.engine): Promise<EDocument> {
+    this.#mustBeOpen();
+    if (!target.canHandle(uri)) {
+      throw new EDocumentException(EDocumentError.NO_ENGINE_FOR_SCHEME, { scheme: scheme(uri) });
+    }
+    return target.create(uri, copyOf(this.root), options);
+  }
+
+  /**
+   * Commit (SH-04): saves, then sends what the workspace holds pending as a new version. A stale base fails with
+   * EDOC-703; Update or Sync first. Does nothing when there's nothing to send.
+   */
+  async commit(message: string): Promise<void> {
+    this.#mustBeOpen();
+    this.#mustBeWritable();
+    await this.#record();
+    this.#saved();
+    if (!(await this.#workspace.hasPending())) {
+      return;
+    }
+    try {
+      await this.#binding.commit(message);
+    } catch (e) {
+      throw failure(e, this.#uri, this.#server);
+    }
+    this.#changedFromServer();
+  }
+
+  /**
+   * Update (SH-04): saves, then brings in the server's newer versions. A conflict leaves the model as it was and fails
+   * with EDOC-702; `resolve` settles it (SH-09).
+   */
+  async update(): Promise<void> {
+    this.#mustBeOpen();
+    this.#mustBeWritable();
+    await this.#record();
+    this.#saved();
+    let status: string;
+    try {
+      status = await this.#binding.update(this.engine.policy);
+    } catch (e) {
+      throw failure(e, this.#uri, this.#server);
+    }
+    this.#changedFromServer();
+    await this.#settled(status);
+  }
+
+  /** Sync (SH-04): Update, then Commit if the update didn't conflict. */
+  async sync(message: string): Promise<void> {
+    await this.update();
+    await this.commit(message);
+  }
+
+  /**
+   * Resolve (SH-09): merges the server's newer versions in, keeping mine or theirs for every conflict the last Update
+   * or Sync found, and empties the undo history. Choosing element by element isn't in the browser yet.
+   */
+  async resolve(resolution: Resolution): Promise<void> {
+    this.#mustBeOpen();
+    this.#mustBeWritable();
+    const policy = resolution === "KEEP_THEIRS" ? "PreferIncoming" : "PreferLocal";
+    let out: { status: string };
+    try {
+      out = await this.#workspace.resolve(policy, { withChanges: true });
+    } catch (e) {
+      throw failure(e, this.#uri, this.#server);
+    }
+    await this.#binding.reload();
+    this.#changedFromServer();
+    await this.#settled(out.status);
+  }
+
+  /**
+   * Close: with Discard, releases the document without handing its unsaved edits to the workspace, so the next Open
+   * resumes the last save with its changes pending.
+   */
+  async close(unsavedChanges?: UnsavedChanges): Promise<void> {
+    if (!this.#open) {
+      return;
+    }
+    if (this.isSaveNeeded) {
+      if (unsavedChanges === undefined) {
+        throw new Error(`${this.displayName} has unsaved changes: close it with "save" or "discard"`);
+      }
+      if (unsavedChanges === "save") {
+        await this.save();
+      }
+    }
+    this.#open = false;
+    this.#binding.dispose();
+    this.commandStack.flush();
+    this.#binding.resource.unload();
+    for (const listener of [...this.#listeners]) {
+      listener.closed?.(this);
+    }
+  }
+
+  addListener(listener: EDocumentListener): void {
+    this.#listeners.push(listener);
+  }
+
+  removeListener(listener: EDocumentListener): void {
+    const at = this.#listeners.indexOf(listener);
+    if (at >= 0) {
+      this.#listeners.splice(at, 1);
+    }
+  }
+
+  #domainFor(resource: Resource): EditingDomain {
+    const domain = new EditingDomain(resource.resourceSet!);
+    domain.commandStack.addCommandStackListener(() => this.#checkDirty());
+    return domain;
+  }
+
+  async #record(): Promise<void> {
+    try {
+      await this.#binding.record();
+    } catch (e) {
+      throw new EDocumentException(EDocumentError.SAVE_FAILED, { uri: this.displayName, detail: detailOf(e) }, { cause: e });
+    }
+  }
+
+  /** After an update, commit or resolve changed the model from the server: earlier commands may no longer apply. */
+  #changedFromServer(): void {
+    this.commandStack.flush();
+    this.commandStack.saveIsDone();
+    this.#checkDirty();
+  }
+
+  /** Counts the conflicts an update stopped on, and fails with EDOC-702 if there are any. */
+  async #settled(status: string): Promise<void> {
+    if (status === "UP_TO_DATE" || status === "MERGED") {
+      this.#conflicts = 0;
+      return;
+    }
+    const conflicts = await this.#workspace.conflicts();
+    const elements = new Set<string>();
+    for (const conflict of conflicts) {
+      for (const op of conflict.local) {
+        const element = (op as { element?: unknown }).element;
+        if (typeof element === "string") {
+          elements.add(element);
+        }
+      }
+    }
+    this.#conflicts = Math.max(elements.size, conflicts.length > 0 ? 1 : 0);
+    throw new EDocumentException(EDocumentError.MERGE_NEEDED, { uri: this.displayName, count: this.#conflicts });
+  }
+
+  #saved(): void {
+    this.commandStack.saveIsDone();
+    for (const listener of [...this.#listeners]) {
+      listener.saved?.(this);
+    }
+    this.#checkDirty();
+  }
+
+  #checkDirty(): void {
+    const dirty = this.isSaveNeeded;
+    if (dirty !== this.#dirty) {
+      this.#dirty = dirty;
+      for (const listener of [...this.#listeners]) {
+        listener.dirtyChanged?.(this);
+      }
+    }
+  }
+
+  #mustBeOpen(): void {
+    if (!this.#open) {
+      throw new Error(`${this.displayName} is closed`);
+    }
+  }
+
+  #mustBeWritable(): void {
+    if (this.isReadOnly) {
+      throw new EDocumentException(EDocumentError.READ_ONLY, { uri: this.displayName });
+    }
+  }
+}
+
+/** A resource for a Vellum document: every object gets an ID as it joins, which Vellum's elements are keyed by. */
+function newResource(uri: string): Resource {
+  return new ResourceSet().createResource(uri, { useUUIDs: true });
+}
+
+/** Shares `resource` as a project's first version (EDOC-103 when the server already has the project). */
+async function shareAs(workspace: VellumWorkspace, resource: Resource, uri: string, server: string): Promise<void> {
+  try {
+    await workspace.share(projectOf(resource), `Shared ${displayName(uri)}`);
+  } catch (e) {
+    if (kindOf(e) === "ConflictError") {
+      throw new EDocumentException(EDocumentError.ALREADY_EXISTS, { uri: displayName(uri) }, { cause: e });
+    }
+    throw failure(e, uri, server);
+  }
+}
+
+/** A copy of `root` and everything it contains, with references inside it pointing into the copy. */
+export function copyOf(root: EObject): EObject {
+  const copies = new Map<EObject, EObject>();
+  const kept = (feature: { derived: boolean; transient: boolean; changeable: boolean }) =>
+    !feature.derived && !feature.transient && feature.changeable;
+  const copyTree = (object: EObject): EObject => {
+    const copy = create(object.eClass());
+    copies.set(object, copy);
+    for (const attribute of object.eClass().eAllAttributes) {
+      if (!kept(attribute) || !object.eIsSet(attribute)) continue;
+      if (attribute.many) {
+        const list = copy.eGet(attribute) as { add(value: unknown): void };
+        for (const each of toArray(object.eGet(attribute))) list.add(each);
+      } else {
+        copy.eSet(attribute, object.eGet(attribute));
+      }
+    }
+    for (const containment of object.eClass().eAllContainments) {
+      if (!kept(containment) || !object.eIsSet(containment)) continue;
+      if (containment.many) {
+        const list = copy.eGet(containment) as { add(child: EObject): void };
+        for (const child of toArray(object.eGet(containment))) list.add(copyTree(child as EObject));
+      } else {
+        copy.eSet(containment, copyTree(object.eGet(containment) as EObject));
+      }
+    }
+    return copy;
+  };
+  const result = copyTree(root);
+  for (const [original, copy] of copies) {
+    for (const reference of original.eClass().eAllReferences) {
+      if (reference.containment || reference.container || !kept(reference) || !original.eIsSet(reference)) continue;
+      const target = (each: EObject) => copies.get(each) ?? each;
+      const value = original.eGet(reference);
+      if (reference.many) {
+        const list = copy.eGet(reference) as { contains(o: EObject): boolean; add(o: EObject): void };
+        for (const each of toArray(value)) {
+          const mapped = target(each as EObject);
+          if (!list.contains(mapped)) list.add(mapped);
+        }
+      } else if (value !== null && value !== undefined) {
+        copy.eSet(reference, target(value as EObject));
+      }
+    }
+  }
+  return result;
+}
+
+function toArray(value: unknown): unknown[] {
+  if (value === null || value === undefined) return [];
+  const list = value as { toArray?: () => unknown[] };
+  return typeof list.toArray === "function" ? list.toArray() : [...(value as Iterable<unknown>)];
+}
+
+/** The EDOC exception for a failure `@vellum/client` reports, by its error kind (05-browser.md, Vellum engine). */
+function failure(e: unknown, uri: string, server: string): EDocumentException {
+  if (e instanceof EDocumentException) {
+    return e;
+  }
+  const name = displayName(uri);
+  const detail = detailOf(e);
+  switch (kindOf(e)) {
+    case "NotFoundError":
+      return new EDocumentException(EDocumentError.NOT_FOUND, { uri: name }, { cause: e });
+    case "AuthError":
+      return new EDocumentException(EDocumentError.SIGN_IN_NEEDED, { server, uri: name }, { cause: e });
+    case "ForbiddenError":
+      return new EDocumentException(EDocumentError.ACCESS_DENIED, { uri: name, permission: "write" }, { cause: e });
+    case "ConflictError":
+      return new EDocumentException(EDocumentError.OUT_OF_DATE, { uri: name }, { cause: e });
+    case "NetworkError":
+    case "UnavailableError":
+      return new EDocumentException(EDocumentError.SERVER_UNREACHABLE, { server }, { cause: e });
+  }
+  if (/no such project/i.test(detail)) {
+    return new EDocumentException(EDocumentError.NOT_FOUND, { uri: name }, { cause: e });
+  }
+  return new EDocumentException(EDocumentError.SAVE_FAILED, { uri: name, detail }, { cause: e });
+}
+
+function kindOf(e: unknown): string {
+  return (e as { name?: unknown })?.name === undefined ? "" : String((e as { name: unknown }).name);
+}
+
+function detailOf(e: unknown): string {
+  return String((e as { message?: unknown })?.message ?? e);
+}
+
+function decode(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}

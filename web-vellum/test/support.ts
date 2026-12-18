@@ -30,7 +30,7 @@ import {
 import { type EngineBundle, MemoryRealtimeServer, MemoryVellumServer } from "@vellum/testkit";
 import { loadEngineBundle } from "@vellum/testkit/engine";
 import { EDocumentEngines, XmiDocumentEngine } from "@humanfactor/bindery-web";
-import { VellumDocumentEngine, type VellumWorkspace } from "../src/index.ts";
+import { VellumDocumentEngine, type VellumDocumentEngineOptions, type VellumWorkspace } from "../src/index.ts";
 import { fixture, LIBRARY, memoryWith } from "../../web/test/fixtures.ts";
 
 export { fixture, LIBRARY, registerLibrary } from "../../web/test/fixtures.ts";
@@ -118,13 +118,16 @@ export class Browser {
   }
 
   /** The engines this browser's app registers: XMI in memory, with the library fixture, and Vellum. */
-  async engines(options: { metamodel?: string | null; realtime?: MemoryRealtimeServer } = {}) {
+  async engines(
+    options: { metamodel?: string | null; realtime?: MemoryRealtimeServer; vellum?: Partial<VellumDocumentEngineOptions> } = {},
+  ) {
     const memory = await memoryWith({ "Library.library": fixture("Library.library") });
     const xmi = new XmiDocumentEngine({ memory });
     const vellum = new VellumDocumentEngine({
       workspace: (server, project) => this.workspace(server, project),
       metamodel: () => (options.metamodel === undefined ? LIBRARY : options.metamodel),
       watch: options.realtime === undefined ? undefined : (_server, project, onVersion) => this.watch(options.realtime!, project, onVersion),
+      ...options.vellum,
     });
     const engines = new EDocumentEngines();
     engines.register(xmi);

@@ -17,6 +17,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
@@ -40,6 +44,21 @@ class EDocumentAttachmentTest {
 		EDocumentAttachment value = new EDocumentAttachment(HELLO, 5, "text/plain", "Read me.txt");
 		assertEquals("sha256:" + HELLO + ";size=5;type=text/plain;name=Read%20me.txt", value.toString());
 		assertEquals(value, EDocumentAttachment.parse(value.toString()));
+	}
+
+	@Test
+	void fs04_aValueIsSerializedAsItsReferenceText() throws Exception {
+		EDocumentAttachment value = new EDocumentAttachment(HELLO, 5, "text/plain", "Read me.txt");
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+			out.writeObject(value);
+		}
+		Object read;
+		try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+			read = in.readObject();
+		}
+		assertEquals(value, read);
+		assertEquals(value.toString(), read.toString());
 	}
 
 	@Test

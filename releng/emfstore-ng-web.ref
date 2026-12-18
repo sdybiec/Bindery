@@ -3,5 +3,6 @@
 # builds them, and the engine they run, from this commit into .emfstore-ng/, where web-vellum/package.json links
 # them by path. Change it to take a fix from EMFStore-NG; if the packages are ever published, web-vellum takes them
 # from the registry and this file goes.
-# EMFStore-NG pull requests for resolveKeepingTheirs (choosing conflict resolutions element by element, SH-09) and the Sapwood binding's deletes; main once they merge.
-2c1d505101e968ef5261778b94cf160d5901e431
+# Vellum (formerly EMFStore-NG) main, with pull requests 54 (the Sapwood binding's deletes carry element IDs) and 55
+# (resolveKeepingTheirs, for choosing conflict resolutions element by element, SH-09).
+4d8f08ec4fbd0d2a289fe9679637b8edd3d0600d

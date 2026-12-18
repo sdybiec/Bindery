@@ -18,10 +18,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@emf-sapwood/core": "0.1.0",
-    "@emf-sapwood/edit": "0.1.0",
-    "@emf-sapwood/storage": "0.1.0",
-    "@emf-sapwood/xmi": "0.1.0",
+    "@emf-sapwood/core": "0.2.0",
+    "@emf-sapwood/edit": "0.2.0",
+    "@emf-sapwood/storage": "0.2.0",
+    "@emf-sapwood/xmi": "0.2.0",
     "@humanfactor/bindery-web": "file:../web",
     "@vellum/sapwood": "file:../.emfstore-ng/vellum-sapwood-web"
   },

@@ -28,6 +28,13 @@
       <unit id="org.eclipse.emf.cdo.server.net4j" version="0.0.0"/>
       <unit id="org.eclipse.emf.cdo.server.ocl" version="0.0.0"/>
       <unit id="org.eclipse.net4j.jvm" version="0.0.0"/>
+      <!-- CDO's offline workspaces (02-engines.md, CDO engine, Offline mode): a local CDO repository on an H2
+           database through CDO's DB store. -->
+      <unit id="org.eclipse.emf.cdo.workspace" version="0.0.0"/>
+      <unit id="org.eclipse.emf.cdo.server.db" version="0.0.0"/>
+      <unit id="org.eclipse.net4j.db" version="0.0.0"/>
+      <unit id="org.eclipse.net4j.db.h2" version="0.0.0"/>
+      <unit id="com.h2database" version="0.0.0"/>
       <unit id="org.eclipse.equinox.launcher" version="0.0.0"/>
       <unit id="com.google.gson" version="0.0.0"/>
       <unit id="junit-jupiter-api" version="0.0.0"/>

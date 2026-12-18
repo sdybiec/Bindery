@@ -9,6 +9,8 @@
  */
 package com.humanfactor.bindery.engine.cdo;
 
+import java.io.File;
+import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -85,6 +87,21 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	/** Net4j's TCP transport; {@code TCPUtil} takes {@code host[:port]} and uses CDO's port 2036 by default. */
 	public static final Connector TCP = (container, server) -> TCPUtil.getConnector(container, server);
 
+	/**
+	 * New and Open option, a {@link Boolean}: {@code true} opens the document in offline mode, on a local copy of
+	 * its repository (02-engines.md, CDO engine, Offline mode). It needs the fragment
+	 * {@code com.humanfactor.bindery.engine.cdo.offline}; without it, the call fails with EDOC-109. Online by
+	 * default.
+	 */
+	public static final String OPTION_OFFLINE = "com.humanfactor.bindery.engine.cdo.offline";
+
+	/**
+	 * Open option for offline mode, a {@link Boolean}: whether Open checks the repository out when there is no local
+	 * copy of it. {@code true} by default; with {@code false}, Open fails with EDOC-108 instead, and
+	 * {@link #checkout} checks it out.
+	 */
+	public static final String OPTION_CHECKOUT_ON_OPEN = "com.humanfactor.bindery.engine.cdo.checkoutOnOpen";
+
 	private final Supplier<EDocumentEngines> engines;
 	private final Connector connector;
 	private final Supplier<XmiUpgrading> upgrading;
@@ -97,6 +114,10 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	/** The credential provider New or Open last gave, for the namespace, whose calls take no options. */
 	private EDocumentCredentialProvider lastProvider;
 	private final CdoNamespace namespace = new CdoNamespace(this);
+	/** The folder for local copies (offline mode), or {@code null} for the offline fragment's data area. */
+	private File offlineFolder;
+	/** The offline mode, once asked for, if its fragment is installed. */
+	private CdoOffline offline;
 
 	/** Creates the engine for the shared registry, connecting over TCP; this is what the extension point does. */
 	public CdoDocumentEngine() {
@@ -164,6 +185,132 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	}
 
 	/**
+	 * Sets the folder that holds the local copies of offline mode, one folder per server and repository
+	 * (02-engines.md, CDO engine, Offline mode), for local copies opened after this call.
+	 *
+	 * @param folder the folder, or {@code null} for the offline fragment's data area
+	 */
+	public synchronized void setOfflineFolder(File folder) {
+		this.offlineFolder = folder;
+	}
+
+	/** @return the folder for local copies, or {@code null} for the offline fragment's data area */
+	public synchronized File getOfflineFolder() {
+		return offlineFolder;
+	}
+
+	/**
+	 * Checkout (OFF-01): checks {@code uri}'s repository out into a new local copy and opens the document in offline
+	 * mode. A local copy already there is replaced after asking (EDOC-103), losing its saved changes; documents open
+	 * on it must be closed first.
+	 *
+	 * @throws EDocumentException EDOC-109 if the offline fragment isn't installed or the repository isn't set up for
+	 *                            offline work; EDOC-103 if replacing was cancelled; EDOC-101 if the repository has
+	 *                            no document at {@code uri}; EDOC-501, EDOC-601 or EDOC-603 if the server can't be
+	 *                            used
+	 */
+	public synchronized EDocument checkout(URI uri, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
+		CdoAddress address = checkAddress(uri);
+		return openOffline(address, options, CdoOffline.Checkout.REPLACE, monitor);
+	}
+
+	/** @return whether {@code options} ask for offline mode ({@link #OPTION_OFFLINE}) */
+	static boolean offline(Map<String, ?> options) {
+		return options != null && Boolean.TRUE.equals(options.get(OPTION_OFFLINE));
+	}
+
+	/**
+	 * @return the offline mode
+	 * @throws EDocumentException EDOC-109 if its fragment isn't installed
+	 */
+	private CdoOffline offlineMode(URI uri) throws EDocumentException {
+		if (offline == null) {
+			try {
+				offline = (CdoOffline) Class.forName(CdoOffline.SUPPORT, true, CdoDocumentEngine.class.getClassLoader())
+						.getConstructor(CdoDocumentEngine.class).newInstance(this);
+			} catch (ClassNotFoundException e) {
+				throw offlineUnavailable(uri, address(uri), e);
+			} catch (ReflectiveOperationException e) {
+				Throwable cause = e instanceof InvocationTargetException i && i.getCause() != null ? i.getCause() : e;
+				throw offlineUnavailable(uri, address(uri), cause);
+			}
+		}
+		return offline;
+	}
+
+	private static CdoAddress address(URI uri) {
+		return CdoAddress.parse(uri);
+	}
+
+	/** EDOC-109: the document can't be opened offline, for the reason {@code cause} gives in Details. */
+	EDocumentException offlineUnavailable(URI uri, CdoAddress address, Throwable cause) {
+		return diagnostic(EDocumentError.OFFLINE_UNAVAILABLE, uri)
+				.value("server", address == null ? uri.authority() : address.server()).cause(cause).toException();
+	}
+
+	/** Opens the document at {@code address} in offline mode, on the local copy {@code checkout} says. */
+	private EDocument openOffline(CdoAddress address, Map<String, ?> options, CdoOffline.Checkout checkout,
+			Monitor monitor) throws EDocumentException {
+		URI uri = address.toURI();
+		checkMainBranch(address, options);
+		CdoOffline.Copy copy = offlineMode(uri).acquire(address, options, checkout, offlineFolder, monitor(monitor));
+		boolean readOnly = options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
+		CdoDocument document;
+		try {
+			document = new CdoDocument(this, address, copy, options, readOnly);
+		} catch (RuntimeException e) {
+			copy.release();
+			throw e;
+		}
+		try {
+			document.load(monitor(monitor));
+		} catch (EDocumentException | RuntimeException e) {
+			document.dispose();
+			throw e;
+		}
+		openDocuments.put(document.getURI(), document);
+		return document;
+	}
+
+	/** Offline mode works on {@code MAIN} only: {@link EDocument#OPTION_BRANCH} naming another fails with EDOC-109. */
+	private void checkMainBranch(CdoAddress address, Map<String, ?> options) throws EDocumentException {
+		Object path = options == null ? null : options.get(EDocument.OPTION_BRANCH);
+		if (path instanceof String p && !p.isEmpty() && !EDocumentBranches.MAIN.equals(p)) {
+			throw offlineUnavailable(address.toURI(), address,
+					new IllegalArgumentException("Offline mode works on MAIN only, not on " + p));
+		}
+	}
+
+	/**
+	 * A configuration for a session on the server itself, for the offline mode's Checkout, Commit and Update: it
+	 * connects through the engine's {@link Connector} and signs in through the credential provider (SH-07).
+	 */
+	CDONet4jSessionConfiguration remoteConfiguration(CdoAddress address, Map<String, ?> options) {
+		EDocumentCredentialProvider given = EDocumentCredentialProvider.from(options);
+		EDocumentCredentialProvider provider = given != null ? given : lastProvider;
+		EDocumentCredentialProvider.Request request = new EDocumentCredentialProvider.Request(ID, address.server(),
+				lastUser(address.server()), diagnostic(EDocumentError.SIGN_IN_NEEDED, address.toURI())
+						.value("server", address.server()).build());
+		Asker asker = new Asker(provider, request, () -> request);
+		asker.signedIn = true; // asks each time: the provider offers a remembered password without the dialog
+		IConnector net4j;
+		try {
+			net4j = connector.connect(container(), address.server());
+		} catch (TimeoutRuntimeException | ConnectorException e) {
+			throw e;
+		} catch (RuntimeException e) {
+			// Whatever the transport says, failing to connect is failing to reach the server (EDOC-601).
+			throw new ConnectorException("Can't reach " + address.server(), e);
+		}
+		CDONet4jSessionConfiguration configuration = CDONet4jUtil.createNet4jSessionConfiguration();
+		configuration.setConnector(net4j);
+		configuration.setRepositoryName(address.repository());
+		configuration.setCredentialsProvider(asker);
+		return configuration;
+	}
+
+	/**
 	 * New (SPI-03): creates the resource in a new transaction, adds {@code root}, stores the content of its
 	 * attachment values (SH-05), and commits. If a resource already exists at {@code uri}, the warning handler is
 	 * asked whether to replace it (EDOC-103).
@@ -179,6 +326,9 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 			throw new IllegalArgumentException("A new document needs a root element");
 		}
 		CdoAddress address = checkAddress(uri);
+		if (offline(options)) {
+			return createOffline(address, root, options, monitor);
+		}
 		Session session = acquire(address, options);
 		CdoDocument document;
 		try {
@@ -196,6 +346,33 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		} catch (EDocumentException | RuntimeException e) {
 			document.dispose();
 			release(address);
+			throw e;
+		}
+		openDocuments.put(document.getURI(), document);
+		return document;
+	}
+
+	/** New in offline mode: creates the resource in the local copy and commits it there. */
+	private EDocument createOffline(CdoAddress address, EObject root, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
+		URI uri = address.toURI();
+		checkMainBranch(address, options);
+		CdoOffline.Copy copy = offlineMode(uri).acquire(address, options, CdoOffline.Checkout.IF_NEEDED,
+				offlineFolder, monitor(monitor));
+		CdoDocument document;
+		try {
+			document = new CdoDocument(this, address, copy, options, false);
+		} catch (RuntimeException e) {
+			copy.release();
+			throw e;
+		}
+		try {
+			if (document.exists()) {
+				EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
+			}
+			document.create(root, monitor(monitor));
+		} catch (EDocumentException | RuntimeException e) {
+			document.dispose();
 			throw e;
 		}
 		openDocuments.put(document.getURI(), document);
@@ -224,6 +401,11 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		CdoDocument open = openDocuments.get(address.toURI());
 		if (open != null) {
 			return open;
+		}
+		if (offline(options)) {
+			boolean checkout = options.get(OPTION_CHECKOUT_ON_OPEN) instanceof Boolean b ? b : true;
+			return openOffline(address, options,
+					checkout ? CdoOffline.Checkout.IF_NEEDED : CdoOffline.Checkout.NEVER, monitor);
 		}
 		Session session = acquire(address, options);
 		boolean readOnly = options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
@@ -294,6 +476,10 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 			document.dispose();
 		}
 		openDocuments.clear();
+		if (offline != null) {
+			offline.dispose();
+			offline = null;
+		}
 		for (Session session : sessions.values()) {
 			LifecycleUtil.deactivate(session.cdo);
 		}
@@ -321,7 +507,9 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 
 	synchronized void closed(CdoDocument document, CdoAddress address) {
 		openDocuments.remove(document.getURI(), document);
-		release(address);
+		if (!document.isOffline()) { // an offline document gives its local copy back itself
+			release(address);
+		}
 	}
 
 	CdoAddress checkAddress(URI uri) throws EDocumentException {

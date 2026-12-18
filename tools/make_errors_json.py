@@ -4,7 +4,7 @@ src, out = sys.argv[1], sys.argv[2]
 ENGINES = {
     "All": ["xmi", "vellum", "emfstore", "cdo"],
     "Shared": ["vellum", "emfstore", "cdo"],
-    "Offline": ["vellum", "emfstore"],
+    "Offline": ["vellum", "emfstore", "cdo"],
     "FS": ["xmi"],
     "CDO": ["cdo"],
 }

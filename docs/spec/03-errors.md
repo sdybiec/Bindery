@@ -1,6 +1,6 @@
 # Error catalog (SPI-07)
 
-Every engine reports persistence failures with the 39 codes below, so applications handle the same situation the same way on any engine. This catalog is a first draft. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
+Every engine reports persistence failures with the 41 codes below, so applications handle the same situation the same way on any engine. This catalog is a first draft. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
 
 ## Rules for every error
 
@@ -11,7 +11,7 @@ Every engine reports persistence failures with the 39 codes below, so applicatio
 - **Severity.** Error stops the action. Warning lets the action continue after the user agrees. Info only reports.
 - **Answering warnings.** The caller passes a warning handler with the action. When an engine meets a warning, it calls the handler with the warning's diagnostic before changing anything, and the handler answers Continue or Cancel. Continue carries on with the action; Cancel stops it, changes nothing, and the action fails with the warning's code. Without a handler, every warning cancels. Other recoveries, such as Reload, Save As..., or choosing another name, are separate actions the caller takes after Cancel. Errors and info never reach the handler.
 
-In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, and CDO, **Offline** means Vellum and EMFStore, and **FS** means the filesystem engine.
+In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, and CDO, **Offline** means Vellum, EMFStore, and the CDO engine's offline mode, and **FS** means the filesystem engine.
 
 ## Location and identity (1xx)
 
@@ -25,6 +25,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-106 | Branch not found | Error | CDO | Branch {branch} of {uri} was not found. | Choose another branch |
 | EDOC-107 | Branch exists | Error | CDO | {uri} already has a branch named {branch}. | Choose another name |
 | EDOC-108 | No local copy | Error | Offline | There's no local copy of {uri}. | Check it out from {server} |
+| EDOC-109 | Offline unavailable | Error | CDO | {uri} can't be opened offline. | Open it online, or ask {server}'s administrator to set it up for offline work |
 
 ## Content type and migration (2xx)
 

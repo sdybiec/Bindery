@@ -37,7 +37,9 @@ public enum EDocumentError {
 	/** EDOC-107 Branch exists (Location and identity): {uri} already has a branch named {branch}. */
 	BRANCH_EXISTS(107, Severity.ERROR, "Branch exists", new String[] { "cdo" }),
 	/** EDOC-108 No local copy (Location and identity): There's no local copy of {uri}. */
-	NO_LOCAL_COPY(108, Severity.ERROR, "No local copy", new String[] { "vellum", "emfstore" }),
+	NO_LOCAL_COPY(108, Severity.ERROR, "No local copy", new String[] { "vellum", "emfstore", "cdo" }),
+	/** EDOC-109 Offline unavailable (Location and identity): {uri} can't be opened offline. */
+	OFFLINE_UNAVAILABLE(109, Severity.ERROR, "Offline unavailable", new String[] { "cdo" }),
 	/** EDOC-201 Unknown content type (Content type and migration): {uri} uses metamodel {nsUri}, which is not installed. */
 	UNKNOWN_CONTENT_TYPE(201, Severity.ERROR, "Unknown content type", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-202 Upgrade needed (Content type and migration): {uri} uses version {from} of its metamodel. The current version is {to}. */
@@ -87,15 +89,15 @@ public enum EDocumentError {
 	/** EDOC-701 Commit refused (Conflicts and locks): Your changes to {uri} conflict with changes committed by {user}. */
 	COMMIT_REFUSED(701, Severity.ERROR, "Commit refused", new String[] { "cdo" }),
 	/** EDOC-702 Merge needed (Conflicts and locks): Update found {count} {count:conflict/conflicts} in {uri}. */
-	MERGE_NEEDED(702, Severity.WARNING, "Merge needed", new String[] { "vellum", "emfstore" }),
+	MERGE_NEEDED(702, Severity.WARNING, "Merge needed", new String[] { "vellum", "emfstore", "cdo" }),
 	/** EDOC-703 Out of date (Conflicts and locks): {uri} is behind the server. */
-	OUT_OF_DATE(703, Severity.ERROR, "Out of date", new String[] { "vellum", "emfstore" }),
+	OUT_OF_DATE(703, Severity.ERROR, "Out of date", new String[] { "vellum", "emfstore", "cdo" }),
 	/** EDOC-704 Locked (Conflicts and locks): {element} in {uri} is locked by {user}. */
 	LOCKED(704, Severity.ERROR, "Locked", new String[] { "cdo" }),
 	/** EDOC-705 Different history (Conflicts and locks): Your local copy of {uri} isn't a copy of what {server} holds. Nothing was sent. */
-	DIFFERENT_HISTORY(705, Severity.ERROR, "Different history", new String[] { "vellum", "emfstore" }),
+	DIFFERENT_HISTORY(705, Severity.ERROR, "Different history", new String[] { "vellum", "emfstore", "cdo" }),
 	/** EDOC-706 Not shared (Conflicts and locks): {uri} isn't on {server} yet. Nothing was sent. */
-	NOT_SHARED(706, Severity.ERROR, "Not shared", new String[] { "vellum", "emfstore" }),
+	NOT_SHARED(706, Severity.ERROR, "Not shared", new String[] { "vellum", "emfstore", "cdo" }),
 	/** EDOC-801 Feature not carried (Moving between engines): {target} can't keep the {feature} of {uri}. */
 	FEATURE_NOT_CARRIED(801, Severity.WARNING, "Feature not carried", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-802 Move failed (Moving between engines): {uri} could not be moved to {target}: {detail}. */

@@ -27,6 +27,7 @@
     <module>com.humanfactor.bindery.engine.xmi</module>
     <module>com.humanfactor.bindery.engine.xmi.tests</module>
     <module>com.humanfactor.bindery.engine.cdo</module>
+    <module>com.humanfactor.bindery.engine.cdo.offline</module>
     <module>com.humanfactor.bindery.engine.cdo.tests</module>
     <module>com.humanfactor.bindery.engine.vellum</module>
     <module>com.humanfactor.bindery.engine.vellum.tests</module>

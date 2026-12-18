@@ -2,7 +2,7 @@
   "name": "@humanfactor/bindery-web",
   "version": "0.1.0",
   "private": true,
-  "description": "Bindery for TypeScript apps: the EDOC error catalog, its message filling, and the Bindery icons.",
+  "description": "Bindery for TypeScript apps: the EDocument API over Sapwood with its XMI engine, the EDOC error catalog, its message filling, and the Bindery icons.",
   "license": "EPL-2.0",
   "type": "module",
   "engines": {
@@ -18,5 +18,11 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@emf-sapwood/core": "0.1.0",
+    "@emf-sapwood/edit": "0.1.0",
+    "@emf-sapwood/storage": "0.1.0",
+    "@emf-sapwood/xmi": "0.1.0"
   }
 }

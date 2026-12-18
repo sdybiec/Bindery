@@ -9,6 +9,10 @@
  */
 package com.humanfactor.emf.bindery.engine.emfstore;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -20,6 +24,7 @@ import java.util.Set;
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
 import org.eclipse.emf.common.util.BasicEList;
+import org.eclipse.emf.common.util.BasicMonitor;
 import org.eclipse.emf.common.util.ECollections;
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.common.util.Monitor;
@@ -28,6 +33,9 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceImpl;
+import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
+import org.eclipse.emf.ecore.xmi.XMIResource;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
@@ -68,6 +76,9 @@ import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.EDocumentListeners;
 import com.humanfactor.emf.bindery.core.EDocumentObjectState;
 import com.humanfactor.emf.bindery.core.EDocumentStackOperation;
+import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
+import com.humanfactor.emf.upgrade.MigrationCancelledException;
+import com.humanfactor.emf.upgrade.NewerVersionException;
 
 /**
  * A document on an EMFStore server (02-engines.md, EMFStore engine): a whole project, held in EMFStore's client
@@ -84,7 +95,13 @@ public final class EmfStoreDocument implements EDocument {
 	private EmfStoreAddress address;
 	private ESLocalProject project;
 	private final Map<String, ?> options;
-	private final boolean readOnly;
+	private boolean readOnly;
+	/** The upgrade shown in place of the project, when the server holds an older version (SPI-05); or null. */
+	private XmiUpgrading.Upgrade upgrade;
+	/** The project's model upgraded by Cambium, which the document shows read-only while {@link #upgrade} is set. */
+	private Resource upgradedCopy;
+	/** Whether the local copy was checked out only to be upgraded, and so goes when the document closes. */
+	private boolean temporaryCopy;
 	/** The document's root resource: a view of the project's root element, under the document's URI. */
 	private final RootView rootView = new RootView();
 	/** EMFStore's one resource set, which holds every project in the client workspace. */
@@ -185,10 +202,78 @@ public final class EmfStoreDocument implements EDocument {
 		return rootView;
 	}
 
+	/** The project's root element, or the upgraded copy's while the document shows one (SPI-05). */
 	@Override
 	public EObject getRoot() {
+		if (upgradedCopy != null) {
+			return upgradedCopy.getContents().get(0);
+		}
+		return storedRoot();
+	}
+
+	/** The project's own root element, as the local copy holds it. */
+	private EObject storedRoot() {
 		EList<EObject> elements = project.getModelElements();
 		return elements.isEmpty() ? null : elements.get(0);
+	}
+
+	/**
+	 * SPI-05: true while the document shows its project upgraded by Cambium, because the server holds an older
+	 * version than this application's. The document is then read-only until Save As... stores the upgraded model
+	 * as a new project.
+	 */
+	@Override
+	public boolean isUpgradeNeeded() {
+		return open && upgradedCopy != null;
+	}
+
+	/**
+	 * Shows the project upgraded by Cambium in place of the local copy, which stays as the server holds it
+	 * (02-engines.md, EMFStore engine, Upgrading).
+	 *
+	 * @param temporary whether the local copy was checked out only for this, and so goes when the document closes
+	 * @throws EDocumentException EDOC-202 if the upgrade's progress was cancelled; EDOC-204 if Cambium finds the
+	 *                            version newer than any it knows; EDOC-203 if the upgrade failed
+	 */
+	void showUpgraded(XmiUpgrading.Upgrade upgrade, boolean temporary, Monitor monitor) throws EDocumentException {
+		this.temporaryCopy = temporary;
+		URI uri = getURI();
+		try {
+			XMIResource copy = new XMIResourceImpl(uri);
+			copy.getContents().add(EcoreUtil.copy(storedRoot()));
+			ByteArrayOutputStream xmi = new ByteArrayOutputStream();
+			copy.save(xmi, null);
+			InputStream upgradedXmi = upgrade.upgrader().upgradeModel(new ByteArrayInputStream(xmi.toByteArray()), uri,
+					upgrade.from(), upgrade.to(), monitor == null ? new BasicMonitor() : monitor);
+			Resource upgraded = new XMIResourceImpl(uri);
+			new ResourceSetImpl().getResources().add(upgraded);
+			try (InputStream in = upgradedXmi) {
+				upgraded.load(in, null);
+			}
+			if (upgraded.getContents().isEmpty()) {
+				throw new IOException("the upgraded model has no root element");
+			}
+			if (upgradedCopy != null && domainProvider != null) {
+				upgradedCopy.eAdapters().remove(domainProvider);
+			}
+			this.upgrade = upgrade;
+			this.upgradedCopy = upgraded;
+			this.readOnly = true;
+			if (domainProvider != null) {
+				upgraded.eAdapters().add(domainProvider);
+			}
+		} catch (MigrationCancelledException e) {
+			// Cancelling the upgrade's progress is declining it, as Cancel at the question is.
+			throw engine.diagnostic(EDocumentError.UPGRADE_NEEDED, uri).value("from", upgrade.fromVersion())
+					.value("to", upgrade.toVersion()).cause(e).toException();
+		} catch (NewerVersionException e) {
+			throw engine.diagnostic(EDocumentError.NEWER_VERSION, uri)
+					.value("version", XmiUpgrading.version(e.getContentType())).cause(e).toException();
+		} catch (Exception e) {
+			throw engine.diagnostic(EDocumentError.UPGRADE_FAILED, uri).value("from", upgrade.fromVersion())
+					.value("to", upgrade.toVersion()).value("detail", XmiUpgrading.failureDetail(e)).cause(e)
+					.toException();
+		}
 	}
 
 	@Override
@@ -306,6 +391,11 @@ public final class EmfStoreDocument implements EDocument {
 		URI from = getURI();
 		discard();
 		unprovide();
+		ESLocalProject left = temporaryCopy ? project : null;
+		upgrade = null;
+		upgradedCopy = null;
+		temporaryCopy = false;
+		readOnly = false;
 		copy.handOver();
 		project = copy.project;
 		address = copy.address;
@@ -318,6 +408,9 @@ public final class EmfStoreDocument implements EDocument {
 			conflicts = List.of();
 		}
 		engine.moved(from, this);
+		if (left != null) {
+			EmfStoreDocumentEngine.deleteQuietly(left);
+		}
 	}
 
 	/** Save On... (SPI-09): see {@link com.humanfactor.emf.bindery.core.EDocumentEngines#saveOn}. */
@@ -474,6 +567,9 @@ public final class EmfStoreDocument implements EDocument {
 			}
 		}
 		forgetSharing();
+		if (upgrade != null && incoming.started) {
+			showUpgraded(upgrade, temporaryCopy, monitor);
+		}
 	}
 
 	/**
@@ -501,7 +597,13 @@ public final class EmfStoreDocument implements EDocument {
 	 */
 	@Override
 	public synchronized EDocumentObjectState getObjectState(EObject object) {
-		if (!open || object == null || !project.contains(object)) {
+		if (!open || object == null) {
+			return null;
+		}
+		if (upgradedCopy != null) {
+			return object.eResource() == upgradedCopy ? EDocumentObjectState.CLEAN : null;
+		}
+		if (!project.contains(object)) {
 			return null;
 		}
 		ESModelElementId id = project.getModelElementId(object);
@@ -628,6 +730,9 @@ public final class EmfStoreDocument implements EDocument {
 		if (ownsAdapterFactory && adapterFactory instanceof ComposedAdapterFactory composed) {
 			composed.dispose();
 		}
+		if (temporaryCopy) {
+			EmfStoreDocumentEngine.deleteQuietly(project);
+		}
 	}
 
 	/** Save As...: this document's project now belongs to another document; release the rest. */
@@ -686,12 +791,21 @@ public final class EmfStoreDocument implements EDocument {
 		if (resource != null && domainProvider != null) {
 			resource.eAdapters().remove(domainProvider);
 		}
+		if (upgradedCopy != null && domainProvider != null) {
+			upgradedCopy.eAdapters().remove(domainProvider);
+		}
 		domainProvider = null;
 	}
 
+	/** The resource of the project in EMFStore's workspace. */
 	private Resource projectResource() {
-		EObject root = getRoot();
+		EObject root = storedRoot();
 		return root == null ? null : root.eResource();
+	}
+
+	/** The resource the document shows: the upgraded copy's, or the project's. */
+	private Resource shownResource() {
+		return upgradedCopy != null ? upgradedCopy : projectResource();
 	}
 
 	private synchronized void forgetSharing() {
@@ -936,13 +1050,13 @@ public final class EmfStoreDocument implements EDocument {
 
 		@Override
 		public String getURIFragment(EObject object) {
-			Resource resource = projectResource();
+			Resource resource = shownResource();
 			return resource == null ? null : resource.getURIFragment(object);
 		}
 
 		@Override
 		public EObject getEObject(String uriFragment) {
-			Resource resource = projectResource();
+			Resource resource = shownResource();
 			return resource == null ? null : resource.getEObject(uriFragment);
 		}
 	}

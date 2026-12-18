@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <!-- EMFStore's one migrator, which its server runs over stored projects when it starts, and which the
+        EMFStore engine runs over local copies before EMFStore's client workspace starts
+        (02-engines.md, EMFStore engine, Upgrading). -->
+   <extension point="org.eclipse.emf.emfstore.migration.migrator">
+      <Migrator migratorClass="com.humanfactor.emf.bindery.engine.emfstore.migration.CambiumMigrator"/>
+   </extension>
+</plugin>

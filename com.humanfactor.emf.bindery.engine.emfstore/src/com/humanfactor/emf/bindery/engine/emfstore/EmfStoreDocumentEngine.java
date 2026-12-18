@@ -11,6 +11,8 @@ package com.humanfactor.emf.bindery.engine.emfstore;
 
 import java.io.InputStream;
 import java.net.SocketTimeoutException;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -28,6 +30,7 @@ import java.util.function.Supplier;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
@@ -38,6 +41,10 @@ import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.exceptions.ESCertificateException;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
+import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
+import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrationException;
+import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrator;
+import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigratorUtil;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
@@ -59,6 +66,7 @@ import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentNamespace;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
+import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
 import org.eclipse.emf.common.util.Monitor;
 
 /**
@@ -101,6 +109,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	private static boolean started;
 
 	private final Supplier<EDocumentEngines> engines;
+	private final Supplier<XmiUpgrading> upgrading;
 	private final Map<String, Server> servers = new HashMap<>();
 	private final Map<URI, EmfStoreDocument> openDocuments = new HashMap<>();
 	private final Set<URI> serverRoots = new LinkedHashSet<>();
@@ -122,7 +131,16 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 
 	/** @param engines the registry Save On... uses to find the target engine */
 	public EmfStoreDocumentEngine(Supplier<EDocumentEngines> engines) {
+		this(engines, XmiUpgrading::getDefault);
+	}
+
+	/**
+	 * @param engines   the registry Save On... uses to find the target engine
+	 * @param upgrading the Cambium upgraders Open uses for a project the server holds at an older version (SPI-05)
+	 */
+	public EmfStoreDocumentEngine(Supplier<EDocumentEngines> engines, Supplier<XmiUpgrading> upgrading) {
 		this.engines = engines;
+		this.upgrading = upgrading;
 	}
 
 	// --- The local workspace ---
@@ -146,12 +164,53 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		return folder != null ? folder : bundleDataArea();
 	}
 
-	/** @return EMFStore's client workspace, which starts on first use */
+	/**
+	 * @return EMFStore's client workspace, which starts on first use. Before it starts, the installed EMFStore
+	 *         migrator upgrades the local copies (02-engines.md, EMFStore engine, Upgrading).
+	 */
 	static ESWorkspace workspace() {
+		boolean starting;
 		synchronized (EmfStoreDocumentEngine.class) {
+			starting = !started;
 			started = true;
 		}
+		if (starting) {
+			XmiUpgrading.getDefault().registerVersions(EPackage.Registry.INSTANCE);
+			upgradeLocalCopies(workspaceFolder());
+		}
 		return ESWorkspaceProvider.INSTANCE.getWorkspace();
+	}
+
+	/**
+	 * Runs the installed EMFStore migrator, if there is one, over the local copies in {@code folder}, each a
+	 * {@code ps-*} folder holding the model ({@code project.ecp}) and its uncommitted operations
+	 * ({@code operations.eoc}). EMFStore 1.9.0's client doesn't do this itself. A local copy the migrator fails on
+	 * stays as it was, and opens upgraded read-only (EDOC-202).
+	 */
+	static void upgradeLocalCopies(Path folder) {
+		if (folder == null || !Files.isDirectory(folder) || !EMFStoreMigratorUtil.isMigratorAvailable()) {
+			return;
+		}
+		Set<org.eclipse.emf.common.util.URI> copies = new LinkedHashSet<>();
+		try (var children = Files.list(folder)) {
+			for (Path child : (Iterable<Path>) children::iterator) {
+				if (child.getFileName().toString().startsWith("ps-") && Files.isDirectory(child)) {
+					for (String name : new String[] { "project.ecp", "operations.eoc" }) {
+						if (Files.isRegularFile(child.resolve(name))) {
+							copies.add(org.eclipse.emf.common.util.URI.createFileURI(child.resolve(name).toString()));
+						}
+					}
+				}
+			}
+			EMFStoreMigrator migrator = EMFStoreMigratorUtil.getEMFStoreMigrator();
+			copies.removeAll(migrator.canHandle(copies));
+			Set<org.eclipse.emf.common.util.URI> needed = migrator.needsMigration(copies);
+			if (!needed.isEmpty()) {
+				migrator.migrate(needed, new NullProgressMonitor());
+			}
+		} catch (IOException | EMFStoreMigrationException | RuntimeException e) {
+			ModelUtil.logException("Upgrading the local copies in " + folder + " failed", e);
+		}
 	}
 
 	// --- EDocumentEngine ---
@@ -412,6 +471,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			return open;
 		}
 		boolean readOnly = options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
+		registerVersions();
 		ESLocalProject local = findLocal(address);
 		if (local != null) {
 			if (local.isShared()) {
@@ -424,7 +484,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 					// Offline: the copy opens as last saved (02-engines.md, EMFStore engine, Actions).
 				}
 			}
-			return opened(address, local, options, readOnly);
+			return opened(address, local, options, readOnly, false, monitor);
 		}
 		if (address.kind() == EmfStoreAddress.Kind.LOCAL) {
 			throw diagnostic(EDocumentError.NOT_FOUND, uri).toException();
@@ -432,7 +492,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		if (!flag(options, OPTION_CHECKOUT_ON_OPEN, checkoutOnOpen)) {
 			throw diagnostic(EDocumentError.NO_LOCAL_COPY, uri).value("server", address.serverName()).toException();
 		}
-		return opened(address, checkOut(address, options, monitor), options, readOnly);
+		return opened(address, checkOut(address, options, monitor), options, readOnly, true, monitor);
 	}
 
 	/**
@@ -462,12 +522,13 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			deleteQuietly(existing);
 		}
 		boolean readOnly = options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
-		return opened(address, local, options, readOnly);
+		return opened(address, local, options, readOnly, true, monitor);
 	}
 
 	private ESLocalProject checkOut(EmfStoreAddress address, Map<String, ?> options, Monitor monitor)
 			throws EDocumentException {
 		Server server = signIn(address, options);
+		registerVersions();
 		try {
 			ESRemoteProject remote = server.remoteProject(address.id());
 			if (remote == null) {
@@ -482,14 +543,67 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		}
 	}
 
+	/**
+	 * Opens the document on {@code local}. A project stored under an older version than this application's is shown
+	 * upgraded, read-only, after asking (02-engines.md, EMFStore engine, Upgrading).
+	 *
+	 * @param checkedOut whether {@code local} was checked out just now, so goes if Open fails or the document shows
+	 *                   an upgraded copy and closes
+	 */
 	private EmfStoreDocument opened(EmfStoreAddress address, ESLocalProject local, Map<String, ?> options,
-			boolean readOnly) throws EDocumentException {
-		if (local.getModelElements().isEmpty()) {
-			throw diagnostic(EDocumentError.MISSING_ROOT, address.toURI()).toException();
+			boolean readOnly, boolean checkedOut, Monitor monitor) throws EDocumentException {
+		try {
+			if (local.getModelElements().isEmpty()) {
+				throw diagnostic(EDocumentError.MISSING_ROOT, address.toURI()).toException();
+			}
+			EObject root = local.getModelElements().get(0);
+			XmiUpgrading.Upgrade upgrade = upgradeFor(root.eClass().getEPackage().getNsURI(), address, options,
+					readOnly);
+			EmfStoreDocument document = new EmfStoreDocument(this, address, local, options,
+					readOnly || upgrade != null);
+			if (upgrade != null) {
+				document.showUpgraded(upgrade, checkedOut, monitor);
+			}
+			opened(document);
+			return document;
+		} catch (EDocumentException | RuntimeException e) {
+			if (checkedOut) {
+				deleteQuietly(local);
+			}
+			throw e;
 		}
-		EmfStoreDocument document = new EmfStoreDocument(this, address, local, options, readOnly);
-		opened(document);
-		return document;
+	}
+
+	/**
+	 * @return the upgrade from {@code nsURI} to this application's version, after asking (EDOC-202) unless the
+	 *         document opens read-only; or null if none is needed
+	 * @throws EDocumentException EDOC-204 if the version is newer than any the upgraders know; EDOC-202 if the user
+	 *                            declined
+	 */
+	private XmiUpgrading.Upgrade upgradeFor(String nsURI, EmfStoreAddress address, Map<String, ?> options,
+			boolean readOnly) throws EDocumentException {
+		XmiUpgrading upgraders = upgrading.get();
+		if (upgraders == null || upgraders.isEmpty()) {
+			return null;
+		}
+		String newer = upgraders.newerVersion(nsURI);
+		if (newer != null) {
+			throw diagnostic(EDocumentError.NEWER_VERSION, address.toURI()).value("version", newer).toException();
+		}
+		XmiUpgrading.Upgrade upgrade = upgraders.find(nsURI);
+		if (upgrade != null && !readOnly) {
+			EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.UPGRADE_NEEDED, address.toURI())
+					.value("from", upgrade.fromVersion()).value("to", upgrade.toVersion()).build());
+		}
+		return upgrade;
+	}
+
+	/** Registers every version the upgraders know, so EMFStore can load a project stored under an older one. */
+	private void registerVersions() {
+		XmiUpgrading upgraders = upgrading.get();
+		if (upgraders != null) {
+			upgraders.registerVersions(EPackage.Registry.INSTANCE);
+		}
 	}
 
 	/** Closes every open document without saving, and stops polling. */

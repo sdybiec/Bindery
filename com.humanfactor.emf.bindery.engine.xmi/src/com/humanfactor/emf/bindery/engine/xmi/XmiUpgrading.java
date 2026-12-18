@@ -18,7 +18,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.eclipse.emf.common.EMFPlugin;
 import org.eclipse.emf.ecore.EPackage;
 
+import com.humanfactor.emf.emodel.EModel;
 import com.humanfactor.emf.emodel.EModelEvolution;
+import com.humanfactor.emf.emodel.VersionedEPackageDescriptor;
 import com.humanfactor.emf.emodel.registry.EModelExtensionReader;
 import com.humanfactor.emf.emodel.upgrade.EModelEvolutionModelUpgrader;
 import com.humanfactor.emf.emodel.upgrade.copier.MigrationLocality.Locality;
@@ -153,6 +155,33 @@ public final class XmiUpgrading {
 	/** @return whether no upgrader is known, so documents need not be checked */
 	public boolean isEmpty() {
 		return upgraders().isEmpty();
+	}
+
+	/** @return the upgraders, those from Cambium's global registry first */
+	public List<IModelUpgrader> getUpgraders() {
+		return List.copyOf(upgraders());
+	}
+
+	/**
+	 * Registers in {@code registry} the packages of every version that an upgrader's evolution describes, older
+	 * versions included, keeping any package already registered for an nsURI. A store that loads models under the
+	 * version they were saved in, such as EMFStore (02-engines.md, EMFStore engine, Upgrading), needs them before it
+	 * reads an older model. Upgraders that aren't over a Cambium evolution register nothing.
+	 */
+	public void registerVersions(EPackage.Registry registry) {
+		for (IModelUpgrader upgrader : upgraders()) {
+			if (upgrader instanceof EModelEvolutionModelUpgrader evolutionUpgrader) {
+				for (EModel model : evolutionUpgrader.getEvolution().getModels()) {
+					for (VersionedEPackageDescriptor descriptor : model.getDependentEPackages()) {
+						EPackage ePackage = descriptor.getEPackage();
+						if (ePackage != null && ePackage.getNsURI() != null
+								&& !registry.containsKey(ePackage.getNsURI())) {
+							registry.put(ePackage.getNsURI(), ePackage);
+						}
+					}
+				}
+			}
+		}
 	}
 
 	/**

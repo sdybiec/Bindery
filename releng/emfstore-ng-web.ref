@@ -3,6 +3,5 @@
 # builds them, and the engine they run, from this commit into .emfstore-ng/, where web-vellum/package.json links
 # them by path. Change it to take a fix from EMFStore-NG; if the packages are ever published, web-vellum takes them
 # from the registry and this file goes.
-# EMFStore-NG branch claude/recorder-peek-1797620173, pull request 50 (VellumRecorder.peek, for element states, SH-08),
-# on main after pull request 48. Move to main once pull request 50 merges.
-1e3ccc994aa404faff54d7267c662dc91c92df81
+# EMFStore-NG main, with pull request 50 (VellumRecorder.peek, for element states, SH-08).
+07a34677fc60a7c972bc06187dca0be744d35a7b

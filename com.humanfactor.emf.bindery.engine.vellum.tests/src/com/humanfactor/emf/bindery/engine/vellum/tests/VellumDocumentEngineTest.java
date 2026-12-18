@@ -71,7 +71,7 @@ import com.humanfactor.emf.bindery.engine.xmi.XmiDocumentEngine;
 import com.humanfactor.emf.repository.launch.ServerLauncher;
 
 /**
- * The Vellum engine (02-engines.md, Vellum engine) against an EMFStore-NG server started in process, which asks for
+ * The Vellum engine (02-engines.md, Vellum engine) against a Vellum server started in process, which asks for
  * a sign-in. Each test uses its own projects; "another user" is a second engine with its own local workspace.
  */
 class VellumDocumentEngineTest {
@@ -125,7 +125,7 @@ class VellumDocumentEngineTest {
 
 	@BeforeAll
 	static void startServer() throws Exception {
-		// With a blob store, so attachment content can be stored (SH-05); EMFStore-NG routes /blobs only then.
+		// With a blob store, so attachment content can be stored (SH-05); Vellum routes /blobs only then.
 		ServerLauncher.Config.Tuning none = ServerLauncher.Config.Tuning.none();
 		ServerLauncher.Config.Tuning withBlobs = new ServerLauncher.Config.Tuning(none.rateLimitMax(),
 				none.rateLimitWindowMillis(), none.admissionMaxConcurrent(), none.logLevel(), none.tracingSampleRate(),
@@ -500,7 +500,7 @@ class VellumDocumentEngineTest {
 
 	@Test
 	void sh05_contentTheServerRefusesAsTooLargeIsEdoc404NamingTheAttachment() throws Exception {
-		// A server of its own, whose blob limit is 16 bytes; the shared one keeps EMFStore-NG's 256 MiB.
+		// A server of its own, whose blob limit is 16 bytes; the shared one keeps Vellum's 256 MiB.
 		com.humanfactor.emf.repository.security.SessionManager sessions = new com.humanfactor.emf.repository.security.SessionManager(
 				new com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy().addUser("admin", "admin"));
 		com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer small = new com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer(

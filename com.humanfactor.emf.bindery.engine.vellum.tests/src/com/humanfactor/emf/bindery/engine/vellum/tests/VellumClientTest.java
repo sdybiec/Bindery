@@ -37,7 +37,7 @@ import com.humanfactor.emf.repository.launch.ServerLauncher;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 
 /**
- * The EMFStore-NG client and server bundles the Vellum engine builds on resolve and run under OSGi
+ * The Vellum client and server bundles the Vellum engine builds on resolve and run under OSGi
  * (02-engines.md, Vellum engine, Client library): a server started in process takes a shared model, and a second
  * workspace checks it out.
  */

@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: EPL-2.0
 
 // Attachment content of browser Vellum documents (SH-05; 05-browser.md, Vellum engine, Attachments), against
-// EMFStore-NG's real engine and an in-memory server with its blob store.
+// Vellum's real engine and an in-memory server with its blob store.
 import { beforeAll, describe, expect, it } from "vitest";
 import type { EObject } from "@emf-sapwood/core";
 import { SetCommand } from "@emf-sapwood/edit";

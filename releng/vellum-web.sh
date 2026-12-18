@@ -8,21 +8,21 @@
 #
 # SPDX-License-Identifier: EPL-2.0
 #
-# Builds what Bindery's browser Vellum engine (web-vellum/) needs from EMFStore-NG, at the commit
-# releng/emfstore-ng-web.ref pins: Vellum's merge engine transpiled to JavaScript (vellum-engine-mergecore), and the
+# Builds what Bindery's browser Vellum engine (web-vellum/) needs from Vellum, at the commit
+# releng/vellum-web.ref pins: Vellum's merge engine transpiled to JavaScript (vellum-engine-mergecore), and the
 # @vellum/client, @vellum/testkit and @vellum/sapwood packages, which web-vellum/package.json links by path. Run it
 # once before `npm ci --prefix web-vellum`, and again whenever the pinned commit changes. Needs Java 21, Maven and
 # Node.js 22.18 or later.
 #
-# EMFSTORE_NG_DIR  a checkout of EMFStore-NG to build in (default: .emfstore-ng). An existing checkout is moved to the
+# VELLUM_DIR  a checkout of Vellum to build in (default: .vellum). An existing checkout is moved to the
 #                  pinned commit; a missing one is cloned.
-# EMFSTORE_NG_URL  where to clone it from (default: https://github.com/sdybiec/EMFStore-NG.git).
+# VELLUM_URL  where to clone it from (default: https://github.com/sdybiec/Vellum.git).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-ref=$(grep -v '^#' "$root/releng/emfstore-ng-web.ref" | tr -d '[:space:]')
-dir=${EMFSTORE_NG_DIR:-$root/.emfstore-ng}
-url=${EMFSTORE_NG_URL:-https://github.com/sdybiec/EMFStore-NG.git}
+ref=$(grep -v '^#' "$root/releng/vellum-web.ref" | tr -d '[:space:]')
+dir=${VELLUM_DIR:-$root/.vellum}
+url=${VELLUM_URL:-https://github.com/sdybiec/Vellum.git}
 
 if [ ! -d "$dir/.git" ]; then
   mkdir -p "$dir"
@@ -42,4 +42,4 @@ for package in client testkit; do
   npm --prefix "$dir/vellum-$package-web" run build --silent
 done
 npm --prefix "$dir/vellum-sapwood-web" ci --no-audit --no-fund --loglevel=error
-echo "EMFStore-NG $ref built for web-vellum in $dir."
+echo "Vellum $ref built for web-vellum in $dir."

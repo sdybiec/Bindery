@@ -29,7 +29,7 @@ import com.humanfactor.emf.repository.version.VersionId;
  * <p>
  * Save deletes the record, writes the copy and its operations ({@code keepWithPending}), then writes the record to a
  * temporary file moved over atomically. A Save cut off before the record is written leaves a copy with no record,
- * which Open does not use: it checks the project out instead. Unlike EMFStore-NG's {@code KeptCopies}, reading the
+ * which Open does not use: it checks the project out instead. Unlike Vellum's {@code KeptCopies}, reading the
  * record does not remove it, because the copy holds saved changes the server hasn't received, and they must survive
  * the application stopping without a Close (Closing with unsaved changes, Offline local saves).
  */
@@ -87,7 +87,7 @@ final class VellumWorkspace {
 	 * record. A project that was never shared records {@link #LOCAL} as its version.
 	 *
 	 * @throws IOException          if a file could not be written
-	 * @throws UncheckedIOException if EMFStore-NG could not write the copy
+	 * @throws UncheckedIOException if Vellum could not write the copy
 	 */
 	void keep(VellumAddress address, EmfWorkspaceProject handle, String nsURI) throws IOException {
 		Path folder = folder(address);

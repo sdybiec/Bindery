@@ -93,7 +93,7 @@
         </dependency>
       </dependencies>
     </location>
-    <!-- EMFStore-NG, for the Vellum engine (02-engines.md, Vellum engine, Client library): Vellum 1.0.1 from Maven
+    <!-- Vellum's client, for the Vellum engine (02-engines.md, Vellum engine, Client library): Vellum 1.0.1 from Maven
          Central. The server and H2 are only for the tests, which start a server in process. -->
     <location includeDependencyDepth="none" includeDependencyScopes="compile" includeSource="false" missingManifest="error" type="Maven">
       <dependencies>

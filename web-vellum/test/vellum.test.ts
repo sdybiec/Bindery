@@ -6,7 +6,7 @@
 //
 // SPDX-License-Identifier: EPL-2.0
 
-// The browser Vellum engine (05-browser.md, Vellum engine) against EMFStore-NG's real engine and an in-memory server.
+// The browser Vellum engine (05-browser.md, Vellum engine) against Vellum's real engine and an in-memory server.
 import { beforeAll, describe, expect, it } from "vitest";
 import { type EObject, URI as SapwoodURI } from "@emf-sapwood/core";
 

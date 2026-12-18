@@ -9,7 +9,10 @@
  */
 package com.humanfactor.bindery.ui;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
@@ -25,6 +28,12 @@ import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.edit.ui.util.EditUIUtil;
 import org.eclipse.jface.resource.ImageDescriptor;
+import org.eclipse.jface.viewers.AbstractTreeViewer;
+import org.eclipse.jface.viewers.IElementComparer;
+import org.eclipse.jface.viewers.IStructuredSelection;
+import org.eclipse.jface.viewers.ITreeViewerListener;
+import org.eclipse.jface.viewers.StructuredViewer;
+import org.eclipse.jface.viewers.TreeExpansionEvent;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
@@ -41,8 +50,10 @@ import com.humanfactor.bindery.core.EDocumentCommandStack.SaveNeededListener;
 import com.humanfactor.bindery.core.EDocumentEngines;
 import com.humanfactor.bindery.core.EDocumentException;
 import com.humanfactor.bindery.core.EDocumentListener;
+import com.humanfactor.bindery.core.EDocumentUnloading;
 import com.humanfactor.bindery.ui.EDocumentCloseConfirmer.Answer;
 import com.humanfactor.bindery.ui.dialogs.EDocumentDialogs;
+import com.humanfactor.emf.partitioning.jface.ObjectIdComparer;
 
 /**
  * The document side of a generated editor (01-base-spi.md, Editors). A generated {@code <Model>DocumentEditor}
@@ -78,6 +89,12 @@ public class EDocumentEditorSupport {
 	private ElementStateAdapterFactory elementStates;
 	private EDocumentImages images;
 	private EDocumentRecentDocuments recentDocuments;
+	/** The viewers {@link #manage} was given, for a model whose parts may be unloaded (FS-03, Eviction). */
+	private final List<StructuredViewer> viewers = new ArrayList<>();
+	/** The display the managed viewers are on, where they refresh after parts are unloaded. */
+	private Display viewerDisplay;
+	/** Stops the refreshes after parts of the shown document are unloaded; {@code null} if none. */
+	private AutoCloseable unloadedRefresh;
 	/** Save and Save As... put the document first on the recent list (SPI-11). */
 	private final EDocumentListener documentListener = new EDocumentListener() {
 		@Override
@@ -248,6 +265,105 @@ public class EDocumentEditorSupport {
 	}
 
 	/**
+	 * Lets {@code viewer} show the model of a document whose engine unloads parts of it to save memory, such as a
+	 * partitioned XMI document with an eviction budget (02-engines.md, Partitioning, Eviction). For such a document
+	 * the viewer finds its elements by ID rather than by Java identity, since an unloaded copy of an element is
+	 * another Java object (Tessera's {@code ObjectIdComparer}); its selection and, in a tree, its expanded nodes are
+	 * reported as shown, so their parts are unloaded last ({@link EDocumentUnloading#show}); and it is refreshed once
+	 * on its display after parts are unloaded. For any other document it changes nothing. The generated editor
+	 * passes each of its viewers, the outline's included.
+	 */
+	public void manage(StructuredViewer viewer) {
+		Objects.requireNonNull(viewer, "viewer");
+		if (viewers.contains(viewer)) {
+			return;
+		}
+		viewers.add(viewer);
+		viewerDisplay = viewer.getControl().getDisplay();
+		viewer.addSelectionChangedListener(event -> reportShown());
+		if (viewer instanceof AbstractTreeViewer tree) {
+			tree.addTreeListener(new ITreeViewerListener() {
+				@Override
+				public void treeExpanded(TreeExpansionEvent event) {
+					// The tree lists the node as expanded once the event is over.
+					viewerDisplay.asyncExec(EDocumentEditorSupport.this::reportShown);
+				}
+
+				@Override
+				public void treeCollapsed(TreeExpansionEvent event) {
+					viewerDisplay.asyncExec(EDocumentEditorSupport.this::reportShown);
+				}
+			});
+		}
+		viewer.getControl().addDisposeListener(event -> {
+			viewers.remove(viewer);
+			reportShown();
+		});
+		EDocumentUnloading unloading = unloading();
+		if (unloading != null) {
+			compareById(viewer);
+			if (unloadedRefresh == null) {
+				unloadedRefresh = unloading.onUnloaded(viewerDisplay::asyncExec, this::refreshViewers);
+			}
+			reportShown();
+		}
+	}
+
+	/** @return the shown document as one whose parts may be unloaded, or {@code null} */
+	private EDocumentUnloading unloading() {
+		return document != null && document.isOpen() && document instanceof EDocumentUnloading unloading
+				&& unloading.isUnloading() ? unloading : null;
+	}
+
+	private static void compareById(StructuredViewer viewer) {
+		if (viewer.getComparer() == null) {
+			viewer.setComparer(IdComparer.create());
+		}
+	}
+
+	/**
+	 * Makes Tessera's comparer. Tessera's package is an optional import, needed only for a document whose parts may
+	 * be unloaded, which only an engine built on Tessera opens: this class keeps the reference out of the support's
+	 * own linking.
+	 */
+	private static final class IdComparer {
+		static IElementComparer create() {
+			return new ObjectIdComparer();
+		}
+	}
+
+	/** Tells the document what the managed viewers show: their selections and expanded tree nodes. */
+	private void reportShown() {
+		EDocumentUnloading unloading = unloading();
+		if (unloading == null) {
+			return;
+		}
+		List<Object> shown = new ArrayList<>();
+		for (StructuredViewer viewer : viewers) {
+			if (viewer.getControl().isDisposed()) {
+				continue;
+			}
+			if (viewer.getSelection() instanceof IStructuredSelection selection) {
+				shown.addAll(selection.toList());
+			}
+			if (viewer instanceof AbstractTreeViewer tree) {
+				shown.addAll(Arrays.asList(tree.getExpandedElements()));
+			}
+		}
+		unloading.show(shown);
+	}
+
+	/** After parts were unloaded: the viewers hold unloaded copies, so they show the live elements again. */
+	private void refreshViewers() {
+		for (StructuredViewer viewer : List.copyOf(viewers)) {
+			if (!viewer.getControl().isDisposed()) {
+				viewer.refresh();
+			}
+		}
+		reportShown();
+	}
+
+	/**
 	 * The editor goes on with {@code next}, such as after Save On... (SPI-09), which has closed the document
 	 * it showed. The editor's listeners move to it.
 	 */
@@ -400,6 +516,12 @@ public class EDocumentEditorSupport {
 		stack.addCommandStackListener(stateListener);
 		stack.addSaveNeededListener(saveNeededListener);
 		document.addListener(documentListener);
+		EDocumentUnloading unloading = unloading();
+		if (unloading != null && !viewers.isEmpty()) {
+			viewers.forEach(EDocumentEditorSupport::compareById);
+			unloadedRefresh = unloading.onUnloaded(viewerDisplay::asyncExec, this::refreshViewers);
+			reportShown();
+		}
 	}
 
 	private void detach() {
@@ -413,6 +535,18 @@ public class EDocumentEditorSupport {
 		stack.removeCommandStackListener(stateListener);
 		stack.removeSaveNeededListener(saveNeededListener);
 		document.removeListener(documentListener);
+		stopUnloadedRefresh();
+	}
+
+	private void stopUnloadedRefresh() {
+		if (unloadedRefresh != null) {
+			try {
+				unloadedRefresh.close();
+			} catch (Exception e) {
+				// Stopping a listener: nothing to report.
+			}
+			unloadedRefresh = null;
+		}
 	}
 
 	private void fireDirtyChanged() {

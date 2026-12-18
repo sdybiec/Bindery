@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <!-- The CDO engine owns cdo: URIs (00-overview.md, URI schemes; 02-engines.md, CDO engine). -->
+   <extension point="com.humanfactor.emf.bindery.core.engines">
+      <engine id="cdo" class="com.humanfactor.emf.bindery.engine.cdo.CdoDocumentEngine">
+         <scheme name="cdo"/>
+      </engine>
+   </extension>
+</plugin>

@@ -13,7 +13,7 @@ EMF Bindery is an Eclipse EMF persistence framework: one EDocument API that maps
 
 - Product name in prose: Bindery (EMF Bindery where it could be confused). API and SPI types: `EDocument` prefix (`EDocument`, `EDocumentEngine`, `EDocumentException`). Never call the product EDocument.
 - Engine implementations: `<Engine>DocumentEngine` (`XmiDocumentEngine`, `VellumDocumentEngine`, `EmfStoreDocumentEngine`, `CdoDocumentEngine`). Engine short IDs: `xmi`, `vellum`, `emfstore`, `cdo`.
-- Bundles and Maven: group `com.humanfactor.bindery`; bundles `com.humanfactor.bindery.core`, `.ui`, `.codegen`, `.engine.<id>`, `.engine.<id>.ui`, `.feature`; tests add `.tests`. Artifact ID = bundle symbolic name. Java packages start with the bundle name.
+- Bundles and Maven: group `com.humanfactor.emf`; bundles `com.humanfactor.emf.bindery.core`, `.ui`, `.codegen`, `.engine.<id>`, `.engine.<id>.ui`, `.feature`; tests add `.tests`. Artifact ID = bundle symbolic name. Java packages start with the bundle name.
 - URI schemes: XMI `file:` and `platform:/resource`, Vellum `vellum:`, EMFStore `emfstore:`, CDO `cdo:`.
 
 ## Errors and messages

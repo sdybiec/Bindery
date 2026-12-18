@@ -1,0 +1,47 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<schema targetNamespace="com.humanfactor.emf.bindery.engine.xmi" xmlns="http://www.w3.org/2001/XMLSchema">
+<annotation>
+   <appInfo>
+      <meta.schema plugin="com.humanfactor.emf.bindery.engine.xmi" id="partitioning" name="Bindery partition boundaries"/>
+   </appInfo>
+   <documentation>
+      Registers the partition boundaries of a content type (FS-03): the containment references Tessera
+      fragments a model on. The XMI engine writes documents of a content type with boundaries partitioned,
+      as a descriptor file and a folder of partitions beside it. Each boundary reference must be generated
+      with containmentProxies="true".
+   </documentation>
+</annotation>
+
+<element name="extension">
+   <complexType>
+      <sequence>
+         <element ref="contentType" minOccurs="1" maxOccurs="unbounded"/>
+      </sequence>
+      <attribute name="point" type="string" use="required"/>
+      <attribute name="id" type="string"/>
+      <attribute name="name" type="string"/>
+   </complexType>
+</element>
+
+<element name="contentType">
+   <complexType>
+      <sequence>
+         <element ref="boundary" minOccurs="1" maxOccurs="unbounded"/>
+      </sequence>
+      <attribute name="nsURI" type="string" use="required">
+         <annotation><documentation>The content type: the nsURI, with its version, of the documents' root EPackage (SPI-08).</documentation></annotation>
+      </attribute>
+   </complexType>
+</element>
+
+<element name="boundary">
+   <complexType>
+      <attribute name="eClass" type="string" use="required">
+         <annotation><documentation>The name of the class, in the content type's EPackage, that owns the reference.</documentation></annotation>
+      </attribute>
+      <attribute name="reference" type="string" use="required">
+         <annotation><documentation>The name of the containment reference to fragment on.</documentation></annotation>
+      </attribute>
+   </complexType>
+</element>
+</schema>

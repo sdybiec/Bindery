@@ -8,7 +8,7 @@
 #
 # SPDX-License-Identifier: EPL-2.0
 #
-# Builds Tessera at the commit releng/tessera.ref pins, as version 2.5.0-SNAPSHOT, and installs it into the local
+# Builds Tessera at the commit releng/tessera.ref pins, as version 2.6.0-SNAPSHOT, and installs it into the local
 # Maven repository, where releng/bindery.target finds it. Run it once before the Bindery build, and again whenever
 # the pinned commit changes. The version is set here, in the build's own checkout, so that the build can never be
 # mistaken for a release of Tessera.
@@ -22,7 +22,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 ref=$(grep -v '^#' "$root/releng/tessera.ref" | tr -d '[:space:]')
 dir=${TESSERA_DIR:-$root/.tessera}
 url=${TESSERA_URL:-https://github.com/sdybiec/EMF-Model-Partitioning.git}
-version=2.5.0-SNAPSHOT
+version=2.6.0-SNAPSHOT
 
 if [ ! -d "$dir/.git" ]; then
   mkdir -p "$dir"

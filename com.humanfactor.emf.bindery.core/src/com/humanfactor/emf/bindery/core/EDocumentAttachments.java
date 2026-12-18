@@ -68,6 +68,38 @@ public abstract class EDocumentAttachments {
 	/** @return whether the engine has {@code value}'s content */
 	public abstract boolean contains(EDocumentAttachment value);
 
+	/**
+	 * @return whether this engine offers {@link #removeUnused()} for the document (FS-04, Removing unused
+	 *         content); false unless an engine says otherwise
+	 */
+	public boolean canRemoveUnused() {
+		return false;
+	}
+
+	/**
+	 * Deletes the content no value of the document uses any more (FS-04, Removing unused content). Save deletes
+	 * nothing, because the undo history can bring back a value whose content was removed; this is the explicit
+	 * step. It finds the content in use from the stored document, keeping content whenever in doubt, and then
+	 * empties the command stack, so Undo can never bring back a value whose content is gone.
+	 *
+	 * @return how many contents were removed, and their total size
+	 * @throws IllegalStateException         if the document is closed, read-only, or has unsaved changes
+	 * @throws UnsupportedOperationException if {@link #canRemoveUnused()} is false
+	 * @throws EDocumentException            EDOC-406 if some unused content could not be removed; the rest is
+	 */
+	public Removed removeUnused() throws EDocumentException {
+		throw new UnsupportedOperationException("This document's engine does not remove unused attachment content");
+	}
+
+	/**
+	 * What {@link #removeUnused()} removed (FS-04).
+	 *
+	 * @param count how many contents were removed
+	 * @param bytes their total size in bytes
+	 */
+	public record Removed(int count, long bytes) {
+	}
+
 	// --- For engines ---
 
 	/**

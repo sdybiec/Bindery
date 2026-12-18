@@ -74,6 +74,8 @@ public enum EDocumentError {
 	ATTACHMENT_NOT_SAVED(404, Severity.ERROR, "Attachment not saved", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-405 Invalid model (Saving): {uri} has {count} validation {count:error/errors} and was not saved. */
 	INVALID_MODEL(405, Severity.ERROR, "Invalid model", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	/** EDOC-406 Content not removed (Saving): {count} unused {count:attachment/attachments} of {uri} could not be removed. */
+	CONTENT_NOT_REMOVED(406, Severity.ERROR, "Content not removed", new String[] { "xmi" }),
 	/** EDOC-501 Sign-in needed (Access): Sign in to {server} to open {uri}. */
 	SIGN_IN_NEEDED(501, Severity.ERROR, "Sign-in needed", new String[] { "vellum", "emfstore", "cdo" }),
 	/** EDOC-502 Access denied (Access): You don't have {permission} access to {uri}. */

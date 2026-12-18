@@ -675,6 +675,27 @@ public final class VellumDocument implements EDocument {
 		handle.resource().setModified(false);
 	}
 
+	/**
+	 * Removing unused content (FS-04, SH-05): removes the File nodes of content no value uses and writes the
+	 * local copy, then empties the command stack.
+	 */
+	EDocumentAttachments.Removed removeUnused() throws EDocumentException {
+		checkOpen();
+		if (readOnly) {
+			throw new IllegalStateException(getURI() + " is read-only");
+		}
+		if (isSaveNeeded()) {
+			throw new IllegalStateException(getURI() + " has unsaved changes");
+		}
+		EDocumentAttachments.Removed removed = attachments.removeUnused(handle);
+		if (removed.count() > 0) {
+			keep();
+		}
+		// No Undo may bring back a value whose content is gone.
+		stack().flush();
+		return removed;
+	}
+
 	/** Commit and Sync: uploads the attachment content the server hasn't received (SH-05). */
 	private void upload() throws EDocumentException {
 		try {

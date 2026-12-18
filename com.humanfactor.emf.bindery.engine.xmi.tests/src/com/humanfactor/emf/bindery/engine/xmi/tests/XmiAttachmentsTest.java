@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -21,6 +22,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -44,6 +46,7 @@ import org.junit.jupiter.api.io.TempDir;
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocument.UnsavedChanges;
 import com.humanfactor.emf.bindery.core.EDocumentAttachment;
+import com.humanfactor.emf.bindery.core.EDocumentAttachments;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
@@ -420,5 +423,194 @@ class XmiAttachmentsTest {
 
 		assertEquals(List.of(value.getDigest()), folderFiles("Big.tracker"));
 		assertTrue(Files.readString(partition).contains("screenshot=\"" + value + "\""), Files.readString(partition));
+	}
+
+	// --- Removing unused content (FS-04) ---
+
+	@Test
+	void fs04_removeUnusedDeletesContentNoValueUsesAndEmptiesTheStack() throws Exception {
+		EDocument doc = newDocumentWithScreenshot("Bugs.tracker");
+		EDocumentAttachment old = (EDocumentAttachment) firstIssue(doc).eGet(screenshot);
+		EDocumentAttachment log = create(doc, LOG, "crash.log");
+		set(doc, firstIssue(doc), screenshot, log);
+		doc.save(Map.of(), null);
+		// A file a crashed Save left half-written, and a file that isn't content.
+		Files.writeString(folder("Bugs.tracker").resolve(old.getDigest() + "123.tmp"), "half");
+		Files.writeString(folder("Bugs.tracker").resolve("notes.txt"), "not content");
+		assertTrue(doc.getAttachments().canRemoveUnused());
+
+		EDocumentAttachments.Removed removed = doc.getAttachments().removeUnused();
+
+		assertEquals(new EDocumentAttachments.Removed(1, PNG.length), removed);
+		assertEquals(List.of(log.getDigest(), "notes.txt"), folderFiles("Bugs.tracker"));
+		assertFalse(doc.getEditingDomain().getCommandStack().canUndo(), "Undo cannot bring the old value back");
+		assertFalse(doc.isSaveNeeded());
+		assertArrayEquals(LOG, read(doc, log));
+		assertEquals(new EDocumentAttachments.Removed(0, 0), doc.getAttachments().removeUnused());
+	}
+
+	@Test
+	void fs04_removeUnusedNeedsAnOpenWritableSavedDocument() throws Exception {
+		EDocument doc = newDocumentWithScreenshot("Bugs.tracker");
+		set(doc, firstIssue(doc), title, "Still crashing");
+		assertThrows(IllegalStateException.class, () -> doc.getAttachments().removeUnused());
+		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
+		assertFalse(doc.getAttachments().canRemoveUnused());
+
+		EDocument readOnly = engine.open(uri("Bugs.tracker"), Map.of(EDocument.OPTION_READ_ONLY, true), null);
+		assertFalse(readOnly.getAttachments().canRemoveUnused());
+		assertThrows(IllegalStateException.class, () -> readOnly.getAttachments().removeUnused());
+		assertEquals(1, folderFiles("Bugs.tracker").size());
+	}
+
+	@Test
+	void fs03_removeUnusedKeepsContentOfPartitionsItDoesNotLoad() throws Exception {
+		EDocument doc = partitionedEngine.create(uri("Big.tracker"), newTracker("Crash", "Hang"), Map.of(), null);
+		EDocumentAttachment png = create(doc, PNG, "crash.png");
+		EDocumentAttachment log = create(doc, LOG, "hang.log");
+		set(doc, issues(doc.getRoot()).get(0), screenshot, png);
+		set(doc, issues(doc.getRoot()).get(1), screenshot, log);
+		doc.save(Map.of(), null);
+		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
+
+		EDocument reopened = partitionedEngine.open(uri("Big.tracker"), Map.of(), null);
+		set(reopened, firstIssue(reopened), screenshot, SetCommand.UNSET_VALUE);
+		reopened.save(Map.of(), null);
+		int loaded = reopened.getEditingDomain().getResourceSet().getResources().size();
+
+		assertEquals(new EDocumentAttachments.Removed(1, PNG.length), reopened.getAttachments().removeUnused());
+		assertEquals(List.of(log.getDigest()), folderFiles("Big.tracker"), "the unloaded partition's content stays");
+		assertEquals(loaded, reopened.getEditingDomain().getResourceSet().getResources().size(), "nothing loaded");
+		assertArrayEquals(LOG, read(reopened, (EDocumentAttachment) issues(reopened.getRoot()).get(1).eGet(screenshot)));
+	}
+
+	@Test
+	void edoc406_contentThatCannotBeDeletedIsLeftAndReported() throws Exception {
+		EDocument doc = newDocumentWithScreenshot("Bugs.tracker");
+		EDocumentAttachment old = (EDocumentAttachment) firstIssue(doc).eGet(screenshot);
+		set(doc, firstIssue(doc), screenshot, SetCommand.UNSET_VALUE);
+		doc.save(Map.of(), null);
+		Path file = folder("Bugs.tracker").resolve(old.getDigest());
+		try (Undeletable undeletable = new Undeletable(folder("Bugs.tracker"), file)) {
+			EDocumentException e = assertThrows(EDocumentException.class, () -> doc.getAttachments().removeUnused());
+			assertEquals(EDocumentError.CONTENT_NOT_REMOVED, e.getDiagnostic().getError());
+			assertEquals("1 unused attachment of Bugs could not be removed.", e.getMessage());
+			assertTrue(Files.exists(file));
+			assertFalse(doc.getEditingDomain().getCommandStack().canUndo(), "the stack is emptied all the same");
+		}
+		assertEquals(new EDocumentAttachments.Removed(1, PNG.length), doc.getAttachments().removeUnused(), "Retry");
+	}
+
+	/**
+	 * Makes {@code file} undeletable for the test: a read-only folder for a user, or the immutable attribute for
+	 * root, which a read-only folder doesn't stop. Skips the test where neither works.
+	 */
+	static final class Undeletable implements AutoCloseable {
+		private final Path folder;
+		private final Path file;
+		private final boolean immutable;
+		private final boolean readOnlyFolder;
+
+		Undeletable(Path folder, Path file) throws Exception {
+			this.folder = folder;
+			this.file = file;
+			boolean posix = folder.getFileSystem().supportedFileAttributeViews().contains("posix");
+			assumeTrue(posix, "needs POSIX permissions");
+			Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("r-xr-xr-x"));
+			readOnlyFolder = true;
+			if (Files.isWritable(folder)) {
+				immutable = chattr("+i") == 0;
+			} else {
+				immutable = false;
+			}
+			if (Files.isWritable(folder) && !immutable) {
+				close();
+				assumeTrue(false, "cannot make a file undeletable here");
+			}
+		}
+
+		private int chattr(String flag) {
+			try {
+				return new ProcessBuilder("chattr", flag, file.toString()).redirectErrorStream(true).start().waitFor();
+			} catch (IOException e) {
+				return -1;
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				return -1;
+			}
+		}
+
+		@Override
+		public void close() throws IOException {
+			if (immutable) {
+				chattr("-i");
+			}
+			if (readOnlyFolder) {
+				Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("rwxr-xr-x"));
+			}
+		}
+	}
+
+	@Test
+	void fs04_saveAsCopiesOnlyTheContentStillUsedAndUndoCanStillSave() throws Exception {
+		EDocument doc = newDocumentWithScreenshot("Bugs.tracker");
+		EDocumentAttachment png = (EDocumentAttachment) firstIssue(doc).eGet(screenshot);
+		EDocumentAttachment log = create(doc, LOG, "crash.log");
+		set(doc, firstIssue(doc), screenshot, log);
+
+		doc.saveAs(uri("Copy.tracker"), Map.of(), null);
+		assertEquals(List.of(log.getDigest()), folderFiles("Copy.tracker"), "unused content stays behind");
+		assertEquals(List.of(png.getDigest()), folderFiles("Bugs.tracker"), "the original's folder is as it was");
+
+		// Undo brings the old value back: its content is still read from the original's folder, and saved.
+		doc.getEditingDomain().getCommandStack().undo();
+		assertArrayEquals(PNG, read(doc, png));
+		doc.save(Map.of(), null);
+		assertEquals(List.of(log.getDigest(), png.getDigest()).stream().sorted().toList(), folderFiles("Copy.tracker"));
+		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
+		EDocument copy = engine.open(uri("Copy.tracker"), Map.of(), null);
+		assertArrayEquals(PNG, read(copy, (EDocumentAttachment) firstIssue(copy).eGet(screenshot)));
+	}
+
+	@Test
+	void fs03_saveAsCopiesTheContentOfPartitionsItDoesNotLoad() throws Exception {
+		EDocument doc = partitionedEngine.create(uri("Big.tracker"), newTracker("Crash", "Hang"), Map.of(), null);
+		EDocumentAttachment png = create(doc, PNG, "crash.png");
+		EDocumentAttachment log = create(doc, LOG, "hang.log");
+		set(doc, issues(doc.getRoot()).get(0), screenshot, png);
+		set(doc, issues(doc.getRoot()).get(1), screenshot, log);
+		doc.save(Map.of(), null);
+		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
+
+		EDocument reopened = partitionedEngine.open(uri("Big.tracker"), Map.of(), null);
+		set(reopened, firstIssue(reopened), screenshot, SetCommand.UNSET_VALUE);
+		reopened.saveAs(uri("Copy.tracker"), Map.of(), null);
+
+		assertEquals(List.of(log.getDigest()), folderFiles("Copy.tracker"));
+		assertEquals(2, folderFiles("Big.tracker").size());
+	}
+
+	@Test
+	void fs03_removeUnusedWithEvictionOnFindsContentOfEvictedPartitions() throws Exception {
+		String[] titles = new String[8];
+		for (int i = 0; i < titles.length; i++) {
+			titles[i] = "Issue " + i;
+		}
+		Map<String, Object> budget = Map.of(XmiDocumentEngine.OPTION_EVICTION_BUDGET, 2);
+		EDocument doc = partitionedEngine.create(uri("Big.tracker"), newTracker(titles), budget, null);
+		List<EDocumentAttachment> values = new java.util.ArrayList<>();
+		for (int i = 0; i < titles.length; i++) {
+			EDocumentAttachment value = create(doc, ("content " + i).getBytes(StandardCharsets.UTF_8), i + ".txt");
+			values.add(value);
+			set(doc, issues(doc.getRoot()).get(i), screenshot, value);
+			doc.save(Map.of(), null);
+		}
+		set(doc, issues(doc.getRoot()).get(titles.length - 1), screenshot, SetCommand.UNSET_VALUE);
+		doc.save(Map.of(), null);
+
+		assertEquals(1, doc.getAttachments().removeUnused().count());
+		List<String> kept = values.subList(0, titles.length - 1).stream().map(EDocumentAttachment::getDigest).sorted()
+				.toList();
+		assertEquals(kept, folderFiles("Big.tracker"), "the evicted partitions' content stays");
 	}
 }

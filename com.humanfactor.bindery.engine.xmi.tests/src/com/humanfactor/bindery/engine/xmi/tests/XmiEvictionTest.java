@@ -20,20 +20,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.eclipse.emf.common.command.AbstractCommand;
 import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.util.InternalEList;
 import org.eclipse.emf.edit.command.SetCommand;
+import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.humanfactor.bindery.core.AdapterFactoryProvider;
 import com.humanfactor.bindery.core.EDocument;
 import com.humanfactor.bindery.core.EDocument.UnsavedChanges;
 import com.humanfactor.bindery.core.EDocumentCommandStack;
@@ -202,6 +206,58 @@ class XmiEvictionTest {
 		assertEquals("Section 0", sections(doc.getRoot()).get(0).eGet(sectionName));
 		doc.save(Map.of(), null);
 		assertEquals("Section 0", nameOnDisk(0));
+		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
+	}
+
+	/**
+	 * EDOC-307 names the element the change was written to, which Tessera reports, by its label as the editor shows
+	 * it: not whichever element the failing command says it acted on.
+	 */
+	@Test
+	void edoc307_namesTheUnloadedElementTheChangeWasWrittenTo() throws Exception {
+		AdapterFactoryProvider labels = ReflectiveItemProviderAdapterFactory::new;
+		EDocument doc = engine.open(uri(),
+				Map.of(XmiDocumentEngine.OPTION_EVICTION_BUDGET, 3, EDocument.OPTION_ADAPTER_FACTORY_PROVIDER, labels),
+				null);
+		EObject root = doc.getRoot();
+		EObject kept = sections(root).get(0);
+		browse(doc);
+		assertTrue(kept.eIsProxy());
+		List<Exception> failures = new ArrayList<>();
+		doc.getCommandStack().addExecutionListener(new EDocumentCommandStack.ExecutionListener() {
+			@Override
+			public void failed(EDocumentCommandStack stack, Execution execution, Command command, Exception failure) {
+				failures.add(failure);
+			}
+		});
+
+		// A command that says it acts on the root, and writes the unloaded section.
+		doc.getCommandStack().execute(new AbstractCommand("Rename") {
+			@Override
+			protected boolean prepare() {
+				return true;
+			}
+
+			@Override
+			public void execute() {
+				kept.eSet(sectionName, "Lost");
+			}
+
+			@Override
+			public void redo() {
+				execute();
+			}
+
+			@Override
+			public Collection<?> getAffectedObjects() {
+				return List.of(root);
+			}
+		});
+
+		EDocumentException failure = assertInstanceOf(EDocumentException.class, failures.get(0));
+		assertEquals(EDocumentError.ELEMENT_UNLOADED, failure.getError());
+		String element = String.valueOf(failure.getDiagnostic().getValues().get("element"));
+		assertTrue(element.contains("Section 0"), element);
 		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
 	}
 

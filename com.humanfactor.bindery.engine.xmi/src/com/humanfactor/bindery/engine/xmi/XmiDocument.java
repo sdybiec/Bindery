@@ -1287,27 +1287,46 @@ final class XmiDocument implements EDocument {
 	 * is EDOC-307, naming the element; anything else as it was thrown.
 	 */
 	private Exception commandFailure(Exception thrown, Command command) {
-		if (find(thrown, StaleObjectException.class) == null) {
+		StaleObjectException stale = find(thrown, StaleObjectException.class);
+		if (stale == null) {
 			return thrown;
 		}
-		return engine.diagnostic(EDocumentError.ELEMENT_UNLOADED, uri).value("element", unloadedElement(command))
+		return engine.diagnostic(EDocumentError.ELEMENT_UNLOADED, uri).value("element", unloadedElement(stale, command))
 				.cause(thrown).toException();
 	}
 
-	/** @return the label of the element {@code command} acted on, as the editor shows it */
-	private String unloadedElement(Command command) {
+	/**
+	 * @return the label, as the editor shows it, of the unloaded element the change was written to: the one Tessera
+	 *         names, by its live copy; else the first element {@code command} acted on that has a label
+	 */
+	private String unloadedElement(StaleObjectException stale, Command command) {
+		if (stale.object() != null) {
+			String text = label(model == null ? stale.object() : model.manager().current(stale.object()));
+			if (text != null) {
+				return text;
+			}
+		}
 		if (command != null) {
 			for (Object affected : command.getAffectedObjects()) {
 				if (affected instanceof EObject object) {
-					Object provider = adapterFactory.adapt(object, IItemLabelProvider.class);
-					String text = provider instanceof IItemLabelProvider p ? p.getText(object) : null;
-					if (text != null && !text.isBlank()) {
+					String text = label(object);
+					if (text != null) {
 						return text;
 					}
 				}
 			}
 		}
 		return "An element";
+	}
+
+	/** @return {@code object}'s label as the editor shows it, or null if it has none */
+	private String label(EObject object) {
+		if (object == null) {
+			return null;
+		}
+		Object provider = adapterFactory.adapt(object, IItemLabelProvider.class);
+		String text = provider instanceof IItemLabelProvider p ? p.getText(object) : null;
+		return text == null || text.isBlank() ? null : text;
 	}
 
 	/**

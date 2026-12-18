@@ -1,0 +1,7 @@
+# The Bindery bundles published to Maven Central (docs/spec/00-overview.md, Maven Central).
+# A bundle can be listed only when every requirement maps to an artifact on Central or to another listed
+# bundle: python3 releng/central/pom.py check --online says which don't. The others stay in the p2 repository
+# only: the UI (needs EMF Edit UI), the XMI engine and those built on it (need Tessera, not yet on Central),
+# and the CDO and EMFStore engines (CDO and EMFStore aren't on Central).
+com.humanfactor.emf.bindery.core
+com.humanfactor.emf.bindery.codegen

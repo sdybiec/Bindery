@@ -34,6 +34,10 @@ jobs:
       # The TypeScript catalog in web/ is generated from errors.json too, and ships the brand's icons.
       - name: web/src/errors.ts matches errors.json
         run: python3 -I tools/make_errors_ts.py --check docs/spec/errors.json web/src/errors.ts
+      # The bundles published to Maven Central require only artifacts the published POMs can name
+      # (00-overview.md, Maven Central). central.yml also checks those artifacts are on Central.
+      - name: Maven Central bundles map their requirements
+        run: python3 -I releng/central/pom.py check
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

@@ -1,0 +1,141 @@
+name: Publish to Maven Central
+
+# Publishes the Bindery bundles releng/central/bundles.txt lists to Maven Central through the Central Portal
+# (central.sonatype.com), signed, with sources and javadoc jars and POMs written by releng/central/pom.py
+# (docs/spec/00-overview.md, Maven Central). README.md, "Maven Central", lists the four secrets it needs.
+#
+# It runs only when started by hand, and publishes the version pom.xml states; a -SNAPSHOT version is refused.
+# By default the validated deployment waits in the Portal until "Publish" is clicked there; tick auto_publish to
+# publish as soon as it validates. Central versions are permanent: they can never be changed or deleted.
+
+on:
+  workflow_dispatch:
+    inputs:
+      auto_publish:
+        description: "Publish as soon as Central validates it (otherwise click Publish in the Central Portal)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: central-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  central:
+    name: Publish to Maven Central
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Fail with the names of what is missing, before anything is built or signed.
+      - name: Check the publishing secrets
+        env:
+          CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          MISSING=()
+          for NAME in CENTRAL_TOKEN_USERNAME CENTRAL_TOKEN_PASSWORD GPG_PRIVATE_KEY GPG_PASSPHRASE; do
+            [ -n "${!NAME}" ] || MISSING+=("$NAME")
+          done
+          if [ ${#MISSING[@]} -gt 0 ]; then
+            echo "::error::Missing repository secrets: ${MISSING[*]}. See README.md, \"Maven Central\"."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          # A settings.xml <server id="central"> from the Portal user token, matching the central profile's
+          # publishingServerId, and the signing key imported into the runner's keyring. server-username,
+          # server-password and gpg-passphrase name environment variables that settings.xml reads when Maven runs
+          # (the Publish step sets them).
+          server-id: central
+          server-username: CENTRAL_TOKEN_USERNAME
+          server-password: CENTRAL_TOKEN_PASSWORD
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+
+      # Central versions are permanent, so refuse a snapshot before building anything.
+      - name: Read the version
+        id: version
+        run: |
+          VERSION=$(python3 -I -c "import xml.etree.ElementTree as E; print(E.parse('pom.xml').getroot().find('{http://maven.apache.org/POM/4.0.0}version').text)")
+          if [[ "$VERSION" == *-SNAPSHOT ]]; then
+            echo "::error::pom.xml states ${VERSION}. Maven Central takes only release versions; not publishing."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # Every published bundle's requirements must be on Central, or users of the POM can't resolve it.
+      - name: Check the published bundles' dependencies
+        run: python3 -I releng/central/pom.py check --online
+
+      # The target platform includes the Tessera commit releng/tessera.ref pins, as in ci.yml.
+      - name: Read the Tessera pin
+        id: tessera
+        run: echo "ref=$(grep -v '^#' releng/tessera.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+      - name: Check out Tessera
+        uses: actions/checkout@v4
+        with:
+          repository: sdybiec/EMF-Model-Partitioning
+          ref: ${{ steps.tessera.outputs.ref }}
+          path: .tessera
+          persist-credentials: false
+      - name: Build Tessera
+        run: releng/tessera.sh
+
+      - name: Publish
+        env:
+          CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          VERSION: ${{ steps.version.outputs.version }}
+          AUTO_PUBLISH: ${{ inputs.auto_publish }}
+        run: |
+          MODULES=$(python3 -I releng/central/pom.py modules)
+
+          # Skip, rather than fail, when this version is already on Central. 200 means published; 404 means not
+          # (yet) synced to repo1, which can lag a publish by up to 30 minutes, so the publisher is also told to
+          # leave out components Central reports as published. Any other answer stops the run.
+          CENTRAL="https://repo1.maven.org/maven2/com/humanfactor/emf"
+          TOTAL=0
+          PUBLISHED=0
+          for ARTIFACT in ${MODULES//,/ }; do
+            TOTAL=$((TOTAL+1))
+            CODE=$(curl -sS --retry 6 --retry-all-errors --retry-max-time 180 -o /dev/null -w '%{http_code}' "${CENTRAL}/${ARTIFACT}/${VERSION}/${ARTIFACT}-${VERSION}.pom" || echo "000")
+            case "$CODE" in
+              200) echo "${ARTIFACT}:${VERSION} is already on Maven Central."; PUBLISHED=$((PUBLISHED+1)) ;;
+              404) echo "${ARTIFACT}:${VERSION} is not on Maven Central." ;;
+              *)   echo "::error::Could not tell whether ${ARTIFACT}:${VERSION} is on Maven Central (HTTP ${CODE}); not publishing."; exit 1 ;;
+            esac
+          done
+          if [ "$PUBLISHED" -eq "$TOTAL" ]; then
+            echo "Every published Bindery bundle is already on Maven Central at ${VERSION}; nothing to publish."
+            exit 0
+          fi
+
+          WAIT_UNTIL=VALIDATED
+          if [ "$AUTO_PUBLISH" = "true" ]; then
+            WAIT_UNTIL=PUBLISHED
+          fi
+          echo "Publishing ${VERSION} to Maven Central (autoPublish=${AUTO_PUBLISH}, waiting until ${WAIT_UNTIL})."
+
+          # Tests run in ci.yml on every push; publishing skips them.
+          mvn -B -ntp -Dstyle.color=never -Pcentral -pl "$MODULES" -DskipTests \
+              -Dcentral.autoPublish="$AUTO_PUBLISH" -Dcentral.waitUntil="$WAIT_UNTIL" \
+              -DignorePublishedComponents=true \
+              deploy
+
+          if [ "$AUTO_PUBLISH" != "true" ]; then
+            echo "::notice::Validated. Open https://central.sonatype.com/publishing/deployments and click Publish on 'Bindery ${VERSION}'."
+          fi

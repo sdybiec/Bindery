@@ -110,6 +110,7 @@ Bundles use the `com.humanfactor.emf.bindery` prefix. The Maven group ID is `com
 | `com.humanfactor.emf.bindery.engine.xmi` | XMI engine, including Tessera integration |
 | `com.humanfactor.emf.bindery.engine.vellum` | Vellum engine |
 | `com.humanfactor.emf.bindery.engine.emfstore` | EMFStore engine |
+| `com.humanfactor.emf.bindery.engine.emfstore.migration` | The EMFStore engine's Cambium migrator, for servers and clients (SPI-05) |
 | `com.humanfactor.emf.bindery.engine.cdo` | CDO engine |
 | `com.humanfactor.emf.bindery.engine.cdo.offline` | The CDO engine's offline mode, on CDO workspaces; a fragment of the CDO engine |
 | `com.humanfactor.emf.bindery.engine.<id>.ui` | One engine's extra actions and icons, such as Vellum's Commit |

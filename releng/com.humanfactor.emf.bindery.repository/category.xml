@@ -9,4 +9,7 @@
    <bundle id="com.humanfactor.emf.bindery.codegen"/>
    <!-- The CDO engine's offline mode, which needs CDO's workspace and server and H2 (02-engines.md). -->
    <bundle id="com.humanfactor.emf.bindery.engine.cdo.offline"/>
+   <!-- The EMFStore engine and its Cambium migrator, which need EMFStore 1.9.0 (02-engines.md, EMFStore engine). -->
+   <bundle id="com.humanfactor.emf.bindery.engine.emfstore"/>
+   <bundle id="com.humanfactor.emf.bindery.engine.emfstore.migration"/>
 </site>

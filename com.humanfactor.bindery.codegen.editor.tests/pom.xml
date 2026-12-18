@@ -14,6 +14,7 @@
 
   <artifactId>com.humanfactor.bindery.codegen.editor.tests</artifactId>
   <packaging>eclipse-test-plugin</packaging>
+  <name>[test-bundle] Bindery Generated Editor Tests</name>
 
   <build>
     <plugins>

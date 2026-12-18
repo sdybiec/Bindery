@@ -99,6 +99,7 @@ test("FS-04 a document opens with its values, and reads their content from the f
   assert.equal(text(new Uint8Array(await content.arrayBuffer())), "not really a PNG");
   assert.equal(await document.attachments!.contains(cover), true);
   assert.equal(document.attachments!.canRemoveUnused(), false);
+  await assert.rejects(document.attachments!.removeUnused(), /isn't offered/);
 });
 
 test("FS-04 created content is held until Save, which stores it beside the document and writes a reference", async () => {

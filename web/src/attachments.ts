@@ -142,8 +142,23 @@ export interface EDocumentAttachments {
   read(value: EDocumentAttachment): Promise<Blob>;
   /** Whether the document has the value's content. */
   contains(value: EDocumentAttachment): Promise<boolean>;
-  /** Whether the engine offers removing unused content for this document; not yet in the browser. */
+  /** Whether the engine offers `removeUnused()` for this document (02-engines.md, Attachments, Removing unused content). */
   canRemoveUnused(): boolean;
+  /**
+   * Removes the content no value of the document uses any more, and empties the command stack, so Undo can't bring back
+   * a value whose content is gone. Works only on an open, writable document with nothing unsaved.
+   *
+   * @returns how many contents were removed and their total size in bytes
+   * @throws Error if the engine doesn't offer it (`canRemoveUnused()` false), or the document is closed, read-only or
+   *     has unsaved changes
+   */
+  removeUnused(): Promise<EDocumentAttachmentsRemoved>;
+}
+
+/** What `EDocumentAttachments.removeUnused()` removed: how many contents, and their total size in bytes. */
+export interface EDocumentAttachmentsRemoved {
+  readonly count: number;
+  readonly bytes: number;
 }
 
 /** Bytes of `content`, whatever it was given as. */

@@ -15,6 +15,7 @@ import {
   bytesOf,
   EDocumentAttachment,
   type EDocumentAttachments,
+  type EDocumentAttachmentsRemoved,
   EDocumentError,
   EDocumentException,
   inlineContent,
@@ -78,6 +79,8 @@ export interface AttachmentsHost {
   readonly isReadOnly: boolean;
   /** The model's roots, unsaved edits included. */
   roots(): EObject[];
+  /** Removing unused content, for an open document; absent where the engine doesn't offer it. */
+  removeUnused?(): Promise<EDocumentAttachmentsRemoved>;
 }
 
 /**
@@ -135,7 +138,50 @@ export class VellumAttachments implements EDocumentAttachments {
   }
 
   canRemoveUnused(): boolean {
-    return false;
+    return this.#host.removeUnused !== undefined;
+  }
+
+  async removeUnused(): Promise<EDocumentAttachmentsRemoved> {
+    if (this.#host.removeUnused === undefined) {
+      throw new Error(`Removing unused attachment content isn't offered for ${this.#host.displayName}`);
+    }
+    return this.#host.removeUnused();
+  }
+
+  /**
+   * Removing unused content: the operation that deletes the File nodes of `project` naming a digest no value of the
+   * model uses, and how many digests that removes and their total size. A digest the model uses keeps its nodes.
+   */
+  unusedNodes(project: unknown): { ops: unknown[]; removed: EDocumentAttachmentsRemoved; used: Set<string> } {
+    const used = new Set(attachmentValues(this.#host.roots()).map((value) => value.digest));
+    const nodes: WireElement[] = [];
+    const sizes = new Map<string, number>();
+    for (const element of (project as { elements?: WireElement[] } | null)?.elements ?? []) {
+      const hash = element.attributes?.blobHash?.v;
+      if (isFileNode(element.id) && typeof hash === "string" && !used.has(hash)) {
+        nodes.push(element);
+        if (!sizes.has(hash)) {
+          sizes.set(hash, Number(element.attributes?.size?.v ?? 0) || 0);
+        }
+      }
+    }
+    let bytes = 0;
+    for (const size of sizes.values()) {
+      bytes += size;
+    }
+    const ops = nodes.length === 0 ? [] : [{ op: "createDelete", isDelete: true, elements: nodes }];
+    return { ops, removed: { count: sizes.size, bytes }, used };
+  }
+
+  /** Removing unused content: drops the content on this device no digest in `used` names, sent or not. */
+  async dropUnused(used: ReadonlySet<string>): Promise<void> {
+    for (const store of [this.#content.pending, this.#content.cache]) {
+      for (const digest of await store.hashes()) {
+        if (!used.has(digest)) {
+          await store.delete(digest);
+        }
+      }
+    }
   }
 
   /**

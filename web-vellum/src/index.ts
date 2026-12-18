@@ -17,11 +17,12 @@ import {
   EDocumentError,
   EDocumentException,
   type EDocumentListener,
+  type EDocumentObjectState,
   type EDocumentOptions,
   scheme,
   type UnsavedChanges,
 } from "@humanfactor/bindery-web";
-import { type BindableWorkspace, projectOf, SapwoodBinding } from "@vellum/sapwood";
+import { type BindableWorkspace, idOf, projectOf, SapwoodBinding } from "@vellum/sapwood";
 
 /**
  * The Vellum workspace a document works through: `WorkspaceFacade` from `@vellum/client` has these. Kept structural, as
@@ -30,6 +31,8 @@ import { type BindableWorkspace, projectOf, SapwoodBinding } from "@vellum/sapwo
 export interface VellumWorkspace extends BindableWorkspace {
   checkout(): Promise<void>;
   baseVersion(): Promise<string>;
+  /** The operations the server hasn't received, in Vellum's wire form. */
+  pending(): Promise<unknown[]>;
   share(initial: unknown, message?: string): Promise<{ version: string }>;
   conflicts(): Promise<readonly { local: readonly unknown[]; incoming: readonly unknown[] }[]>;
   resolve(policy: string, options: { withChanges: true }): Promise<{ status: string; changes?: unknown }>;
@@ -182,7 +185,9 @@ export class VellumDocumentEngine implements EDocumentEngine {
       binding.dispose();
       throw new EDocumentException(EDocumentError.MISSING_ROOT, { uri: displayName(uri) });
     }
-    return new VellumDocument(this, uri, server, project, workspace, binding, pkg, options.readOnly === true);
+    const document = new VellumDocument(this, uri, server, project, workspace, binding, pkg, options.readOnly === true);
+    await document.loadStates();
+    return document;
   }
 }
 
@@ -201,6 +206,10 @@ export class VellumDocument implements EDocument {
   #open = true;
   #dirty = false;
   #conflicts = 0;
+  /** Element states from the workspace's pending operations, by element ID (SH-08). */
+  #pendingStates = new Map<string, EDocumentObjectState>();
+  /** The elements the last Update or Sync conflicted over, until resolved (SH-09). */
+  #conflictIds = new Set<string>();
   #watch: VellumWatch | null = null;
   #announced: string | null = null;
   #outOfDate = false;
@@ -298,6 +307,43 @@ export class VellumDocument implements EDocument {
     }
     await this.#record();
     this.#saved();
+    await this.loadStates();
+  }
+
+  /**
+   * Element state (SH-08), as the desktop's: an element an operation the server hasn't received created is `NEW`, one
+   * such an operation changed is `CHANGED`, saved or not, and the rest are `CLEAN`. An element the last Update or Sync
+   * conflicted over is `CONFLICT` until resolved. Never `NOT_LOADED`: the whole model is loaded.
+   */
+  objectState(object: EObject): EDocumentObjectState | null {
+    if (!this.#open || object?.eResource() !== this.#binding.resource) {
+      return null;
+    }
+    const id = idOf(object);
+    if (this.#conflictIds.has(id)) {
+      return "CONFLICT";
+    }
+    const states = new Map(this.#pendingStates);
+    statesOf(this.#binding.recorder.peek(), states); // edits since the last Save
+    return states.get(id) ?? "CLEAN";
+  }
+
+  /** @internal Reads the states of what the workspace holds pending, and tells listeners. */
+  async loadStates(): Promise<void> {
+    const states = new Map<string, EDocumentObjectState>();
+    try {
+      statesOf(await this.#workspace.pending(), states);
+    } catch {
+      return; // the states stay as they were; the next action that reaches the workspace reads them again
+    }
+    this.#pendingStates = states;
+    this.#statesChanged();
+  }
+
+  #statesChanged(): void {
+    for (const listener of [...this.#listeners]) {
+      listener.statesChanged?.(this);
+    }
   }
 
   /**
@@ -336,8 +382,10 @@ export class VellumDocument implements EDocument {
     this.#server = server;
     this.#project = project;
     this.#conflicts = 0;
+    this.#conflictIds = new Set();
     this.#saved();
     this.#startWatching();
+    await this.loadStates();
     await this.#checkOutOfDate();
   }
 
@@ -365,9 +413,11 @@ export class VellumDocument implements EDocument {
     try {
       await this.#binding.commit(message);
     } catch (e) {
+      await this.loadStates();
       throw failure(e, this.#uri, this.#server);
     }
     this.#changedFromServer();
+    await this.loadStates();
     await this.#checkOutOfDate();
   }
 
@@ -384,9 +434,11 @@ export class VellumDocument implements EDocument {
     try {
       status = await this.#binding.update(this.engine.policy);
     } catch (e) {
+      await this.loadStates();
       throw failure(e, this.#uri, this.#server);
     }
     this.#changedFromServer();
+    await this.loadStates();
     await this.#checkOutOfDate();
     await this.#settled(status);
   }
@@ -413,6 +465,7 @@ export class VellumDocument implements EDocument {
     }
     await this.#binding.reload();
     this.#changedFromServer();
+    await this.loadStates();
     await this.#checkOutOfDate();
     await this.#settled(out.status);
   }
@@ -513,6 +566,10 @@ export class VellumDocument implements EDocument {
   async #settled(status: string): Promise<void> {
     if (status === "UP_TO_DATE" || status === "MERGED") {
       this.#conflicts = 0;
+      if (this.#conflictIds.size > 0) {
+        this.#conflictIds = new Set();
+        this.#statesChanged();
+      }
       return;
     }
     const conflicts = await this.#workspace.conflicts();
@@ -526,6 +583,8 @@ export class VellumDocument implements EDocument {
       }
     }
     this.#conflicts = Math.max(elements.size, conflicts.length > 0 ? 1 : 0);
+    this.#conflictIds = elements;
+    this.#statesChanged();
     throw new EDocumentException(EDocumentError.MERGE_NEEDED, { uri: this.displayName, count: this.#conflicts });
   }
 
@@ -670,5 +729,37 @@ function decode(segment: string): string {
     return decodeURIComponent(segment);
   } catch {
     return segment;
+  }
+}
+
+/**
+ * Adds to `states` what `operations`, in Vellum's wire form and in order, did: the elements an operation creates are
+ * `NEW`, a deleted one has no state, and the element any other operation changes is `CHANGED` unless it is new, as the
+ * desktop's Vellum engine reads its pending operations (02-engines.md, Element state).
+ */
+function statesOf(operations: readonly unknown[], states: Map<string, EDocumentObjectState>): void {
+  for (const each of operations) {
+    const operation = each as {
+      op?: string;
+      isDelete?: boolean;
+      elements?: readonly { id?: unknown }[];
+      element?: unknown;
+      subOperations?: readonly unknown[];
+    };
+    if (operation.op === "composite") {
+      statesOf(operation.subOperations ?? [], states);
+    } else if (operation.op === "createDelete") {
+      for (const element of operation.elements ?? []) {
+        if (typeof element.id === "string") {
+          if (operation.isDelete) {
+            states.delete(element.id);
+          } else {
+            states.set(element.id, "NEW");
+          }
+        }
+      }
+    } else if (typeof operation.element === "string" && !states.has(operation.element)) {
+      states.set(operation.element, "CHANGED");
+    }
   }
 }

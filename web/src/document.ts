@@ -58,6 +58,12 @@ export class EDocumentException extends Error {
   }
 }
 
+/**
+ * An element's sharing state (SH-08), as Java's `EDocumentObjectState`: added since the last commit, unchanged,
+ * changed since the last commit, left to resolve by an Update, or not fetched.
+ */
+export type EDocumentObjectState = "NEW" | "CLEAN" | "CHANGED" | "CONFLICT" | "NOT_LOADED";
+
 /** What a document's listeners hear (SPI-11). */
 export interface EDocumentListener {
   saved?(document: EDocument): void;
@@ -66,6 +72,11 @@ export interface EDocumentListener {
   closed?(document: EDocument): void;
   /** A shared document's server announced a version the document isn't based on, or it caught up again. */
   serverChanged?(document: EDocument): void;
+  /**
+   * A shared document's element states (SH-08) changed other than by an edit: after Save, Commit, Update, Sync or
+   * resolving conflicts. An edit's own change is known from the command stack.
+   */
+  statesChanged?(document: EDocument): void;
 }
 
 /** An open document (SPI-02). */
@@ -81,6 +92,11 @@ export interface EDocument {
   readonly isOpen: boolean;
   readonly isSaveNeeded: boolean;
   readonly isReadOnly: boolean;
+  /**
+   * The element's sharing state (SH-08), or null for engines that don't share, such as XMI, and for an object that isn't
+   * in the open document.
+   */
+  objectState(object: EObject): EDocumentObjectState | null;
   save(options?: EDocumentOptions): Promise<void>;
   saveAs(uri: string, options?: EDocumentOptions): Promise<void>;
   /** Save On... onto `target`, this document's engine unless another is given; {@link EDocumentEngines.saveOn} finds it. */

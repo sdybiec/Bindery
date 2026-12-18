@@ -44,6 +44,7 @@ import com.humanfactor.bindery.core.EDocumentCommandStack;
 import com.humanfactor.bindery.core.EDocumentCommandStack.Execution;
 import com.humanfactor.bindery.core.EDocumentError;
 import com.humanfactor.bindery.core.EDocumentException;
+import com.humanfactor.bindery.core.EDocumentUnloading;
 import com.humanfactor.bindery.engine.xmi.XmiDocumentEngine;
 
 /** Eviction of a partitioned document's partitions (FS-03, Eviction), as 02-engines.md, Partitioning, describes it. */
@@ -131,6 +132,50 @@ class XmiEvictionTest {
 		assertTrue(((InternalEList<?>) sections(doc.getRoot())).basicList().stream()
 				.anyMatch(s -> ((EObject) s).eIsProxy()), "some sections were unloaded");
 		assertEquals(names, browse(doc), "an unloaded section reads the same when it loads again");
+		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
+	}
+
+	/** The view-facing side (Editors): a document with a budget answers as one whose parts may be unloaded. */
+	@Test
+	void fs03_aDocumentWithABudgetSaysItUnloads() throws Exception {
+		EDocument withBudget = open(3, null);
+		assertTrue(((EDocumentUnloading) withBudget).isUnloading());
+		withBudget.close(UnsavedChanges.DISCARD, Map.of(), null);
+		EDocument without = open(null, null);
+		assertFalse(((EDocumentUnloading) without).isUnloading());
+		without.close(UnsavedChanges.DISCARD, Map.of(), null);
+	}
+
+	/** What a view shows is unloaded last: a section reported as shown stays loaded while the rest is browsed. */
+	@Test
+	void fs03_aSectionShownStaysLoadedWhileTheModelIsBrowsed() throws Exception {
+		EDocument doc = open(4, null);
+		EObject first = sections(doc.getRoot()).get(0);
+		first.eGet(sectionName);
+		((EDocumentUnloading) doc).show(List.of(first));
+		browse(doc);
+		assertFalse(first.eIsProxy(), "the shown section was not unloaded");
+		assertTrue(((InternalEList<?>) sections(doc.getRoot())).basicList().stream()
+				.anyMatch(s -> ((EObject) s).eIsProxy()), "other sections were");
+		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
+	}
+
+	/** A view hears once after parts are unloaded, on its executor, and no more once it stops listening. */
+	@Test
+	void fs03_aViewHearsAfterPartsAreUnloaded() throws Exception {
+		EDocument doc = open(3, null);
+		List<Runnable> posted = new ArrayList<>();
+		int[] refreshed = { 0 };
+		AutoCloseable listening = ((EDocumentUnloading) doc).onUnloaded(posted::add, () -> refreshed[0]++);
+		browse(doc);
+		assertFalse(posted.isEmpty(), "a refresh was posted");
+		posted.forEach(Runnable::run);
+		assertEquals(1, refreshed[0], "once, however many partitions went");
+
+		listening.close();
+		posted.clear();
+		browse(doc);
+		assertTrue(posted.isEmpty(), "nothing after it stopped listening");
 		doc.close(UnsavedChanges.DISCARD, Map.of(), null);
 	}
 

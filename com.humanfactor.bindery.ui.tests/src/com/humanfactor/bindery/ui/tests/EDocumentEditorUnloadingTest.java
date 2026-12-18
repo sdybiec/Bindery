@@ -24,10 +24,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 
+import org.eclipse.emf.common.notify.AdapterFactory;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.edit.provider.ReflectiveItemProviderAdapterFactory;
+import org.eclipse.emf.edit.provider.resource.ResourceItemProviderAdapterFactory;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryContentProvider;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryLabelProvider;
 import org.eclipse.jface.viewers.StructuredSelection;
@@ -80,7 +82,8 @@ class EDocumentEditorUnloadingTest {
 		support = new EDocumentEditorSupport(engines, request -> null, document -> null, Map.of(), e -> {
 			throw new AssertionError(e);
 		}, () -> false);
-		adapters = new ComposedAdapterFactory(new ReflectiveItemProviderAdapterFactory());
+		adapters = new ComposedAdapterFactory(new AdapterFactory[] { new ResourceItemProviderAdapterFactory(),
+				new ReflectiveItemProviderAdapterFactory() });
 		shell = new Shell(display);
 		viewer = new TreeViewer(shell);
 		viewer.setContentProvider(new AdapterFactoryContentProvider(adapters));
@@ -139,7 +142,7 @@ class EDocumentEditorUnloadingTest {
 		assertTrue(viewer.getComparer().getClass().getName().endsWith("ObjectIdComparer"));
 		EObject root = document.getRoot();
 		viewer.setSelection(new StructuredSelection(root));
-		assertTrue(shown.get(shown.size() - 1).contains(root), "the selection is reported as shown");
+		assertTrue(shown.get(shown.size() - 1).contains(root), "the selection is reported as shown: " + shown);
 	}
 
 	@Test

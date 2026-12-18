@@ -6,7 +6,9 @@
 //
 // SPDX-License-Identifier: EPL-2.0
 
-// Bindery for TypeScript apps, such as browser apps on Sapwood (00-overview.md, Sapwood): the error catalog and its
-// message filling. The icons are in ../icons.
+// Bindery for TypeScript apps, such as browser apps on Sapwood (00-overview.md, Sapwood; 05-browser.md): the error
+// catalog and its message filling, the EDocument API, and the XMI engine. The icons are in ../icons.
 export * from "./errors.ts";
 export * from "./messages.ts";
+export * from "./document.ts";
+export * from "./xmi.ts";

@@ -7,5 +7,5 @@ Resolve each in a pull request that updates the affected spec file and removes t
 
 ## Platform and dependencies
 
-- [ ] **Bindery in the browser.** Sapwood brings EMF to TypeScript (00-overview.md, Sapwood). Decide whether Bindery offers the EDocument API to browser apps over Sapwood, and if so: which actions and engines it covers (XMI files first, or Vellum first, since Vellum already has a browser client); whether it lives in Bindery, in Vellum or on its own; and how its conflict resolution (SH-09) follows Vellum's browser client. Sapwood's packages are published (`@emf-sapwood/*` 0.1.0); revisit once EMFStore-NG's ADR 0022 passes its first phase.
+- [ ] **Vellum in the browser.** Bindery's browser API has an XMI engine (05-browser.md). Its Vellum engine, on `@vellum/sapwood` (EMFStore-NG ADR 0022), waits until `@vellum/client` is published. Decide then where it lives (Bindery's `web/` package, or a package in EMFStore-NG that Bindery's API loads), and how SH-09 conflict resolution looks in a browser app. Upgrading in the browser waits on ADR 0022 §9.5.
 

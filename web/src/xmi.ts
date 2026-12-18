@@ -1,0 +1,531 @@
+// Copyright (c) 2026 Bindery contributors.
+//
+// This program and the accompanying materials are made available under the
+// terms of the Eclipse Public License 2.0 which is available at
+// https://www.eclipse.org/legal/epl-2.0/
+//
+// SPDX-License-Identifier: EPL-2.0
+
+// The browser's XMI engine (05-browser.md, XMI engine): XMI documents in the browser's private file system, in files
+// the user picks, in memory, and read-only over http(s), edited through Sapwood's editing domain.
+import {
+  type EObject,
+  globalRegistry,
+  MemoryURIHandler,
+  type Resource,
+  ResourceSet,
+  type StoredContents,
+  URI,
+  type URIHandler,
+  versionOf,
+  compareVersions,
+} from "@emf-sapwood/core";
+import { type CommandStack, EditingDomain } from "@emf-sapwood/edit";
+import { HttpURIHandler, OPFSURIHandler } from "@emf-sapwood/storage";
+import { loadXmi, rootNsURI, xmiFormat } from "@emf-sapwood/xmi";
+import {
+  displayName,
+  type EDocument,
+  type EDocumentEngine,
+  EDocumentException,
+  type EDocumentListener,
+  type EDocumentOptions,
+  scheme,
+  type UnsavedChanges,
+} from "./document.ts";
+import { EDocumentError, type EDocumentErrorInfo } from "./errors.ts";
+
+/** The namespace URI of a Tessera descriptor (FS-03), which the browser can't open yet. */
+const PARTITIONED = "http://www.humanfactor.com/bindery/partitioned/";
+/** Bindery's types package, whose Attachment values the browser keeps as the text the file holds (FS-04). */
+const TYPES = "http://www.humanfactor.com/bindery/types/";
+
+/** Where a document is stored, and whether the engine may write there (WEB-04). */
+interface Store {
+  readonly handler: URIHandler;
+  readonly writable: boolean;
+}
+
+/** Options for {@link XmiDocumentEngine}. */
+export interface XmiDocumentEngineOptions {
+  /** The Origin Private File System root for `opfs:`; the origin's own unless another is given. */
+  readonly opfsRoot?: () => Promise<FileSystemDirectoryHandle>;
+  /** The fetch function for `http:` and `https:`; the global one unless another is given. */
+  readonly fetch?: typeof fetch;
+  /** Headers sent with every http(s) request, such as an `Authorization` header. */
+  readonly headers?: Record<string, string> | (() => Record<string, string> | Promise<Record<string, string>>);
+  /** The store for `mem:`; one of the engine's own unless another is given, so several engines can share one. */
+  readonly memory?: URIHandler;
+}
+
+/** The XMI engine for browser apps, short ID `xmi`, as the desktop's (FS-01, WEB-03). */
+export class XmiDocumentEngine implements EDocumentEngine {
+  readonly id = "xmi";
+  readonly schemes = ["opfs", "picked", "mem", "http", "https"] as const;
+  readonly #stores: Map<string, Store>;
+  readonly #picked = new PickedFileURIHandler();
+
+  constructor(options: XmiDocumentEngineOptions = {}) {
+    const http: Store = {
+      handler: new HttpURIHandler({ fetch: options.fetch, headers: options.headers }),
+      writable: false,
+    };
+    this.#stores = new Map<string, Store>([
+      ["opfs", { handler: new OPFSURIHandler({ root: options.opfsRoot }), writable: true }],
+      ["picked", { handler: this.#picked, writable: true }],
+      ["mem", { handler: options.memory ?? new MemoryURIHandler("mem"), writable: true }],
+      ["http", http],
+      ["https", http],
+    ]);
+  }
+
+  canHandle(uri: string): boolean {
+    return this.#stores.has(scheme(uri));
+  }
+
+  /**
+   * Registers a file the user picked with the browser's file picker (`showOpenFilePicker` or `showSaveFilePicker`) and
+   * returns the `picked:` URI to open it, or save to it, by.
+   */
+  pick(handle: FileSystemFileHandle): string {
+    return this.#picked.register(handle);
+  }
+
+  /** New: stores `root` as a new document, asking (EDOC-103) before replacing what is stored at `uri`. */
+  async create(uri: string, root: EObject, options: EDocumentOptions = {}): Promise<EDocument> {
+    const store = this.#store(uri, true);
+    await this.#mayReplace(store, uri, options);
+    const document = new XmiDocument(this, uri, store, newResource(uri, store), false);
+    document.rootResource.contents.add(root);
+    await document.write(SAVE_FAILED);
+    return document;
+  }
+
+  /** Open: reads the document at `uri` (EDOC-101, EDOC-301, EDOC-302, EDOC-201, EDOC-202). */
+  async open(uri: string, options: EDocumentOptions = {}): Promise<EDocument> {
+    const store = this.#store(uri, false);
+    const stored = await read(store, uri);
+    const resource = newResource(uri, store);
+    const nsURI = rootNsURI(stored.contents);
+    if (nsURI?.startsWith(PARTITIONED)) {
+      throw new EDocumentException(EDocumentError.UNREADABLE, {
+        uri: displayName(uri),
+        detail: "partitioned documents can't be opened in the browser yet",
+      });
+    }
+    if (nsURI !== null && globalRegistry.getEPackage(nsURI) === null) {
+      throw new EDocumentException(EDocumentError.UNKNOWN_CONTENT_TYPE, { uri: displayName(uri), nsUri: nsURI });
+    }
+    const older = nsURI === null ? null : olderThanRequired(nsURI);
+    if (older !== null && !options.readOnly) {
+      throw new EDocumentException(EDocumentError.UPGRADE_NEEDED, {
+        uri: displayName(uri),
+        from: older.from,
+        to: older.to,
+      });
+    }
+    keepAttachmentText();
+    try {
+      loadXmi(resource, stored.contents);
+    } catch (e) {
+      const detail = resource.errors.map((each) => each.message).join("; ") || String((e as Error)?.message ?? e);
+      throw new EDocumentException(EDocumentError.UNREADABLE, { uri: displayName(uri), detail }, { cause: e });
+    }
+    if (resource.contents.size === 0) {
+      throw new EDocumentException(EDocumentError.MISSING_ROOT, { uri: displayName(uri) });
+    }
+    const readOnly = !store.writable || options.readOnly === true;
+    return new XmiDocument(this, uri, store, resource, readOnly, stored.contents);
+  }
+
+  /** The store for `uri`. @throws EDocumentException EDOC-104 for a scheme it doesn't serve, EDOC-402 to write to http */
+  #store(uri: string, write: boolean): Store {
+    const store = this.#stores.get(scheme(uri));
+    if (store === undefined) {
+      throw new EDocumentException(EDocumentError.NO_ENGINE_FOR_SCHEME, { scheme: scheme(uri) });
+    }
+    if (write && !store.writable) {
+      throw new EDocumentException(EDocumentError.READ_ONLY, { uri: displayName(uri) });
+    }
+    return store;
+  }
+
+  /** @internal The store for a URI an open document moves to or copies onto. */
+  storeFor(uri: string): Store {
+    return this.#store(uri, true);
+  }
+
+  /** @internal Asks before replacing a stored document (EDOC-103), and fails if the answer is no. */
+  async mayReplace(store: Store, uri: string, options: EDocumentOptions): Promise<void> {
+    await this.#mayReplace(store, uri, options);
+  }
+
+  async #mayReplace(store: Store, uri: string, options: EDocumentOptions): Promise<void> {
+    if (!(await store.handler.exists(URI.createURI(uri)))) {
+      return;
+    }
+    const exists = new EDocumentException(EDocumentError.ALREADY_EXISTS, { uri: displayName(uri) });
+    if (options.confirm === undefined || !(await options.confirm(exists.diagnostic))) {
+      throw exists;
+    }
+  }
+}
+
+const SAVE_FAILED = EDocumentError.SAVE_FAILED;
+
+/** An open XMI document (SPI-02). */
+class XmiDocument implements EDocument {
+  readonly engine: XmiDocumentEngine;
+  readonly editingDomain: EditingDomain;
+  readonly isReadOnly: boolean;
+  #uri: string;
+  #store: Store;
+  #resource: Resource;
+  #open = true;
+  #dirty = false;
+  /** The digest of the bytes last read or written, to find a document changed in storage (WEB-06). */
+  #digest: string | null = null;
+  #pendingDigest: Promise<string> | null = null;
+  readonly #listeners: EDocumentListener[] = [];
+
+  constructor(
+    engine: XmiDocumentEngine,
+    uri: string,
+    store: Store,
+    resource: Resource,
+    readOnly: boolean,
+    stored?: Uint8Array,
+  ) {
+    this.engine = engine;
+    this.#uri = uri;
+    this.#store = store;
+    this.#resource = resource;
+    this.isReadOnly = readOnly;
+    this.editingDomain = new EditingDomain(resource.resourceSet!);
+    this.editingDomain.commandStack.addCommandStackListener(() => this.#dirtyMayHaveChanged());
+    if (stored !== undefined) {
+      this.#pendingDigest = digest(stored);
+    }
+  }
+
+  get uri(): string {
+    return this.#uri;
+  }
+
+  get displayName(): string {
+    return displayName(this.#uri);
+  }
+
+  get rootResource(): Resource {
+    return this.#resource;
+  }
+
+  get root(): EObject {
+    return this.#resource.contents.get(0);
+  }
+
+  get commandStack(): CommandStack {
+    return this.editingDomain.commandStack;
+  }
+
+  get isOpen(): boolean {
+    return this.#open;
+  }
+
+  get isSaveNeeded(): boolean {
+    return this.#open && this.commandStack.isSaveNeeded;
+  }
+
+  /** Save: writes the document if it has unsaved changes (EDOC-402, EDOC-403, EDOC-401). */
+  async save(_options: EDocumentOptions = {}): Promise<void> {
+    this.#mustBeOpen();
+    if (this.isReadOnly) {
+      throw new EDocumentException(EDocumentError.READ_ONLY, { uri: this.displayName });
+    }
+    if (!this.isSaveNeeded) {
+      return;
+    }
+    await this.#unchangedInStorage();
+    await this.write(SAVE_FAILED);
+    this.#saved();
+  }
+
+  /** Save As...: writes the document to `uri` on this engine and makes that its URI. Asks before replacing (EDOC-103). */
+  async saveAs(uri: string, options: EDocumentOptions = {}): Promise<void> {
+    this.#mustBeOpen();
+    if (!this.engine.canHandle(uri)) {
+      throw new EDocumentException(EDocumentError.NO_ENGINE_FOR_SCHEME, { scheme: scheme(uri) });
+    }
+    const store = this.engine.storeFor(uri);
+    if (uri !== this.#uri) {
+      await this.engine.mayReplace(store, uri, options);
+    }
+    const bytes = this.#bytes();
+    await writeTo(store, uri, bytes, SAVE_FAILED);
+    this.#uri = uri;
+    this.#store = store;
+    this.#resource.uri = uri;
+    this.#digest = await digest(bytes);
+    this.#pendingDigest = null;
+    this.#saved();
+  }
+
+  /**
+   * Save On...: writes a copy to `uri`, on any engine `engines` can find for it, and opens the copy as its own
+   * document. This document stays open, unchanged. On this engine only, unless an engine is passed in.
+   */
+  async saveOn(uri: string, options: EDocumentOptions = {}, target: EDocumentEngine = this.engine): Promise<EDocument> {
+    this.#mustBeOpen();
+    if (!target.canHandle(uri)) {
+      throw new EDocumentException(EDocumentError.NO_ENGINE_FOR_SCHEME, { scheme: scheme(uri) });
+    }
+    if (target === this.engine) {
+      const store = this.engine.storeFor(uri);
+      await this.engine.mayReplace(store, uri, options);
+      await writeTo(store, uri, this.#bytes(), SAVE_FAILED);
+      return this.engine.open(uri, {});
+    }
+    const copy = this.#copyOfRoot(uri);
+    return target.create(uri, copy, options);
+  }
+
+  /** Close (02-engines.md, Closing with unsaved changes). With unsaved changes, `unsavedChanges` is required. */
+  async close(unsavedChanges?: UnsavedChanges, options: EDocumentOptions = {}): Promise<void> {
+    if (!this.#open) {
+      return;
+    }
+    if (this.isSaveNeeded) {
+      if (unsavedChanges === undefined) {
+        throw new Error(`${this.displayName} has unsaved changes: close it with "save" or "discard"`);
+      }
+      if (unsavedChanges === "save") {
+        await this.save(options); // fails, leaving the document open, if saving fails
+      }
+    }
+    this.#open = false;
+    this.commandStack.flush();
+    this.#resource.unload();
+    for (const listener of [...this.#listeners]) {
+      listener.closed?.(this);
+    }
+  }
+
+  addListener(listener: EDocumentListener): void {
+    this.#listeners.push(listener);
+  }
+
+  removeListener(listener: EDocumentListener): void {
+    const at = this.#listeners.indexOf(listener);
+    if (at >= 0) {
+      this.#listeners.splice(at, 1);
+    }
+  }
+
+  /** @internal Writes the document where it is stored, and keeps the digest of what was written. */
+  async write(error: EDocumentErrorInfo): Promise<void> {
+    const bytes = this.#bytes();
+    await writeTo(this.#store, this.#uri, bytes, error);
+    this.#digest = await digest(bytes);
+    this.#pendingDigest = null;
+  }
+
+  #bytes(): Uint8Array {
+    return xmiFormat.write(this.#resource);
+  }
+
+  /** A copy of the root in a resource of its own at `uri`, for another engine to store. */
+  #copyOfRoot(uri: string): EObject {
+    const set = new ResourceSet();
+    const resource = set.createResource(uri);
+    loadXmi(resource, this.#bytes());
+    const copy = resource.contents.get(0);
+    resource.contents.remove(copy);
+    return copy;
+  }
+
+  /** Fails with EDOC-403 if what is stored isn't what this document last read or wrote (WEB-06). */
+  async #unchangedInStorage(): Promise<void> {
+    const known = this.#digest ?? (await this.#pendingDigest);
+    if (known === null || known === undefined) {
+      return;
+    }
+    let now: string | null;
+    try {
+      now = (await this.#store.handler.exists(URI.createURI(this.#uri)))
+        ? await digest((await this.#store.handler.read(URI.createURI(this.#uri))).contents)
+        : null;
+    } catch {
+      return; // can't tell; the write reports what goes wrong
+    }
+    if (now !== known) {
+      throw new EDocumentException(EDocumentError.CHANGED_ELSEWHERE, { uri: this.displayName });
+    }
+  }
+
+  #saved(): void {
+    this.commandStack.saveIsDone();
+    this.#resource.isModified = false;
+    for (const listener of [...this.#listeners]) {
+      listener.saved?.(this);
+    }
+    this.#dirtyMayHaveChanged();
+  }
+
+  #dirtyMayHaveChanged(): void {
+    const dirty = this.isSaveNeeded;
+    if (dirty !== this.#dirty) {
+      this.#dirty = dirty;
+      for (const listener of [...this.#listeners]) {
+        listener.dirtyChanged?.(this);
+      }
+    }
+  }
+
+  #mustBeOpen(): void {
+    if (!this.#open) {
+      throw new Error(`${this.displayName} is closed`);
+    }
+  }
+}
+
+/** A resource for `uri` in a set of its own, whose storage is `store`. */
+function newResource(uri: string, store: Store): Resource {
+  const set = new ResourceSet();
+  set.uriConverter.handlers.unshift(store.handler);
+  set.resourceFormats.register("*", xmiFormat);
+  return set.createResource(uri);
+}
+
+/** Reads what is stored at `uri`. @throws EDocumentException EDOC-101 if nothing is, EDOC-301 if it can't be read */
+async function read(store: Store, uri: string): Promise<StoredContents> {
+  const at = URI.createURI(uri);
+  let exists: boolean;
+  try {
+    exists = await store.handler.exists(at);
+  } catch (e) {
+    throw new EDocumentException(EDocumentError.UNREADABLE, { uri: displayName(uri), detail: reason(e) }, { cause: e });
+  }
+  if (!exists) {
+    throw new EDocumentException(EDocumentError.NOT_FOUND, { uri: displayName(uri) });
+  }
+  try {
+    return await store.handler.read(at);
+  } catch (e) {
+    throw new EDocumentException(EDocumentError.UNREADABLE, { uri: displayName(uri), detail: reason(e) }, { cause: e });
+  }
+}
+
+async function writeTo(store: Store, uri: string, bytes: Uint8Array, error: EDocumentErrorInfo): Promise<void> {
+  if (!store.writable) {
+    throw new EDocumentException(EDocumentError.READ_ONLY, { uri: displayName(uri) });
+  }
+  try {
+    await store.handler.write(URI.createURI(uri), bytes, "application/xmi");
+  } catch (e) {
+    throw new EDocumentException(error, { uri: displayName(uri), detail: reason(e) }, { cause: e });
+  }
+}
+
+/** The version the registered package requires, when the document's is older (SPI-05), as EDOC-202's values. */
+function olderThanRequired(nsURI: string): { from: string; to: string } | null {
+  const required = globalRegistry.requiredVersion(nsURI);
+  const found = versionOf(nsURI);
+  const wanted = required === null ? null : versionOf(required);
+  if (found === null || wanted === null || compareVersions(found.version, wanted.version) >= 0) {
+    return null;
+  }
+  const text = (v: { major: number; minor: number; patch: number }) => `${v.major}.${v.minor}.${v.patch}`;
+  return { from: text(found.version), to: text(wanted.version) };
+}
+
+/**
+ * Keeps Bindery's Attachment values (FS-04) as the text the file holds, so they survive Save: Sapwood has no conversion
+ * for a data type it doesn't know (00-overview.md, Sapwood, What a Sapwood app needs).
+ */
+function keepAttachmentText(): void {
+  for (const nsURI of globalRegistry.versions(`${TYPES}1.0.0`)) {
+    const types = globalRegistry.getEPackage(nsURI);
+    const attachment = types?.getEClassifier("Attachment");
+    if (types && attachment) {
+      (types.eGet("eFactoryInstance") as AttachmentFactory).setConversion(attachment, {
+        createFromString: (literal: string) => literal,
+        convertToString: (value: unknown) => String(value),
+      });
+    }
+  }
+}
+
+interface AttachmentFactory {
+  setConversion(
+    type: unknown,
+    conversion: { createFromString(literal: string): unknown; convertToString(value: unknown): string },
+  ): void;
+}
+
+async function digest(bytes: Uint8Array): Promise<string> {
+  const hash = await crypto.subtle.digest("SHA-256", bytes as unknown as ArrayBuffer);
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function reason(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/**
+ * Serves `picked:` URIs (WEB-04): files the user picked, by the handle the browser's file picker gave the app. Each
+ * handle is registered once and named `picked:/<n>/<file name>`.
+ */
+class PickedFileURIHandler implements URIHandler {
+  readonly #handles = new Map<string, FileSystemFileHandle>();
+  #next = 1;
+
+  register(handle: FileSystemFileHandle): string {
+    for (const [uri, known] of this.#handles) {
+      if (known === handle) {
+        return uri;
+      }
+    }
+    const uri = `picked:/${this.#next++}/${encodeURIComponent(handle.name)}`;
+    this.#handles.set(uri, handle);
+    return uri;
+  }
+
+  canHandle(uri: URI): boolean {
+    return uri.scheme === "picked";
+  }
+
+  async read(uri: URI): Promise<StoredContents> {
+    const file = await this.#handle(uri).getFile();
+    return { contents: new Uint8Array(await file.arrayBuffer()), contentType: null };
+  }
+
+  async write(uri: URI, contents: Uint8Array): Promise<void> {
+    const writable = await this.#handle(uri).createWritable();
+    await writable.write(contents as unknown as ArrayBuffer);
+    await writable.close();
+  }
+
+  async exists(uri: URI): Promise<boolean> {
+    const handle = this.#handles.get(uri.toString());
+    if (handle === undefined) {
+      return false;
+    }
+    try {
+      return (await handle.getFile()).size > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  async delete(): Promise<void> {
+    throw new Error("a picked file can't be deleted");
+  }
+
+  #handle(uri: URI): FileSystemFileHandle {
+    const handle = this.#handles.get(uri.toString());
+    if (handle === undefined) {
+      throw new Error(`no file was picked for ${uri.toString()}`);
+    }
+    return handle;
+  }
+}

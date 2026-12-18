@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="ASCII"?>
+<bindery:PartitionedDocument xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:bindery="http://www.humanfactor.com/bindery/partitioned/1.0.0" contentType="http://bindery.test/interop/library/1.0.0" partitions="Library.library.partitions" rootPartition="p-3235035b-3291-45f1-9851-3d42c5e47704"/>

@@ -37,6 +37,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: web dependencies
+        run: npm ci --prefix web
       - name: web tests
         run: npm --prefix web test
 

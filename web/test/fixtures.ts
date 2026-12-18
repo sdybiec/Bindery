@@ -1,0 +1,84 @@
+// Copyright (c) 2026 Bindery contributors.
+//
+// This program and the accompanying materials are made available under the
+// terms of the Eclipse Public License 2.0 which is available at
+// https://www.eclipse.org/legal/epl-2.0/
+//
+// SPDX-License-Identifier: EPL-2.0
+
+// Test fixtures for the browser API. The files in fixtures/ were written by the desktop's XMI engine
+// (SapwoodInteropFixturesTest, in com.humanfactor.emf.bindery.engine.xmi.tests): the library metamodel, Bindery's
+// types package, a plain library document and a Tessera descriptor. Copied here so the web tests run without a Maven
+// build; the interop check (tools/sapwood/interop.mjs) keeps reading the freshly written ones.
+import { readFileSync } from "node:fs";
+import { globalRegistry, MemoryURIHandler, type EObject, ResourceSet, URI } from "@emf-sapwood/core";
+import { loadXmi } from "@emf-sapwood/xmi";
+
+export const LIBRARY = "http://bindery.test/interop/library/1.0.0";
+
+export function fixture(name: string): Uint8Array {
+  return new Uint8Array(readFileSync(new URL(`fixtures/${name}`, import.meta.url)));
+}
+
+export function text(bytes: Uint8Array): string {
+  return new TextDecoder().decode(bytes);
+}
+
+let registered = false;
+
+/** Registers the library metamodel and Bindery's types package in Sapwood's global registry, once. */
+export async function registerLibrary(): Promise<void> {
+  if (registered) {
+    return;
+  }
+  registered = true;
+  const set = new ResourceSet();
+  for (const name of ["types.ecore", "library.ecore"]) {
+    loadXmi(set.createResource(`file:/fixtures/${name}`), fixture(name));
+  }
+  await set.resolveAll();
+  // Sapwood's ResourceSet doesn't look up registered packages when it resolves a reference, so references to
+  // Ecore's own types stay proxies until resolved through the registry (00-overview.md, Sapwood).
+  for (const resource of set.resources) {
+    const visit = (object: EObject) => {
+      for (const feature of list(object.eClass().eAllReferences)) {
+        if (feature.containment || feature.derived || feature.transient) continue;
+        const value = object.eGet(feature);
+        const target = (proxy: any) =>
+          proxy?.eIsProxy?.() ? globalRegistry.getEObject(proxy.eProxyURI().toString()) : null;
+        if (feature.many) {
+          list(value).forEach((each, i) => {
+            const found = target(each);
+            if (found !== null) (value as any).set(i, found);
+          });
+        } else {
+          const found = target(value);
+          if (found !== null) object.eSet(feature, found);
+        }
+      }
+      list(object.eContents()).forEach(visit);
+    };
+    list(resource.contents).forEach(visit);
+  }
+  for (const resource of set.resources) {
+    globalRegistry.register(resource.contents.get(0) as any);
+  }
+}
+
+export function list(value: any): any[] {
+  if (value === null || value === undefined) return [];
+  return typeof value.toArray === "function" ? value.toArray() : [...value];
+}
+
+/** An in-memory store holding the fixture files under `mem:/`. */
+export async function memoryWith(files: Record<string, Uint8Array>): Promise<MemoryURIHandler> {
+  const memory = new MemoryURIHandler("mem");
+  for (const [path, bytes] of Object.entries(files)) {
+    await memory.write(URI.createURI(`mem:/${path}`), bytes);
+  }
+  return memory;
+}
+
+export async function stored(memory: MemoryURIHandler, path: string): Promise<string> {
+  return text((await memory.read(URI.createURI(`mem:/${path}`))).contents);
+}

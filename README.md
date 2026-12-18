@@ -100,7 +100,7 @@ After changing the error catalog in `docs/spec/03-errors.md`, regenerate `errors
 
 Sapwood brings EMF to TypeScript and the browser. Two pieces keep Bindery and Sapwood apps in step (`docs/spec/00-overview.md`, Sapwood):
 
-- `web/` is a small TypeScript package with Bindery's error catalog, the message filling that matches Java's, and the icons as SVG. Run its tests with `npm --prefix web test` (Node.js 22.18 or later).
+- `web/` is the TypeScript package for browser apps: the EDocument API over Sapwood with its XMI engine ([docs/spec/05-browser.md](docs/spec/05-browser.md)), Bindery's error catalog, the message filling that matches Java's, and the icons as SVG. Run `npm ci --prefix web`, then its tests with `npm --prefix web test` (Node.js 22.18 or later).
 - An interop check reads the documents Bindery's XMI engine writes with Sapwood. After the Maven build, install the Sapwood packages it uses with `npm ci --prefix tools/sapwood`, then run `node tools/sapwood/interop.mjs`.
 
 ## License

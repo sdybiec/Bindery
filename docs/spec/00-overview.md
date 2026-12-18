@@ -14,7 +14,7 @@ Every engine implements one base Service Provider Interface (SPI). There are thr
 
 Applications are written against the base SPI. They opt into sharing features only when they need them, so an editor built for files can later be pointed at Vellum, EMFStore, or CDO without rewriting its NOSSC handling.
 
-Requirements in this specification carry IDs (SPI-, FS-, SH-, OFF-, ON-) so other documents can cite them.
+Requirements in this specification carry IDs (SPI-, FS-, SH-, OFF-, ON-, WEB-) so other documents can cite them.
 
 ## Architecture
 
@@ -47,13 +47,13 @@ The target platform, `releng/bindery.target`, takes Cambium 2.1.1 (`com.humanfac
 
 ## Sapwood
 
-Sapwood is EMF for TypeScript: Ecore models, XMI and change recording in the browser and in Node.js. Bindery doesn't run on Sapwood, but documents and messages cross between them, so Bindery checks that they stay in step:
+Sapwood is EMF for TypeScript: Ecore models, XMI and change recording in the browser and in Node.js. Bindery's desktop doesn't run on Sapwood, but documents and messages cross between them, so Bindery checks that they stay in step:
 
 - **Documents.** The XMI engine's tests write three documents with the same model to `target/sapwood-interop`: one with attachments in reference form, one with them inline (FS-04), and one partitioned with Tessera (FS-03), with their metamodels. `tools/sapwood/interop.mjs` reads them with Sapwood's published packages, `@emf-sapwood/core` and `@emf-sapwood/xmi` at the version `tools/sapwood/package.json` pins, and fails unless every file loads with no errors, Sapwood writes it back byte for byte, and the model reads as Bindery wrote it, across partitions too. CI runs it on Linux. Moving to a newer Sapwood is a change to that version.
 - **What a Sapwood app needs.** Two things the check works around, which any Sapwood app reading Bindery's documents also needs. Sapwood's `ResourceSet` doesn't look up registered packages when it resolves a reference, as EMF's does, so references to Ecore's own types (`http://www.eclipse.org/emf/2002/Ecore#//EString`) in a metamodel file stay proxies until the app resolves them through the package registry, before registering the package. Sapwood has no conversion for Bindery's `Attachment` data type, so the app registers one on the types package's factory that keeps the text form the file holds.
 - **Errors and icons.** The `web/` package (`@humanfactor/bindery-web`, not published) has the error catalog as TypeScript, generated from `errors.json` by `tools/make_errors_ts.py`, with message filling that matches `EDocumentMessages` (03-errors.md, Localizable messages), and the icons of 04-icons.md as SVG, which `tools/brand/export_icons.mjs` writes there too. CI checks that the catalog matches `errors.json` and runs the package's tests.
 
-A Bindery for browser apps, with the EDocument API over Sapwood, is an open question ([open-questions.md](open-questions.md)).
+The same package offers browser apps the EDocument API over Sapwood, with an XMI engine now and a Vellum engine planned ([05-browser.md](05-browser.md)).
 
 ## License
 
@@ -136,7 +136,7 @@ Test bundles add `.tests` to the bundle they test. Java packages start with the 
 
 ### Identifiers in documents
 
-- **Requirement IDs** use the prefixes SPI-, FS-, SH-, OFF-, and ON-, numbered in two digits.
+- **Requirement IDs** use the prefixes SPI-, FS-, SH-, OFF-, ON-, and WEB-, numbered in two digits.
 - **Error codes** use `EDOC-nnn`. They stay tied to the API name, so a future change of product name does not change any code.
 
 ### Writing the names

@@ -66,7 +66,7 @@ The engine keeps attachment content as the desktop does (02-engines.md, Attachme
 - **Save On...** gives the target the content of every value, on this engine by storing it in the target's folder, and on another engine as New's `contentSource`. New without a `contentSource`, such as Save On... from a browser Vellum document, which keeps no content yet, keeps values whose content it isn't given as they are; content it holds, or gets from a `contentSource`, it stores.
 - **A file picked on its own** has no folder to keep content in: its document keeps the values it was opened with, and Save fails with EDOC-404 when it would have to store content created in it. A document in a picked folder keeps its content beside it.
 - **http(s)** documents read their content from the folder beside them on the server, and `create` fails with EDOC-402, as on any read-only document.
-- **Removing unused content** isn't offered for XMI documents in the browser yet: `canRemoveUnused()` is false, and `removeUnused()` rejects.
+- **Removing unused content** is the desktop's (02-engines.md, Attachments, Removing unused content) where the document's store can list a folder (Sapwood's optional `URIHandler.list`, Sapwood ADR 0064): on an open, writable document with nothing unsaved, `removeUnused()` deletes the files in `<document>.attachments/` whose digest no value of the saved document uses, together with leftover files that aren't content, drops their content from what waits for the next Save, empties the command stack, and resolves to how many files it removed and their size. A file it can't delete stays, and it rejects with EDOC-406. Digests are found in the stored document text, so it loads nothing. Stores that list: `mem:` when the app's memory handler lists, `opfs:` and picked folders once Bindery takes a Sapwood release with listing. `http:` documents and files picked on their own never list, and partitioned documents are read-only. Where it isn't offered, `canRemoveUnused()` is false and `removeUnused()` rejects.
 
 ### Partitioned documents (FS-03)
 
@@ -81,7 +81,6 @@ Open of a document the desktop partitioned with Tessera (02-engines.md, Partitio
 
 - **Writing partitioned documents (FS-03).** Saving a partitioned document, Save As... or Save On... from one, and New or Save As... writing a partitioned document.
 - **Upgrading (SPI-05).** A document at an older version than the registered package's required version fails to open with EDOC-202. With the `readOnly` option it opens read-only at its own version instead. Whether a browser app can upgrade is left with ADR 0022 §9.5 in Vellum.
-- **Removing unused attachment content (FS-04).** Browser storage can't list a folder through Sapwood's storage handlers, so finding unused files waits for a way to list them.
 - **Eviction.** Documents are always loaded whole, partitioned ones too.
 
 ## Vellum engine (WEB-07)

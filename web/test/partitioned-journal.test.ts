@@ -77,7 +77,7 @@ test("FS-03 a journal Tessera never committed is ignored, as Tessera discards it
 });
 
 test("FS-03 a store that can't list the journal folder is read as stored, as Tessera reads it", async () => {
-  const document = await open(new MemoryURIHandler("mem"), withJournal("0001", true));
+  const document = await open(Object.assign(new MemoryURIHandler("mem"), { list: undefined }), withJournal("0001", true));
   assert.equal(document.root.eGet("name"), "Interop");
 });
 

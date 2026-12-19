@@ -21,7 +21,7 @@ import {
   compareVersions,
 } from "@emf-sapwood/core";
 import { type CommandStack, EditingDomain } from "@emf-sapwood/edit";
-import { HttpURIHandler, OPFSURIHandler } from "@emf-sapwood/storage";
+import { HttpURIHandler, OPFSURIHandler, partitionURI, TesseraStore } from "@emf-sapwood/storage";
 import { loadXmi, rootNsURI, xmiFormat } from "@emf-sapwood/xmi";
 import {
   displayName,
@@ -180,30 +180,41 @@ export class XmiDocumentEngine implements EDocumentEngine {
     if (older !== null && !options.readOnly) {
       throw new EDocumentException(EDocumentError.UPGRADE_NEEDED, { uri: displayName(uri), from: older.from, to: older.to });
     }
-    const folder = URI.createURI(`${descriptor.partitions}/partitions/`).resolve(URI.createURI(uri)).toString();
-    const rootUri = `${folder}${descriptor.rootPartition}.xmi`;
+    // The partition folder: Tessera's base, holding partitions/ and, from Tessera 2.5, journal/.
+    const base = URI.createURI(descriptor.partitions).resolve(URI.createURI(uri));
+    const rootUri = partitionURI(base, descriptor.rootPartition).toString();
     const missing = (id: string) =>
       new EDocumentException(EDocumentError.MISSING_PARTITION, { partition: id, uri: displayName(uri) });
     const unreadable = (detail: string, cause?: unknown) =>
       new EDocumentException(EDocumentError.UNREADABLE, { uri: displayName(uri), detail }, { cause });
-    if (!(await exists(store, rootUri))) {
-      throw missing(descriptor.rootPartition);
-    }
-    const resource = newResource(rootUri, store);
+    const set = newResourceSet(store);
+    // A save Tessera committed but didn't finish applying is read from its journal, as Tessera reads it. Finding the
+    // journal needs a store that lists a folder (Sapwood ADR 0064); one that can't is read as stored, as Tessera does.
+    const journal = lister(store.handler, URI.createURI(`${base.toString().replace(/\/+$/, "")}/journal/`));
     installAttachmentConversion();
+    let resource: Resource;
     try {
-      loadXmi(resource, (await store.handler.read(URI.createURI(rootUri))).contents);
-      await resource.resourceSet!.resolveAll();
+      const tessera = await TesseraStore.open(set, base, descriptor.rootPartition, journal === null ? {} : {
+        journalFiles: async () =>
+          (await journal(URI.createURI(`${base.toString().replace(/\/+$/, "")}/journal/`)))
+            .map((file) => decodeURIComponent(file.lastSegment ?? "")),
+      });
+      resource = tessera.root.eResource()!;
+      await set.resolveAll();
     } catch (e) {
-      const detail = resource.errors.map((each) => each.message).join("; ") || reason(e);
+      if (!(await existsIn(set, rootUri))) {
+        throw missing(descriptor.rootPartition);
+      }
+      const root = set.resources.find((each) => each.uri.toString() === rootUri);
+      const detail = root?.errors.map((each) => each.message).join("; ") || reason(e);
       throw unreadable(detail, e);
     }
-    for (const partition of resource.resourceSet!.resources) {
+    for (const partition of set.resources) {
       if (partition.errors.length === 0) {
         continue;
       }
       const id = partitionId(partition.uri.toString());
-      if (!(await exists(store, partition.uri.toString()))) {
+      if (!(await existsIn(set, partition.uri.toString()))) {
         throw missing(id);
       }
       throw unreadable(`partition ${id}: ${partition.errors.map((each) => each.message).join("; ")}`);
@@ -796,16 +807,34 @@ function unescapeXml(text: string): string {
 }
 
 /** A partition's ID: its file name without `.xmi`. */
+/** The partition ID a partition file names, undoing Tessera's file naming (`~x` for `X`, `~~` for `~`). */
 function partitionId(uri: string): string {
-  return uri.slice(uri.lastIndexOf("/") + 1).replace(/\.xmi$/, "");
+  const name = decodeURIComponent(uri.slice(uri.lastIndexOf("/") + 1).replace(/\.xmi$/, ""));
+  return name.replace(/~(~|[a-z])/g, (_, char: string) => (char === "~" ? "~" : char.toUpperCase()));
 }
 
 /** A resource for `uri` in a set of its own, whose storage is `store`. */
 function newResource(uri: string, store: Store): Resource {
+  return newResourceSet(store).createResource(uri);
+}
+
+/** A resource set whose storage is `store`, reading XMI. */
+function newResourceSet(store: Store): ResourceSet {
   const set = new ResourceSet();
   set.uriConverter.handlers.unshift(store.handler);
   set.resourceFormats.register("*", xmiFormat);
-  return set.createResource(uri);
+  return set;
+}
+
+/** Whether `uri` exists as `set` reads it: through a Tessera journal's view where one is installed. */
+async function existsIn(set: ResourceSet, uri: string): Promise<boolean> {
+  try {
+    const at = URI.createURI(uri);
+    const handler = set.uriConverter.getURIHandler(at);
+    return handler !== null && await handler.exists(at);
+  } catch {
+    return false;
+  }
 }
 
 /** Reads what is stored at `uri`. @throws EDocumentException EDOC-101 if nothing is, EDOC-301 if it can't be read */

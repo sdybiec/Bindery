@@ -133,7 +133,9 @@ class CdoLockingTest {
 
 		assertTrue(await(() -> !mine.isLockedByOthers()));
 		assertFalse(theirs.isLockedByYou());
-		assertTrue(heard.get() > 0, "SPI-11: the document's listeners heard locksChanged");
+		// The document records the new lock states before it tells its listeners, on CDO's notification thread, so
+		// the overlay can clear a moment before locksChanged arrives: wait for it rather than check at once.
+		assertTrue(await(() -> heard.get() > 0), "SPI-11: the document's listeners heard locksChanged");
 		mine.close(EDocument.UnsavedChanges.DISCARD, null, null);
 		assertFalse(mine.isLockedByOthers(), "closed");
 	}

@@ -20,9 +20,9 @@
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
-    "@emf-sapwood/core": "0.2.0",
-    "@emf-sapwood/edit": "0.2.0",
-    "@emf-sapwood/storage": "0.2.0",
-    "@emf-sapwood/xmi": "0.2.0"
+    "@emf-sapwood/core": "0.4.0",
+    "@emf-sapwood/edit": "0.4.0",
+    "@emf-sapwood/storage": "0.4.0",
+    "@emf-sapwood/xmi": "0.4.0"
   }
 }

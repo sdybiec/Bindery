@@ -9,7 +9,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@emf-sapwood/core": "0.2.0",
-    "@emf-sapwood/xmi": "0.2.0"
+    "@emf-sapwood/core": "0.4.0",
+    "@emf-sapwood/xmi": "0.4.0"
   }
 }

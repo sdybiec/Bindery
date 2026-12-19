@@ -48,8 +48,6 @@ public enum EDocumentError {
 	UPGRADE_FAILED(203, Severity.ERROR, "Upgrade failed", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-204 Newer version (Content type and migration): {uri} uses version {version}, newer than this application supports. */
 	NEWER_VERSION(204, Severity.ERROR, "Newer version", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
-	/** EDOC-205 Wrong content type (Content type and migration): {uri} is a {actual} document, but {expected} was expected. */
-	WRONG_CONTENT_TYPE(205, Severity.ERROR, "Wrong content type", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-301 Unreadable (Loading): {uri} could not be read: {detail}. */
 	UNREADABLE(301, Severity.ERROR, "Unreadable", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-302 Missing root (Loading): {uri} has no root element. */
@@ -103,9 +101,7 @@ public enum EDocumentError {
 	/** EDOC-801 Feature not carried (Moving between engines): {target} can't keep the {feature} of {uri}. */
 	FEATURE_NOT_CARRIED(801, Severity.WARNING, "Feature not carried", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-802 Move failed (Moving between engines): {uri} could not be moved to {target}: {detail}. */
-	MOVE_FAILED(802, Severity.ERROR, "Move failed", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
-	/** EDOC-803 Target needs a newer version (Moving between engines): {target} requires metamodel version {version} for {uri}. */
-	TARGET_NEEDS_A_NEWER_VERSION(803, Severity.ERROR, "Target needs a newer version", new String[] { "xmi", "vellum", "emfstore", "cdo" });
+	MOVE_FAILED(802, Severity.ERROR, "Move failed", new String[] { "xmi", "vellum", "emfstore", "cdo" });
 
 	/** How an error affects the action that raised it (03-errors.md, Rules for every error). */
 	public enum Severity {

@@ -239,26 +239,6 @@
       "recovery": "Update the application"
     },
     {
-      "code": "EDOC-205",
-      "constant": "WRONG_CONTENT_TYPE",
-      "name": "Wrong content type",
-      "category": "Content type and migration",
-      "severity": "error",
-      "engines": [
-        "xmi",
-        "vellum",
-        "emfstore",
-        "cdo"
-      ],
-      "message": "{uri} is a {actual} document, but {expected} was expected.",
-      "placeholders": [
-        "actual",
-        "expected",
-        "uri"
-      ],
-      "recovery": "Open it with a matching editor"
-    },
-    {
       "code": "EDOC-301",
       "constant": "UNREADABLE",
       "name": "Unreadable",
@@ -734,26 +714,6 @@
         "uri"
       ],
       "recovery": "Retry; the original is unchanged"
-    },
-    {
-      "code": "EDOC-803",
-      "constant": "TARGET_NEEDS_A_NEWER_VERSION",
-      "name": "Target needs a newer version",
-      "category": "Moving between engines",
-      "severity": "error",
-      "engines": [
-        "xmi",
-        "vellum",
-        "emfstore",
-        "cdo"
-      ],
-      "message": "{target} requires metamodel version {version} for {uri}.",
-      "placeholders": [
-        "target",
-        "uri",
-        "version"
-      ],
-      "recovery": "Upgrade the document first"
     }
   ]
 }

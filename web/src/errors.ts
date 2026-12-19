@@ -27,7 +27,6 @@ export type EDocumentCode =
   | "EDOC-202"
   | "EDOC-203"
   | "EDOC-204"
-  | "EDOC-205"
   | "EDOC-301"
   | "EDOC-302"
   | "EDOC-303"
@@ -54,8 +53,7 @@ export type EDocumentCode =
   | "EDOC-705"
   | "EDOC-706"
   | "EDOC-801"
-  | "EDOC-802"
-  | "EDOC-803";
+  | "EDOC-802";
 
 /** One entry of the error catalog, as docs/spec/03-errors.md lists it. */
 export interface EDocumentErrorInfo {
@@ -222,17 +220,6 @@ export const EDocumentError = {
     message: "{uri} uses version {version}, newer than this application supports.",
     recovery: "Update the application",
     placeholders: ["uri", "version"],
-  },
-  WRONG_CONTENT_TYPE: {
-    code: "EDOC-205",
-    constant: "WRONG_CONTENT_TYPE",
-    name: "Wrong content type",
-    category: "Content type and migration",
-    severity: "error",
-    engines: ["xmi", "vellum", "emfstore", "cdo"],
-    message: "{uri} is a {actual} document, but {expected} was expected.",
-    recovery: "Open it with a matching editor",
-    placeholders: ["actual", "expected", "uri"],
   },
   UNREADABLE: {
     code: "EDOC-301",
@@ -530,17 +517,6 @@ export const EDocumentError = {
     message: "{uri} could not be moved to {target}: {detail}.",
     recovery: "Retry; the original is unchanged",
     placeholders: ["detail", "target", "uri"],
-  },
-  TARGET_NEEDS_A_NEWER_VERSION: {
-    code: "EDOC-803",
-    constant: "TARGET_NEEDS_A_NEWER_VERSION",
-    name: "Target needs a newer version",
-    category: "Moving between engines",
-    severity: "error",
-    engines: ["xmi", "vellum", "emfstore", "cdo"],
-    message: "{target} requires metamodel version {version} for {uri}.",
-    recovery: "Upgrade the document first",
-    placeholders: ["target", "uri", "version"],
   },
 } as const satisfies Record<string, EDocumentErrorInfo>;
 

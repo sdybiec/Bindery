@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="ASCII"?>
+<library:Library xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:library="http://bindery.test/interop/library/1.0.0" xmi:id="p-3235035b-3291-45f1-9851-3d42c5e47704" name="Interop">
+  <books href="p-30d4dd22-d3d6-47c6-9911-398baafd6c8e.xmi#p-30d4dd22-d3d6-47c6-9911-398baafd6c8e"/>
+  <books href="p-bed09e7c-6778-4ad2-a330-9669b75fe9d0.xmi#p-bed09e7c-6778-4ad2-a330-9669b75fe9d0"/>
+  <favorite href="p-bed09e7c-6778-4ad2-a330-9669b75fe9d0.xmi#p-bed09e7c-6778-4ad2-a330-9669b75fe9d0"/>
+</library:Library>

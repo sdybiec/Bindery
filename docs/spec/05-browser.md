@@ -48,7 +48,7 @@ The format is XMI whatever the file's extension, as on the desktop.
 | Action | Behavior |
 | --- | --- |
 | New | Stores the root as a new document. If something is stored at the URI, asks (EDOC-103) before replacing it. |
-| Open | Reads the document. Fails with EDOC-101 if nothing is stored at the URI, EDOC-301 if it can't be read as XMI, EDOC-302 if it has no root, and EDOC-201 if its root's metamodel isn't registered. |
+| Open | Reads the document. Fails with EDOC-101 if nothing is stored at the URI, EDOC-301 if it can't be read as XMI, EDOC-302 if it has no root, and EDOC-201 if its root's metamodel isn't registered. A Tessera descriptor opens the partitioned document read-only (Partitioned documents, below). |
 | Save | Writes the document if it has unsaved changes. Fails with EDOC-402 if it is read-only, EDOC-403 if what is stored changed since it was read or last saved (WEB-06), and EDOC-401 if the write fails. |
 | Save As... | Writes the document to a new URI on the same engine and makes that the document's URI. Asks before replacing what is stored there (EDOC-103). The original stays as it was last saved. |
 | Save On... | Writes a copy to a URI served by another engine, or by this one, and opens the copy as its own document. The original stays open, unchanged. |
@@ -68,12 +68,21 @@ The engine keeps attachment content as the desktop does (02-engines.md, Attachme
 - **http(s)** documents read their content from the folder beside them on the server, and `create` fails with EDOC-402, as on any read-only document.
 - **Removing unused content** isn't offered for XMI documents in the browser yet: `canRemoveUnused()` is false, and `removeUnused()` rejects.
 
+### Partitioned documents (FS-03)
+
+Open of a document the desktop partitioned with Tessera (02-engines.md, Partitioning (FS-03)) recognizes its descriptor by its contents, as the desktop does, and opens the document read-only.
+
+- **Reading.** The engine reads the descriptor's content type, partition folder and root partition, then the root partition from `<partition folder>/partitions/<root partition>.xmi` beside the descriptor, and every partition the root reaches through its references, before Open returns. The document is loaded whole, as unpartitioned documents are; Tessera's sidecar files aren't read. References across partitions resolve to the same objects as the containment they point at, and the document's root is the root partition's root.
+- **Errors.** EDOC-201 if the content type isn't registered; EDOC-202 if it is older than the registered package's required version, unless the app opens with `readOnly`; EDOC-304, naming the partition, if the root partition or a partition it reaches isn't stored; EDOC-301 if the descriptor doesn't name its content type, partition folder and root partition, or a partition can't be read as XMI.
+- **Attachments.** Content is read from the folder beside the descriptor, `<descriptor>.attachments/`, as for any document.
+- **Read-only.** Edits stay in memory: Save fails with EDOC-402, and Close with Discard drops them. Writing partitions needs Tessera's layout and bookkeeping in the browser, so Save As... and Save On... aren't offered for partitioned documents yet: they reject without writing anything, and the document keeps its URI.
+
 ### Not in the browser yet
 
-- **Partitioned documents (FS-03).** Open of a Tessera descriptor fails with EDOC-301, saying that partitioned documents can't be opened in the browser yet.
+- **Writing partitioned documents (FS-03).** Saving a partitioned document, Save As... or Save On... from one, and New or Save As... writing a partitioned document.
 - **Upgrading (SPI-05).** A document at an older version than the registered package's required version fails to open with EDOC-202. With the `readOnly` option it opens read-only at its own version instead. Whether a browser app can upgrade is left with ADR 0022 §9.5 in Vellum.
 - **Removing unused attachment content (FS-04).** Browser storage can't list a folder through Sapwood's storage handlers, so finding unused files waits for a way to list them.
-- **Eviction.** Documents are always loaded whole.
+- **Eviction.** Documents are always loaded whole, partitioned ones too.
 
 ## Vellum engine (WEB-07)
 
@@ -103,7 +112,7 @@ After Commit, Update, Sync or Resolve, the model may have changed under earlier 
 
 **Checkout and Share.** As on the desktop (02-engines.md, Vellum engine, Checkout and Share), Open checks a model out when there is no local copy and New shares the new project unless the app turns either off: the engine options `checkoutOnOpen` and `shareOnNew`, both `true` unless set, and the same names in the options of one Open or New (`VellumOptions`). With sharing on New off, New makes a project only the local workspace has, asking first (EDOC-103) if a local copy is already there, and keeps the model's attachment content waiting on the device with File nodes naming it, as Save does; Save, Close and Open work on it without the server, `isShared` is false, and Commit, Update and Sync fail with EDOC-706 until `share()` publishes it. Open finds such a project's metamodel without the server: the engine keeps it in `localMetamodels`, which the app gives to keep it across page loads (in IndexedDB, say); without it the engine keeps it in memory, so after a reload Open asks the server, which has none, and fails with EDOC-201.
 
-**Conflict resolution (SH-09).** Update and Sync use Vellum's `AbortOnHardConflict` policy by default, so a conflict is the user's to decide; an app can choose another policy. `resolve("KEEP_MINE")` or `resolve("KEEP_THEIRS")` merges the server's newer versions in, keeping mine or theirs for every conflict at once. Choosing element by element, as the desktop's Resolve Conflicts does, isn't in the browser yet: Vellum's browser workspace resolves by policy only.
+**Conflict resolution (SH-09).** Update and Sync use Vellum's `AbortOnHardConflict` policy by default, so a conflict is the user's to decide; an app can choose another policy. `resolve("KEEP_MINE")` or `resolve("KEEP_THEIRS")` merges the server's newer versions in, keeping mine or theirs for every conflict at once. As on the desktop, an app can also let the user choose element by element: `conflicts()` lists each element whose pending edits conflict (`VellumConflict`), whether another user deleted it, and the elements decided together with it (`linked`), and `resolve(choices)`, with a map from elements to `KEEP_MINE` or `KEEP_THEIRS`, keeps theirs for each element chosen so and mine, on top of theirs, for the rest, through Vellum's `resolveKeepingTheirs`. An element another user deleted stays deleted either way, and choosing `KEEP_MINE` for it fails before anything changes; choosing `KEEP_THEIRS` for one of a linked group keeps theirs for all of it.
 
 **Change notification.** If the app gives the engine a third function, `watch(server, project, onVersion)`, which it builds on `@vellum/client`'s `VersionEventStream`, each open document watches its project's version events until it closes. When the server announces a version of the document's branch (Vellum's default branch, `trunk`, unless the app sets `branch`) that the document's workspace isn't based on, such as another user's commit, `isOutOfDate` is true and the document's listeners hear `serverChanged` (SPI-11) as it becomes so, and again when it stops. The document doesn't change: Update or Sync brings the version in and clears it, and the document's own Commit doesn't set it. Watching is best effort. Unlike the desktop, the document doesn't ask the server for the project's head when watching starts, so a version committed while it was closed shows only at the next announcement or Update.
 

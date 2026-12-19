@@ -55,6 +55,11 @@ export interface VellumWorkspace extends BindableWorkspace {
   share(initial: unknown, message?: string): Promise<{ version: string }>;
   conflicts(): Promise<readonly { local: readonly unknown[]; incoming: readonly unknown[] }[]>;
   resolve(policy: string, options: { withChanges: true }): Promise<{ status: string; changes?: unknown }>;
+  /**
+   * Resolves the conflicts element by element: the server's side of each conflict whose local edits write one of
+   * `theirs` (element IDs), the local side of the rest.
+   */
+  resolveKeepingTheirs(theirs: readonly string[], options: { withChanges: true }): Promise<{ status: string; changes?: unknown }>;
 }
 
 /** What a browser app gives the engine (05-browser.md, Vellum engine). */
@@ -145,8 +150,19 @@ export interface VellumWatch {
   close(): void;
 }
 
-/** How Resolve settles every conflict of the last Update or Sync (SH-09): keep mine, or keep theirs. */
+/** How Resolve settles a conflict of the last Update or Sync (SH-09): keep mine, or keep theirs. */
 export type Resolution = "KEEP_MINE" | "KEEP_THEIRS";
+
+/**
+ * An element the last Update or Sync conflicted over (SH-09), as the desktop's `EDocumentConflict`: whether another
+ * user deleted it, so that only theirs can be kept, and the elements decided together with it, for which keeping
+ * theirs for one keeps theirs for all.
+ */
+export interface VellumConflict {
+  readonly element: EObject;
+  readonly deleted: boolean;
+  readonly linked: readonly EObject[];
+}
 
 /** A `vellum://<server>/<project>/<model>` URI's parts (02-engines.md, Vellum engine, URIs). */
 export interface VellumAddress {
@@ -494,6 +510,35 @@ export class VellumDocument implements EDocument {
     return this.#outOfDate;
   }
 
+  /**
+   * The elements the last Update or Sync conflicted over, until they're resolved (SH-09): each element whose pending
+   * edits conflict, whether another user deleted it, and the elements decided together with it. Empty when nothing
+   * is waiting to be resolved.
+   */
+  async conflicts(): Promise<VellumConflict[]> {
+    this.#mustBeOpen();
+    if (this.#conflicts === 0) {
+      return [];
+    }
+    const clusters = await this.#workspace.conflicts();
+    const resource = this.#binding.resource;
+    const result: VellumConflict[] = [];
+    const seen = new Set<string>();
+    for (const cluster of clusters) {
+      const ids = [...new Set(elementsOf(cluster.local))].filter((id) => resource.getEObject(id) != null);
+      const deleted = new Set(deletedBy(cluster.incoming));
+      const objects = ids.map((id) => resource.getEObject(id)!);
+      for (const [i, id] of ids.entries()) {
+        if (seen.has(id)) {
+          continue;
+        }
+        seen.add(id);
+        result.push({ element: objects[i], deleted: deleted.has(id), linked: objects.filter((_, j) => j !== i) });
+      }
+    }
+    return result;
+  }
+
   /** The number of elements the last Update or Sync conflicted over, until they're resolved (SH-09). */
   get conflictCount(): number {
     return this.#conflicts;
@@ -810,13 +855,27 @@ export class VellumDocument implements EDocument {
    * Resolve (SH-09): merges the server's newer versions in, keeping mine or theirs for every conflict the last Update
    * or Sync found, and empties the undo history. Choosing element by element isn't in the browser yet.
    */
-  async resolve(resolution: Resolution): Promise<void> {
+  async resolve(choices: Resolution | ReadonlyMap<EObject, Resolution>): Promise<void> {
     this.#mustBeOpen();
     this.#mustBeWritable();
-    const policy = resolution === "KEEP_THEIRS" ? "PreferIncoming" : "PreferLocal";
     let out: { status: string };
+    let theirs: string[] | null = null;
+    if (typeof choices !== "string") {
+      theirs = [];
+      for (const conflict of await this.conflicts()) {
+        const choice = choices.get(conflict.element);
+        if (conflict.deleted && choice === "KEEP_MINE") {
+          throw new Error(`Another user deleted ${idOf(conflict.element)}; only theirs can be kept`);
+        }
+        if (conflict.deleted || choice === "KEEP_THEIRS") {
+          theirs.push(idOf(conflict.element));
+        }
+      }
+    }
     try {
-      out = await this.#workspace.resolve(policy, { withChanges: true });
+      out = theirs === null
+        ? await this.#workspace.resolve(choices === "KEEP_THEIRS" ? "PreferIncoming" : "PreferLocal", { withChanges: true })
+        : await this.#workspace.resolveKeepingTheirs(theirs, { withChanges: true });
     } catch (e) {
       throw failure(e, this.#uri, this.#server);
     }
@@ -1146,6 +1205,40 @@ function decode(segment: string): string {
  * `NEW`, a deleted one has no state, and the element any other operation changes is `CHANGED` unless it is new, as the
  * desktop's Vellum engine reads its pending operations (02-engines.md, Element state).
  */
+/** The IDs of the elements `operations` write: what they change, create or delete. */
+function elementsOf(operations: readonly unknown[]): string[] {
+  const ids: string[] = [];
+  for (const each of operations) {
+    const operation = each as { op?: string; elements?: readonly { id?: unknown }[]; element?: unknown; subOperations?: readonly unknown[] };
+    if (operation.op === "composite") {
+      ids.push(...elementsOf(operation.subOperations ?? []));
+    } else if (operation.op === "createDelete") {
+      for (const element of operation.elements ?? []) {
+        if (typeof element.id === "string") ids.push(element.id);
+      }
+    } else if (typeof operation.element === "string") {
+      ids.push(operation.element);
+    }
+  }
+  return ids;
+}
+
+/** The IDs of the elements `operations` delete. */
+function deletedBy(operations: readonly unknown[]): string[] {
+  const ids: string[] = [];
+  for (const each of operations) {
+    const operation = each as { op?: string; isDelete?: boolean; elements?: readonly { id?: unknown }[]; subOperations?: readonly unknown[] };
+    if (operation.op === "composite") {
+      ids.push(...deletedBy(operation.subOperations ?? []));
+    } else if (operation.op === "createDelete" && operation.isDelete) {
+      for (const element of operation.elements ?? []) {
+        if (typeof element.id === "string") ids.push(element.id);
+      }
+    }
+  }
+  return ids;
+}
+
 function statesOf(operations: readonly unknown[], states: Map<string, EDocumentObjectState>): void {
   for (const each of operations) {
     const operation = each as {

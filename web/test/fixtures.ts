@@ -8,9 +8,10 @@
 
 // Test fixtures for the browser API. The files in fixtures/ were written by the desktop's XMI engine
 // (SapwoodInteropFixturesTest, in com.humanfactor.emf.bindery.engine.xmi.tests): the library metamodel, Bindery's
-// types package, a plain library document and a Tessera descriptor. Copied here so the web tests run without a Maven
+// types package, a plain library document, and a partitioned one: its Tessera descriptor (Partitioned.library, which
+// names the partition folder Library.library.partitions) and its partition files. Copied here so the web tests run without a Maven
 // build; the interop check (tools/sapwood/interop.mjs) keeps reading the freshly written ones.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { globalRegistry, MemoryURIHandler, type EObject, ResourceSet, URI } from "@emf-sapwood/core";
 import { loadXmi } from "@emf-sapwood/xmi";
 
@@ -83,6 +84,24 @@ export function library(): Record<string, Uint8Array> {
     [`Library.library.attachments/${COVER_DIGEST}`]: COVER,
     [`Library.library.attachments/${LOG_DIGEST}`]: LOG,
   };
+}
+
+/** The root partition of Partitioned.library, and the partition holding its book "Plain". */
+export const ROOT_PARTITION = "p-3235035b-3291-45f1-9851-3d42c5e47704";
+export const PLAIN_PARTITION = "p-bed09e7c-6778-4ad2-a330-9669b75fe9d0";
+
+/** Partitioned.library, its partition files and its attachment folder (FS-03, FS-04), as the desktop stores them. */
+export function partitioned(): Record<string, Uint8Array> {
+  const files: Record<string, Uint8Array> = {
+    "Partitioned.library": fixture("Partitioned.library"),
+    [`Partitioned.library.attachments/${COVER_DIGEST}`]: COVER,
+    [`Partitioned.library.attachments/${LOG_DIGEST}`]: LOG,
+  };
+  const folder = "Library.library.partitions/partitions";
+  for (const name of readdirSync(new URL(`fixtures/${folder}`, import.meta.url))) {
+    files[`${folder}/${name}`] = fixture(`${folder}/${name}`);
+  }
+  return files;
 }
 
 /** An in-memory store holding the fixture files under `mem:/`. */

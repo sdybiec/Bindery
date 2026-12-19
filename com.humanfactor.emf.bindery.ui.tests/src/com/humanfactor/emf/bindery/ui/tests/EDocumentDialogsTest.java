@@ -210,6 +210,23 @@ class EDocumentDialogsTest {
 	}
 
 	@Test
+	void edoc801_leavingAFeatureBehindIsAskedWithAVerb() {
+		com.humanfactor.emf.bindery.core.EDocumentDiagnostic warning = com.humanfactor.emf.bindery.core.EDocumentDiagnostic
+				.of(EDocumentError.FEATURE_NOT_CARRIED).document(URI.createURI("vellum://models.example.com/orders/orders"),
+						"orders")
+				.value("target", "XMI").value("feature", "version history").build();
+		String[] question = new String[1];
+		driver.when("Feature not carried", shell -> {
+			question[0] = text(shell);
+			press(button(shell, "Continue Without It"));
+		});
+
+		assertEquals(com.humanfactor.emf.bindery.core.EDocumentWarningHandler.Decision.CONTINUE,
+				EDocumentDialogs.warningHandler(() -> parent).handle(warning));
+		assertTrue(question[0].contains("XMI can't keep the version history of orders."), question[0]);
+	}
+
+	@Test
 	void spi07_errorsShowTheCatalogMessageWithDetailsBelow() {
 		EDocumentException failure = assertThrowsReadOnly();
 		IStatus status = EDocumentDialogs.status(failure);

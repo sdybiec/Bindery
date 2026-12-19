@@ -71,7 +71,7 @@ describe("VellumDocumentEngine", () => {
     const opened = await app.engines.open(URI);
     expect(nameOf(opened)).toBe("Interop");
     expect(books(opened).map(titleOf)).toEqual(["Covered", "Plain"]);
-    await app.engines.saveOn(opened, "mem:/Copy.library");
+    await app.engines.saveOn(opened, "mem:/Copy.library", { confirm: async () => true }); // EDOC-801: history stays
     const copy = new TextDecoder().decode((await app.memory.read(createURI("mem:/Copy.library"))).contents);
     expect(copy).toBe(new TextDecoder().decode(fixture("Library.library")));
   });

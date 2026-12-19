@@ -10,6 +10,7 @@
 package com.humanfactor.emf.bindery.core;
 
 import java.util.Map;
+import java.util.Set;
 
 import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
@@ -156,6 +157,15 @@ public interface EDocument {
 	 * this document stays open as it was. If it succeeds but this document cannot close, it stays open.
 	 */
 	EDocument saveOn(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException;
+
+	/**
+	 * @return what this document holds beyond its model and attachments, which Save On... (SPI-09) leaves
+	 *         behind and asks about first (EDOC-801), such as the version history of a shared document. None by
+	 *         default.
+	 */
+	default Set<EDocumentFeature> getFeatures() {
+		return Set.of();
+	}
 
 	/**
 	 * Close (SPI-03). If the document has unsaved changes, {@code unsavedChanges} says what to do with

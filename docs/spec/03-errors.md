@@ -1,6 +1,6 @@
 # Error catalog (SPI-07)
 
-Every engine reports persistence failures with the 42 codes below, so applications handle the same situation the same way on any engine. This catalog is a first draft. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
+Every engine reports persistence failures with the 40 codes below, so applications handle the same situation the same way on any engine. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
 
 ## Rules for every error
 
@@ -35,7 +35,6 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-202 | Upgrade needed | Warning | All | {uri} uses version {from} of its metamodel. The current version is {to}. | Upgrade, or open the upgraded version read-only |
 | EDOC-203 | Upgrade failed | Error | All | Upgrading {uri} from {from} to {to} failed: {detail}. | Report the failure; the document was not changed |
 | EDOC-204 | Newer version | Error | All | {uri} uses version {version}, newer than this application supports. | Update the application |
-| EDOC-205 | Wrong content type | Error | All | {uri} is a {actual} document, but {expected} was expected. | Open it with a matching editor |
 
 ## Loading (3xx)
 
@@ -93,9 +92,15 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | --- | --- | --- | --- | --- | --- |
 | EDOC-801 | Feature not carried | Warning | All | {target} can't keep the {feature} of {uri}. | Continue without it, or cancel |
 | EDOC-802 | Move failed | Error | All | {uri} could not be moved to {target}: {detail}. | Retry; the original is unchanged |
-| EDOC-803 | Target needs a newer version | Error | All | {target} requires metamodel version {version} for {uri}. | Upgrade the document first |
 
-EDOC-801 covers cases such as moving a Vellum document to XMI, where its version history stays behind.
+Save On... (SPI-09) asks EDOC-801 for each feature the document holds that its copy leaves behind. So far that is the version history of a shared Vellum or EMFStore document and of a CDO document, which stays with the original whichever engine the copy goes to: "XMI can't keep the version history of Orders."
+
+## Retired codes
+
+These codes were in the first draft and were never raised: the situations they named don't arise in the API. They stay retired, and are never reused.
+
+- **EDOC-205 Wrong content type.** Every engine reads a document's metamodel from the document itself, so no document opens as a type it isn't. A metamodel that isn't registered is EDOC-201.
+- **EDOC-803 Target needs a newer version.** Save On... and Open From... copy the model as it is and the target engine stores it at that version; no engine refuses a version when it creates a document. An older document is upgraded when it's next opened (EDOC-202).
 
 # Message voice
 

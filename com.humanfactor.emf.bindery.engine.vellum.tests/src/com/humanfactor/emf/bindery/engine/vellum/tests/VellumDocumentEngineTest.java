@@ -133,7 +133,7 @@ class VellumDocumentEngineTest {
 				none.presenceRelay(), none.speculationEnabled(), none.allowedOrigins(), none.uiDir(),
 				java.nio.file.Files.createTempDirectory("vellum-blobs").toString(), none.region(), none.tenantRegions(),
 				none.projectTenants(), none.operations());
-		server = ServerLauncher.launch(new ServerLauncher.Config(0, 0, -1, null, null, null, Map.of("admin", "admin"),
+		server = ServerLauncher.launch(new ServerLauncher.Config(0, 0, -1, null, null, null, Map.of("admin", "admin", "stranger", "stranger"),
 				Set.of("admin"), ServerLauncher.Config.Auth.memory(), null, null, 5, 4, null, null, null, null, null,
 				null, 10, withBlobs));
 	}
@@ -899,13 +899,48 @@ class VellumDocumentEngineTest {
 		EDocument document = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
 		URI file = URI.createFileURI(dir.resolve("Orders.tracker").toString());
 
-		EDocument xmi = document.saveOn(file, null, null);
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+		EDocument xmi = document.saveOn(file, Map.of(EDocument.OPTION_WARNING_HANDLER,
+				(EDocumentWarningHandler) warning -> {
+					asked.add(warning);
+					return Decision.CONTINUE;
+				}), null);
 
+		assertEquals(1, asked.size(), "EDOC-801: the version history stays behind");
+		assertEquals(EDocumentError.FEATURE_NOT_CARRIED, asked.get(0).getError());
+		assertEquals("XMI can't keep the version history of " + project + ".", asked.get(0).getMessage());
 		assertFalse(document.isOpen());
 		assertEquals(List.of("One"), titles(xmi));
 		EDocument back = xmi.saveOn(uri(project + "-back"), signedIn(), null);
 		assertEquals(List.of("One"), titles(back));
 		assertEquals(List.of("One"), titles(other.open(uri(project + "-back"), signedIn(), null)));
+	}
+
+	@Test
+	void edoc801_saveOnThatWouldLeaveTheHistoryBehindIsCancelled() throws Exception {
+		EDocument document = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		set(document, document.getRoot(), NAME, "Unsaved");
+		URI file = URI.createFileURI(dir.resolve("Orders.tracker").toString());
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> document.saveOn(file, null, null));
+
+		assertEquals(EDocumentError.FEATURE_NOT_CARRIED, error(e));
+		assertEquals("version history", e.getDiagnostic().getValues().get("feature"));
+		assertTrue(document.isOpen(), "the original stays open, unchanged");
+		assertEquals("Unsaved", name(document));
+		assertFalse(java.nio.file.Files.exists(dir.resolve("Orders.tracker")), "nothing was copied");
+	}
+
+	@Test
+	void edoc801_aDocumentNeverSharedHasNoHistoryToLeaveBehind() throws Exception {
+		Map<String, Object> local = new HashMap<>(signedIn());
+		local.put(VellumDocumentEngine.OPTION_SHARE_ON_NEW, false);
+		EDocument document = engine.create(uri(), tracker("Orders", "One"), local, null);
+		assertTrue(document.getFeatures().isEmpty());
+
+		EDocument xmi = document.saveOn(URI.createFileURI(dir.resolve("Orders.tracker").toString()), null, null);
+
+		assertEquals(List.of("One"), titles(xmi));
 	}
 
 	// --- Sign-in (OFF-04, SH-07) and the namespace (SPI-01) ---
@@ -1091,6 +1126,97 @@ class VellumDocumentEngineTest {
 		((VellumDocument) seen).update(signedIn(), null);
 		assertEquals("Mine", name(seen));
 		assertEquals(List.of("New"), titles(seen));
+	}
+
+	// --- Server failures (03-errors.md, Sign-in and access, Network) ---
+
+	/** Signs in as {@code user}, whose password is the same. */
+	static Map<String, Object> signedInAs(String user) {
+		return Map.of(EDocument.OPTION_CREDENTIAL_PROVIDER, new EDocumentCredentialProvider() {
+			@Override
+			public Credentials ask(Request request) {
+				return new Credentials(user, user.toCharArray());
+			}
+		});
+	}
+
+	@Test
+	void edoc502_aUserWhoMayOnlyReadIsDeniedCommit() throws Exception {
+		engine.create(uri(), tracker("Orders", "One"), signedIn(), null).close(UnsavedChanges.SAVE, null, null);
+		var admin = VellumDocumentEngine.HTTP.connect(host());
+		admin.login("admin", "admin");
+		admin.grantRole(project, "stranger", com.humanfactor.emf.repository.security.Role.READER);
+		VellumDocument reader = (VellumDocument) other.open(uri(), signedInAs("stranger"), null);
+		add(reader, issue("Not allowed"));
+		reader.save(null, null);
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> reader.commit(null, null));
+
+		assertEquals(EDocumentError.ACCESS_DENIED, error(e));
+		assertEquals("write", e.getDiagnostic().getValues().get("permission"));
+		assertTrue(reader.isCommitNeeded(), "the change stays in the local copy");
+	}
+
+	@Test
+	void edoc603_aServerThatNeverAnswersTimesOut() throws Exception {
+		try (java.net.ServerSocket silent = new java.net.ServerSocket(0)) {
+			// Accepts connections and never answers them.
+			List<java.net.Socket> held = new java.util.concurrent.CopyOnWriteArrayList<>();
+			Thread acceptor = new Thread(() -> {
+				try {
+					while (true) {
+						held.add(silent.accept());
+					}
+				} catch (java.io.IOException closed) {
+					// The test is over.
+				}
+			});
+			acceptor.setDaemon(true);
+			acceptor.start();
+			VellumDocumentEngine patient = new VellumDocumentEngine(() -> engines,
+					name -> new com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient(
+							java.net.URI.create("http://localhost:" + silent.getLocalPort()),
+							java.net.http.HttpClient.newHttpClient()).withRequestTimeout(java.time.Duration.ofSeconds(1)),
+					() -> dir.resolve("patient"));
+			try {
+				EDocumentException e = assertThrows(EDocumentException.class,
+						() -> patient.open(uri(), signedIn(), null));
+
+				assertEquals(EDocumentError.TIMED_OUT, error(e));
+				assertEquals(host(), e.getDiagnostic().getValues().get("server"));
+			} finally {
+				patient.dispose();
+				for (java.net.Socket socket : held) {
+					socket.close();
+				}
+			}
+		}
+	}
+
+	@Test
+	void edoc705_aLocalCopyOpenedOfflineIsRefusedByAServerWithAnotherHistory() throws Exception {
+		int port = freePort();
+		VellumDocumentEngine.Connector moved = name -> VellumDocumentEngine.HTTP.connect("localhost:" + port);
+		engine.create(uri(), tracker("Orders", "One"), signedIn(), null).close(UnsavedChanges.SAVE, null, null);
+		// The copy is opened while nothing answers at the server's address, so its history can't be checked yet.
+		VellumDocumentEngine mine = new VellumDocumentEngine(() -> engines, moved, () -> dir.resolve("mine"));
+		try {
+			VellumDocument kept = (VellumDocument) mine.open(uri(), signedIn(), null);
+			assertEquals("Orders", name(kept));
+			// Then a server comes back at that address that isn't the one the copy came from, as after restoring
+			// a different backup.
+			try (ServerLauncher.Node replacement = ServerLauncher.launch(new ServerLauncher.Config(port, 0, -1, null,
+					null, null, Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(), null,
+					null, 5, 4, null, null, null, null, null, null, 10, ServerLauncher.Config.Tuning.none()))) {
+
+				EDocumentException e = assertThrows(EDocumentException.class, () -> kept.update(null, null));
+
+				assertEquals(EDocumentError.DIFFERENT_HISTORY, error(e));
+				assertEquals("Orders", name(kept), "nothing was applied to the copy");
+			}
+		} finally {
+			mine.dispose();
+		}
 	}
 
 	static int freePort() throws Exception {

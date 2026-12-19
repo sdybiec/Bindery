@@ -264,6 +264,40 @@ class EmfStoreConflictsAndAttachmentsTest {
 				assertThrows(EDocumentException.class, () -> document.getAttachments().read(elsewhere)).getError());
 	}
 
+	// --- Closing with unsaved changes (02-engines.md) ---
+
+	@Test
+	void closeWithSaveKeepsTheChangesInTheLocalCopy() throws Exception {
+		EmfStoreDocument document = create("Close with Save", "One");
+		set(document, document.getRoot(), NAME, "Kept on close");
+		URI uri = document.getURI();
+
+		document.close(UnsavedChanges.SAVE, null, null);
+
+		assertFalse(document.isOpen());
+		EmfStoreDocument reopened = (EmfStoreDocument) engine.open(uri, options, null);
+		assertEquals("Kept on close", reopened.getRoot().eGet(NAME));
+		assertFalse(reopened.isSaveNeeded());
+		assertTrue(reopened.isCommitNeeded(), "Close with Save doesn't commit to the server");
+	}
+
+	@Test
+	void closeWithSaveThatFailsKeepsTheDocumentOpenWithItsChanges() throws Exception {
+		EmfStoreDocument document = create("Close fails", "One");
+		EDocumentAttachment elsewhere = EDocumentAttachment.parse(
+				"sha256:" + "cd".repeat(32) + ";size=3;type=image/png;name=elsewhere.png");
+		set(document, issue(document, 0), SCREENSHOT, elsewhere);
+
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> document.close(UnsavedChanges.SAVE, null, null));
+
+		assertEquals(EDocumentError.ATTACHMENT_NOT_SAVED, e.getError());
+		assertTrue(document.isOpen(), "Close is cancelled");
+		assertTrue(document.isSaveNeeded(), "the document keeps its changes");
+		assertEquals(elsewhere, issue(document, 0).eGet(SCREENSHOT));
+		document.close(UnsavedChanges.DISCARD, null, null);
+	}
+
 	@Test
 	void sh05_saveAsCarriesTheContentToTheNewProject() throws Exception {
 		EmfStoreDocument document = create("Before Save As", "One");

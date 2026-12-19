@@ -527,6 +527,52 @@ class XmiDocumentEngineTest {
 	}
 
 	@Test
+	void edoc802_saveOnFailsWhenTheTargetEngineStopsUnexpectedly() throws Exception {
+		engines.register(new com.humanfactor.emf.bindery.core.EDocumentEngine() {
+			@Override
+			public String getId() {
+				return "broken";
+			}
+
+			@Override
+			public String getName() {
+				return "Broken";
+			}
+
+			@Override
+			public boolean canHandle(URI target) {
+				return true;
+			}
+
+			@Override
+			public com.humanfactor.emf.bindery.core.EDocumentNamespace getNamespace() {
+				throw new UnsupportedOperationException();
+			}
+
+			@Override
+			public EDocument create(URI target, org.eclipse.emf.ecore.EObject root, Map<String, ?> options,
+					org.eclipse.emf.common.util.Monitor monitor) {
+				throw new IllegalStateException("the engine's store went away");
+			}
+
+			@Override
+			public EDocument open(URI target, Map<String, ?> options, org.eclipse.emf.common.util.Monitor monitor) {
+				throw new UnsupportedOperationException();
+			}
+		}, "broken");
+		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
+		rename(doc, "Unsaved");
+
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> doc.saveOn(URI.createURI("broken:/Orders"), Map.of(), null));
+
+		assertSame(EDocumentError.MOVE_FAILED, e.getError());
+		assertEquals("Orders could not be moved to Broken: the target engine stopped unexpectedly.", e.getMessage());
+		assertTrue(doc.isOpen(), "the original is unchanged");
+		assertEquals("Unsaved", doc.getRoot().eGet(name));
+	}
+
+	@Test
 	void close_discardLeavesTheFile() throws Exception {
 		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
 		rename(doc, "Discarded");

@@ -148,7 +148,8 @@ class CdoConnectionTest {
 	void edoc602_saveOnKeepsTheChangesInALocalFile() throws Exception {
 		URI local = URI.createFileURI(dir.resolve("Orders.tracker").toString());
 
-		EDocument copy = doc.saveOn(local, null, null);
+		EDocument copy = doc.saveOn(local, java.util.Map.of(EDocument.OPTION_WARNING_HANDLER,
+				com.humanfactor.emf.bindery.core.EDocumentWarningHandler.CONTINUE_ALL), null); // EDOC-801: history stays behind
 
 		assertEquals("Mine", copy.getRoot().eGet(Tracker.NAME));
 		assertEquals(List.of("Uno"), Tracker.titles(copy.getRoot()));

@@ -368,7 +368,7 @@ Commit, Update, Sync and Checkout connect to the server for the action and disco
 
 ## Closing with unsaved changes
 
-Close never discards changes silently. When a document has unsaved changes, Close asks the user to Save, Discard, or Cancel, and each engine carries out the choice as below. The CDO rows are confirmed; the others are proposed and need confirmation.
+Close never discards changes silently. When a document has unsaved changes, Close asks the user to Save, Discard, or Cancel, and each engine carries out the choice as below.
 
 | Engine | Unsaved means | Save, then close | Discard, then close | Locks | If saving fails |
 | --- | --- | --- | --- | --- | --- |

@@ -98,8 +98,8 @@ test("FS-04 a document opens with its values, and reads their content from the f
   assert.equal(content.type, "image/png");
   assert.equal(text(new Uint8Array(await content.arrayBuffer())), "not really a PNG");
   assert.equal(await document.attachments!.contains(cover), true);
-  assert.equal(document.attachments!.canRemoveUnused(), false);
-  await assert.rejects(document.attachments!.removeUnused(), /isn't offered/);
+  // Sapwood's memory store lists a folder (from 0.4.0), so removing unused content is offered: remove-unused.test.ts.
+  assert.equal(document.attachments!.canRemoveUnused(), true);
 });
 
 test("FS-04 created content is held until Save, which stores it beside the document and writes a reference", async () => {

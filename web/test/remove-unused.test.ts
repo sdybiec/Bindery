@@ -7,8 +7,8 @@
 // SPDX-License-Identifier: EPL-2.0
 
 // Removing unused attachment content from browser XMI documents (FS-04; 05-browser.md, XMI engine, Attachments;
-// 02-engines.md, Attachments, Removing unused content). Sapwood's handlers list a folder from the release after 0.3.0
-// (URIHandler.list, Sapwood ADR 0064); ListingMemory lists as they do. Run with: npm --prefix web test.
+// 02-engines.md, Attachments, Removing unused content). Sapwood's handlers list a folder from 0.4.0
+// (URIHandler.list, Sapwood ADR 0064); ListingMemory lists as they do, and can refuse deletes. Run with: npm --prefix web test.
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { MemoryURIHandler, URI } from "@emf-sapwood/core";

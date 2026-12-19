@@ -11,12 +11,14 @@
 import { create, type EObject, type EPackage, globalRegistry, type Resource, ResourceSet } from "@emf-sapwood/core";
 import { type CommandStack, EditingDomain } from "@emf-sapwood/edit";
 import {
+  confirmFeaturesLeftBehind,
   displayName,
   type EDocument,
   type EDocumentAttachments,
   type EDocumentAttachmentsRemoved,
   type EDocumentEngine,
   EDocumentError,
+  type EDocumentFeature,
   EDocumentException,
   type EDocumentListener,
   type EDocumentObjectState,
@@ -173,6 +175,7 @@ export interface VellumAddress {
 /** The engine for `vellum:` URIs (05-browser.md, Vellum engine). */
 export class VellumDocumentEngine implements EDocumentEngine {
   readonly id = "vellum";
+  readonly name = "Vellum";
   readonly schemes: readonly string[] = ["vellum"];
   readonly #options: VellumDocumentEngineOptions;
   readonly #local: VellumLocalMetamodels;
@@ -787,6 +790,7 @@ export class VellumDocument implements EDocument {
     if (!target.canHandle(uri)) {
       throw new EDocumentException(EDocumentError.NO_ENGINE_FOR_SCHEME, { scheme: scheme(uri) });
     }
+    await confirmFeaturesLeftBehind(this, target, options);
     return target.create(uri, copyOf(this.root), { ...options, contentSource: this.attachments ?? options.contentSource });
   }
 
@@ -1044,6 +1048,11 @@ export class VellumDocument implements EDocument {
     if (!this.#open) {
       throw new Error(`${this.displayName} is closed`);
     }
+  }
+
+  /** The project's version history once it is shared, which Save On... leaves behind (EDOC-801). */
+  get features(): readonly EDocumentFeature[] {
+    return this.isOpen && !this.localOnly ? ["version history"] : [];
   }
 
   #mustBeShared(): void {

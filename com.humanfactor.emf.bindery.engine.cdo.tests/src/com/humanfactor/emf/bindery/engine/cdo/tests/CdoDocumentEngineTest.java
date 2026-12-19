@@ -309,7 +309,8 @@ class CdoDocumentEngineTest {
 		assertEquals("pixels", text(seen.getAttachments().read(value)));
 
 		URI back = URI.createFileURI(dir.resolve("Back.tracker").toString());
-		EDocument again = cdo.saveOn(back, null, null);
+		EDocument again = cdo.saveOn(back, java.util.Map.of(EDocument.OPTION_WARNING_HANDLER,
+				com.humanfactor.emf.bindery.core.EDocumentWarningHandler.CONTINUE_ALL), null); // EDOC-801: history stays behind
 		assertEquals("pixels", text(again.getAttachments().read(shot)));
 	}
 

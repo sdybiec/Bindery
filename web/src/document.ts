@@ -85,6 +85,12 @@ export interface EDocumentListener {
   statesChanged?(document: EDocument): void;
 }
 
+/**
+ * What a document can hold beyond its model and attachments, which Save On... leaves behind (EDOC-801), as Java's
+ * `EDocumentFeature`: so far a shared document's version history.
+ */
+export type EDocumentFeature = "version history";
+
 /** An open document (SPI-02). */
 export interface EDocument {
   readonly uri: string;
@@ -100,6 +106,8 @@ export interface EDocument {
   readonly isReadOnly: boolean;
   /** The document's attachment content (FS-04); undefined where the engine doesn't keep content in the browser yet. */
   readonly attachments?: EDocumentAttachments;
+  /** What Save On... would leave behind and asks about first (EDOC-801); none when undefined. */
+  readonly features?: readonly EDocumentFeature[];
   /**
    * The element's sharing state (SH-08), or null for engines that don't share, such as XMI, and for an object that isn't
    * in the open document.
@@ -118,6 +126,8 @@ export interface EDocument {
 export interface EDocumentEngine {
   /** The short ID, such as `xmi`. */
   readonly id: string;
+  /** The name messages use, such as `XMI`. */
+  readonly name: string;
   /** The schemes it serves, such as `opfs`. */
   readonly schemes: readonly string[];
   canHandle(uri: string): boolean;
@@ -193,6 +203,27 @@ export class EDocumentEngines {
 }
 
 /** The scheme of `uri`, without its colon, in lower case. */
+/**
+ * Asks, through `options.confirm`, before Save On... leaves each of `document`'s features behind on `target`
+ * (EDOC-801); without a yes, fails with that warning and nothing is copied.
+ */
+export async function confirmFeaturesLeftBehind(
+  document: EDocument,
+  target: EDocumentEngine,
+  options: EDocumentOptions,
+): Promise<void> {
+  for (const feature of document.features ?? []) {
+    const warning = new EDocumentException(EDocumentError.FEATURE_NOT_CARRIED, {
+      target: target.name,
+      feature,
+      uri: document.displayName,
+    });
+    if (options.confirm === undefined || !(await options.confirm(warning.diagnostic))) {
+      throw warning;
+    }
+  }
+}
+
 export function scheme(uri: string): string {
   const colon = uri.indexOf(":");
   return colon > 0 ? uri.slice(0, colon).toLowerCase() : "";

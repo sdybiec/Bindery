@@ -615,6 +615,14 @@ public final class CdoDocument implements EDocument {
 		listeners.fire(l -> l.saved(this));
 	}
 
+	/**
+	 * @return the repository's version history, which Save On... leaves behind (EDOC-801)
+	 */
+	@Override
+	public Set<com.humanfactor.emf.bindery.core.EDocumentFeature> getFeatures() {
+		return Set.of(com.humanfactor.emf.bindery.core.EDocumentFeature.VERSION_HISTORY);
+	}
+
 	/** Save On... (SPI-09): see {@link com.humanfactor.emf.bindery.core.EDocumentEngines#saveOn}. */
 	@Override
 	public EDocument saveOn(URI target, Map<String, ?> options, Monitor monitor) throws EDocumentException {

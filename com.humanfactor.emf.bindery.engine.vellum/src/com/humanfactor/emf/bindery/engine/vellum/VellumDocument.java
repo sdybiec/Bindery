@@ -417,6 +417,14 @@ public final class VellumDocument implements EDocument {
 		engine.moved(from, this);
 	}
 
+	/**
+	 * @return the project's version history once it is shared, which Save On... leaves behind (EDOC-801)
+	 */
+	@Override
+	public Set<com.humanfactor.emf.bindery.core.EDocumentFeature> getFeatures() {
+		return open && handle.isShared() ? Set.of(com.humanfactor.emf.bindery.core.EDocumentFeature.VERSION_HISTORY) : Set.of();
+	}
+
 	/** Save On... (SPI-09): see {@link com.humanfactor.emf.bindery.core.EDocumentEngines#saveOn}. */
 	@Override
 	public EDocument saveOn(URI target, Map<String, ?> options, Monitor monitor) throws EDocumentException {

@@ -899,13 +899,48 @@ class VellumDocumentEngineTest {
 		EDocument document = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
 		URI file = URI.createFileURI(dir.resolve("Orders.tracker").toString());
 
-		EDocument xmi = document.saveOn(file, null, null);
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+		EDocument xmi = document.saveOn(file, Map.of(EDocument.OPTION_WARNING_HANDLER,
+				(EDocumentWarningHandler) warning -> {
+					asked.add(warning);
+					return Decision.CONTINUE;
+				}), null);
 
+		assertEquals(1, asked.size(), "EDOC-801: the version history stays behind");
+		assertEquals(EDocumentError.FEATURE_NOT_CARRIED, asked.get(0).getError());
+		assertEquals("XMI can't keep the version history of " + project + ".", asked.get(0).getMessage());
 		assertFalse(document.isOpen());
 		assertEquals(List.of("One"), titles(xmi));
 		EDocument back = xmi.saveOn(uri(project + "-back"), signedIn(), null);
 		assertEquals(List.of("One"), titles(back));
 		assertEquals(List.of("One"), titles(other.open(uri(project + "-back"), signedIn(), null)));
+	}
+
+	@Test
+	void edoc801_saveOnThatWouldLeaveTheHistoryBehindIsCancelled() throws Exception {
+		EDocument document = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		set(document, document.getRoot(), NAME, "Unsaved");
+		URI file = URI.createFileURI(dir.resolve("Orders.tracker").toString());
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> document.saveOn(file, null, null));
+
+		assertEquals(EDocumentError.FEATURE_NOT_CARRIED, error(e));
+		assertEquals("version history", e.getDiagnostic().getValues().get("feature"));
+		assertTrue(document.isOpen(), "the original stays open, unchanged");
+		assertEquals("Unsaved", name(document));
+		assertFalse(java.nio.file.Files.exists(dir.resolve("Orders.tracker")), "nothing was copied");
+	}
+
+	@Test
+	void edoc801_aDocumentNeverSharedHasNoHistoryToLeaveBehind() throws Exception {
+		Map<String, Object> local = new HashMap<>(signedIn());
+		local.put(VellumDocumentEngine.OPTION_SHARE_ON_NEW, false);
+		EDocument document = engine.create(uri(), tracker("Orders", "One"), local, null);
+		assertTrue(document.getFeatures().isEmpty());
+
+		EDocument xmi = document.saveOn(URI.createFileURI(dir.resolve("Orders.tracker").toString()), null, null);
+
+		assertEquals(List.of("One"), titles(xmi));
 	}
 
 	// --- Sign-in (OFF-04, SH-07) and the namespace (SPI-01) ---

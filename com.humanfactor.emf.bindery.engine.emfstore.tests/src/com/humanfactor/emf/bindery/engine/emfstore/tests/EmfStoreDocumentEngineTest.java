@@ -166,6 +166,15 @@ class EmfStoreDocumentEngineTest {
 	}
 
 	@Test
+	void edoc801_aSharedProjectHoldsItsVersionHistory() throws Exception {
+		EmfStoreDocument document = create("History");
+		assertEquals(java.util.Set.of(com.humanfactor.emf.bindery.core.EDocumentFeature.VERSION_HISTORY),
+				document.getFeatures());
+		document.close(UnsavedChanges.DISCARD, null, null);
+		assertTrue(document.getFeatures().isEmpty(), "a closed document holds nothing");
+	}
+
+	@Test
 	void openReturnsTheOpenDocument() throws Exception {
 		EmfStoreDocument document = create("Twice");
 		assertSame(document, engine.open(document.getURI(), options, null));
@@ -303,6 +312,7 @@ class EmfStoreDocumentEngineTest {
 		URI localUri = document.getURI();
 		assertEquals("local", localUri.segment(0));
 		assertFalse(document.isShared());
+		assertTrue(document.getFeatures().isEmpty(), "EDOC-801: no history yet for Save On... to leave behind");
 		assertEquals(EDocumentError.NOT_SHARED,
 				assertThrows(EDocumentException.class, () -> document.commit(options, null)).getError());
 		assertEquals(EDocumentError.NOT_SHARED,

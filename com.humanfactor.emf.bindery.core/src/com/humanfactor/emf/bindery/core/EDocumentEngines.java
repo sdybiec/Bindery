@@ -191,15 +191,24 @@ public final class EDocumentEngines {
 	 * whichever engine owns that URI, with the content of its attachments
 	 * ({@link EDocumentAttachments#OPTION_CONTENT_SOURCE}, FS-04). Then {@code source} closes, discarding its
 	 * changes, which the new document has; its stored document is left as it was. If closing fails,
-	 * {@code source} stays open and the new document is still returned: the copy is made.
+	 * {@code source} stays open and the new document is still returned: the copy is made. Before copying, it
+	 * asks the warning handler about each of {@code source}'s {@link EDocument#getFeatures() features}, which
+	 * the copy leaves behind (EDOC-801).
 	 *
-	 * @throws EDocumentException the target engine's own error, such as EDOC-103 if a document already
-	 *                            exists at {@code target}, EDOC-404 if it cannot store an
-	 *                            attachment's content, or EDOC-802 if the move failed for another reason
+	 * @throws EDocumentException EDOC-801 if leaving a feature behind was cancelled; otherwise the target
+	 *                            engine's own error, such as EDOC-103 if a document already exists at
+	 *                            {@code target}, EDOC-404 if it cannot store an attachment's content, or
+	 *                            EDOC-802 if the move failed for another reason. {@code source} stays open,
+	 *                            unchanged, in every case.
 	 */
 	public EDocument saveOn(EDocument source, URI target, Map<String, ?> options, Monitor monitor)
 			throws EDocumentException {
 		EDocumentEngine engine = getEngine(target);
+		for (EDocumentFeature feature : source.getFeatures()) {
+			EDocumentWarningHandler.confirm(options, EDocumentDiagnostic.of(EDocumentError.FEATURE_NOT_CARRIED)
+					.document(source.getURI(), source.getDisplayName()).engine(engine.getId())
+					.value("target", engine.getName()).value("feature", feature.getLabel()).build());
+		}
 		EObject copy = EcoreUtil.copy(source.getRoot());
 		// The target stores the content of every attachment value from the original's (FS-04).
 		Map<String, Object> createOptions = options == null ? new HashMap<>() : new HashMap<>(options);

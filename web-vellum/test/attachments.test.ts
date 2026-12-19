@@ -182,7 +182,7 @@ describe("Vellum attachments in the browser", () => {
       .toEqual([COVER_DIGEST, LOG_DIGEST, photo.digest].sort());
     expect(await bytesOf(await document.attachments!.read(photo))).toBe(text(PHOTO));
 
-    await engines.saveOn(document, "mem:/Copy.library");
+    await engines.saveOn(document, "mem:/Copy.library", { confirm: async () => true }); // EDOC-801: history stays
     expect(await stored(memory, `Copy.library.attachments/${photo.digest}`)).toBe(text(PHOTO));
     expect(await stored(memory, `Copy.library.attachments/${LOG_DIGEST}`)).toBe(text(LOG));
   });

@@ -69,6 +69,7 @@ export interface XmiDocumentEngineOptions {
 /** The XMI engine for browser apps, short ID `xmi`, as the desktop's (FS-01, WEB-03). */
 export class XmiDocumentEngine implements EDocumentEngine {
   readonly id = "xmi";
+  readonly name = "XMI";
   readonly schemes = ["opfs", "picked", "mem", "http", "https"] as const;
   readonly #stores: Map<string, Store>;
   readonly #picked = new PickedFileURIHandler();

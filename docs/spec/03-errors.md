@@ -93,7 +93,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-801 | Feature not carried | Warning | All | {target} can't keep the {feature} of {uri}. | Continue without it, or cancel |
 | EDOC-802 | Move failed | Error | All | {uri} could not be moved to {target}: {detail}. | Retry; the original is unchanged |
 
-EDOC-801 covers cases such as moving a Vellum document to XMI, where its version history stays behind.
+Save On... (SPI-09) asks EDOC-801 for each feature the document holds that its copy leaves behind. So far that is the version history of a shared Vellum or EMFStore document and of a CDO document, which stays with the original whichever engine the copy goes to: "XMI can't keep the version history of Orders."
 
 ## Retired codes
 

@@ -80,20 +80,6 @@ jobs:
       - name: Check the published bundles' dependencies
         run: python3 -I releng/central/pom.py check --online
 
-      # The target platform includes the Tessera commit releng/tessera.ref pins, as in ci.yml.
-      - name: Read the Tessera pin
-        id: tessera
-        run: echo "ref=$(grep -v '^#' releng/tessera.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
-      - name: Check out Tessera
-        uses: actions/checkout@v4
-        with:
-          repository: sdybiec/EMF-Model-Partitioning
-          ref: ${{ steps.tessera.outputs.ref }}
-          path: .tessera
-          persist-credentials: false
-      - name: Build Tessera
-        run: releng/tessera.sh
-
       - name: Publish
         env:
           CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}

@@ -92,20 +92,6 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      # The XMI engine builds against the Tessera commit releng/tessera.ref pins, built from source as 2.6.0-SNAPSHOT
-      # until a Tessera release with its fixes is on Maven Central (00-overview.md, Platform).
-      - name: Read the Tessera pin
-        id: tessera
-        run: echo "ref=$(grep -v '^#' releng/tessera.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
-      - name: Check out Tessera
-        uses: actions/checkout@v4
-        with:
-          repository: sdybiec/EMF-Model-Partitioning
-          ref: ${{ steps.tessera.outputs.ref }}
-          path: .tessera
-          persist-credentials: false
-      - name: Build Tessera
-        run: releng/tessera.sh
       # The UI tests open dialogs (com.humanfactor.emf.bindery.ui.tests): on Linux they need a virtual display.
       - name: Build and test
         run: |

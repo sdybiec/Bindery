@@ -10,7 +10,6 @@ bin/
 Thumbs.db
 .idea/
 *.iml
-.tessera/
 .vellum/
 # The same checkout under Vellum's former name, from before the rename.
 .emfstore-ng/

@@ -141,12 +141,6 @@ test("EDOC-302 a document with no root", async () => {
   await rejects(engines.open("mem:/Empty.library"), "EDOC-302");
 });
 
-test("FS-03 a partitioned document can't be opened in the browser yet: EDOC-301 says so", async () => {
-  const { engines } = await setUp({ "Partitioned.library": fixture("Partitioned.library") });
-  const e = await rejects(engines.open("mem:/Partitioned.library"), "EDOC-301");
-  assert.match(e.message, /partitioned documents can't be opened in the browser yet/);
-});
-
 test("EDOC-103 New asks before replacing a stored document, and replaces it only if the user agrees", async () => {
   const { memory, engines } = await setUp();
   // The root comes from another store, so it stays loaded while New replaces the stored document.

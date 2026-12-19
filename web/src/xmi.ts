@@ -550,13 +550,92 @@ class XmiAttachments implements EDocumentAttachments {
     return (await this.#find(value)) !== null;
   }
 
+  /**
+   * Whether `removeUnused()` is offered: for a writable, unpartitioned document whose store can list its attachment
+   * folder (05-browser.md, XMI engine, Attachments).
+   */
   canRemoveUnused(): boolean {
-    return false;
+    const document = this.#document;
+    return document.isOpen && !document.isReadOnly && !document.isPartitioned &&
+      lister(document.store.handler, URI.createURI(folderURI(document.uri))) !== null;
   }
 
-  /** Not offered: browser storage can't list a folder through Sapwood's storage handlers (05-browser.md). */
+  /**
+   * Removing unused content (FS-04; 02-engines.md, Attachments, Removing unused content): deletes the files of the
+   * document's attachment folder that no value of the saved document uses, empties the command stack, and resolves to
+   * how many files it deleted and their total size. Files it can't delete are left, and it then fails with EDOC-406.
+   *
+   * @throws Error if the engine doesn't offer it here, or the document is closed, read-only or has unsaved changes
+   * @throws EDocumentException EDOC-406 for files it couldn't delete, EDOC-301 if the saved document can't be read
+   */
   async removeUnused(): Promise<EDocumentAttachmentsRemoved> {
-    throw new Error("Removing unused attachment content isn't offered for XMI documents in the browser yet");
+    const document = this.#document;
+    const name = document.displayName;
+    if (!document.isOpen) {
+      throw new Error(`${name} is closed`);
+    }
+    if (document.isReadOnly || document.isPartitioned) {
+      throw new Error(`${name} is read-only: unused attachment content can't be removed`);
+    }
+    if (document.isSaveNeeded) {
+      throw new Error(`${name} has unsaved changes: save it before removing unused attachment content`);
+    }
+    const folder = URI.createURI(folderURI(document.uri));
+    const list = lister(document.store.handler, folder);
+    if (list === null) {
+      throw new Error(`Removing unused attachment content isn't offered for ${name}: its storage can't list a folder`);
+    }
+    const used = await this.#usedDigests();
+    let count = 0;
+    let bytes = 0;
+    let notRemoved = 0;
+    for (const file of await list(folder)) {
+      const digest = URI.decode(file.lastSegment ?? "");
+      if (used.has(digest)) {
+        continue;
+      }
+      try {
+        const size = (await document.store.handler.read(file)).contents.byteLength;
+        await document.store.handler.delete(file);
+        count++;
+        bytes += size;
+      } catch {
+        notRemoved++;
+      }
+    }
+    for (const digest of [...this.#pending.keys()]) {
+      if (!used.has(digest)) {
+        this.#pending.delete(digest);
+      }
+    }
+    // Undo could otherwise bring back a value whose content is gone.
+    document.commandStack.flush();
+    if (notRemoved > 0) {
+      throw new EDocumentException(EDocumentError.CONTENT_NOT_REMOVED, { count: notRemoved, uri: name });
+    }
+    return { count, bytes };
+  }
+
+  /**
+   * The digests the saved document uses: every `sha256:` digest in its stored text, as the desktop finds them, so a
+   * string that looks like a reference keeps its content, and every value of the model.
+   */
+  async #usedDigests(): Promise<Set<string>> {
+    const document = this.#document;
+    let stored: Uint8Array;
+    try {
+      stored = (await document.store.handler.read(URI.createURI(document.uri))).contents;
+    } catch (e) {
+      throw new EDocumentException(EDocumentError.UNREADABLE, { uri: document.displayName, detail: reason(e) }, { cause: e });
+    }
+    const used = new Set<string>();
+    for (const found of new TextDecoder().decode(stored).matchAll(/sha256:([0-9a-f]{64})/g)) {
+      used.add(found[1]);
+    }
+    for (const value of attachmentValues(document.rootResource.contents.toArray())) {
+      used.add(value.digest);
+    }
+    return used;
   }
 
   /**
@@ -652,7 +731,24 @@ class XmiAttachments implements EDocumentAttachments {
 
 /** The URI of the file holding `digest` in the attachment folder beside the document at `uri`. */
 function contentURI(uri: string, digest: string): string {
-  return `${uri}.attachments/${digest}`;
+  return `${folderURI(uri)}${digest}`;
+}
+
+/** The attachment folder beside the document at `uri`, ending in `/`. */
+function folderURI(uri: string): string {
+  return `${uri}.attachments/`;
+}
+
+/** What lists a folder (Sapwood's `URIHandler.list`, ADR 0064), on handlers whose storage offers it. */
+type Lister = (folder: URI) => Promise<URI[]>;
+
+/** How `handler` lists `folder`, or null if it can't: a handler from before `list`, http, or a file picked alone. */
+function lister(handler: URIHandler, folder: URI): Lister | null {
+  if (handler instanceof PickedFileURIHandler) {
+    return handler.canList(folder) ? (at) => handler.list(at) : null;
+  }
+  const list = (handler as { list?: Lister }).list;
+  return typeof list === "function" ? (at) => list.call(handler, at) : null;
 }
 
 async function exists(store: Store, uri: string): Promise<boolean> {
@@ -782,6 +878,24 @@ class PickedFileURIHandler implements URIHandler {
     const uri = `picked:/${this.#next++}/`;
     this.#folders.set(uri, { handle, handler: new OPFSURIHandler({ scheme: "picked", root: async () => handle }) });
     return uri;
+  }
+
+  /** Whether `folder` is in a picked folder whose handler can list it. */
+  canList(folder: URI): boolean {
+    const inFolder = this.#inFolder(folder);
+    return inFolder !== null && typeof (inFolder.handler as { list?: Lister }).list === "function";
+  }
+
+  /** The files directly in `folder`, a folder in a picked folder, as `picked:` URIs. */
+  async list(folder: URI): Promise<URI[]> {
+    const inFolder = this.#inFolder(folder);
+    const list = (inFolder?.handler as { list?: Lister } | undefined)?.list;
+    if (inFolder === null || list === undefined) {
+      throw new Error(`${folder.toString()} can't be listed`);
+    }
+    const prefix = folder.toString().slice(0, folder.toString().length - inFolder.uri.toString().length + "picked:/".length);
+    return (await list.call(inFolder.handler, inFolder.uri)).map((each) =>
+      URI.createURI(prefix + each.toString().slice("picked:/".length)));
   }
 
   /** Whether `uri` is in a picked folder, rather than a file picked on its own. */

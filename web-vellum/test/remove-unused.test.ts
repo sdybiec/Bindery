@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: EPL-2.0
 
 // Removing unused attachment content of browser Vellum documents (FS-04, SH-05; 02-engines.md, Attachments, Removing
-// unused content; 05-browser.md, Vellum engine, Attachments), against EMFStore-NG's real engine and an in-memory server.
+// unused content; 05-browser.md, Vellum engine, Attachments), against Vellum's real engine and an in-memory server.
 import { beforeAll, describe, expect, it } from "vitest";
 import type { EObject } from "@emf-sapwood/core";
 import { SetCommand } from "@emf-sapwood/edit";

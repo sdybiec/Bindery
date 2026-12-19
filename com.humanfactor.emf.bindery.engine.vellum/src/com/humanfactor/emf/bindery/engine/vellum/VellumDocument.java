@@ -72,7 +72,7 @@ import com.humanfactor.emf.repository.operation.CompositeOperation;
 import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
 
 /**
- * A document on a Vellum server (02-engines.md, Vellum engine): a whole project, open through an EMFStore-NG EMF
+ * A document on a Vellum server (02-engines.md, Vellum engine): a whole project, open through a Vellum EMF
  * client handle, with a local copy in the engine's workspace. Save writes the local copy and commits nothing;
  * {@link #commit}, {@link #update} and {@link #sync} are the actions beyond NOSSC (OFF-01).
  */
@@ -913,9 +913,9 @@ public final class VellumDocument implements EDocument {
 	}
 
 	/**
-	 * Conflicts (SH-09). Resolving merges the server's newer versions in through EMFStore-NG, keeping theirs for each
+	 * Conflicts (SH-09). Resolving merges the server's newer versions in through Vellum, keeping theirs for each
 	 * element resolved {@code KEEP_THEIRS} or deleted by another user, and mine, on top of theirs, for the rest.
-	 * EMFStore-NG decides changes that conflict with the same incoming change together, so keeping theirs for one
+	 * Vellum decides changes that conflict with the same incoming change together, so keeping theirs for one
 	 * element of such a group keeps theirs for the whole group (02-engines.md, Vellum engine, Conflict resolution).
 	 */
 	private final class Conflicts implements EDocumentConflicts {

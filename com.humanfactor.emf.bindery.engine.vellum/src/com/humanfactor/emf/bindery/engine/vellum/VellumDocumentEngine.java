@@ -55,7 +55,7 @@ import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 
 /**
- * The Vellum engine (02-engines.md, Vellum engine): documents are projects on EMFStore-NG servers, reached with its
+ * The Vellum engine (02-engines.md, Vellum engine): documents are projects on Vellum servers, reached with its
  * EMF client over HTTP. A document's URI is {@code vellum://<server>/<project>/<model>}, and for now a document is a
  * whole project whose model segment is the project ID (SPI-02).
  * <p>

@@ -128,24 +128,24 @@ jobs:
           npm ci --prefix tools/sapwood --no-audit --no-fund
           node tools/sapwood/interop.mjs
       # Bindery's browser Vellum engine (web-vellum/, 05-browser.md, Vellum engine) runs on Vellum's JavaScript
-      # packages, which are kept off npm, so releng/emfstore-ng-web.sh builds them and Vellum's engine from the
-      # EMFStore-NG commit releng/emfstore-ng-web.ref pins. Linux only, like the Sapwood check.
-      - name: Read the EMFStore-NG pin
+      # packages, which are kept off npm, so releng/vellum-web.sh builds them and Vellum's engine from the
+      # Vellum commit releng/vellum-web.ref pins. Linux only, like the Sapwood check.
+      - name: Read the Vellum pin
         if: runner.os == 'Linux'
-        id: emfstore-ng
-        run: echo "ref=$(grep -v '^#' releng/emfstore-ng-web.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
-      - name: Check out EMFStore-NG
+        id: vellum
+        run: echo "ref=$(grep -v '^#' releng/vellum-web.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+      - name: Check out Vellum
         if: runner.os == 'Linux'
         uses: actions/checkout@v4
         with:
-          repository: sdybiec/EMFStore-NG
-          ref: ${{ steps.emfstore-ng.outputs.ref }}
-          path: .emfstore-ng
+          repository: sdybiec/Vellum
+          ref: ${{ steps.vellum.outputs.ref }}
+          path: .vellum
           persist-credentials: false
       - name: Vellum in the browser
         if: runner.os == 'Linux'
         run: |
-          releng/emfstore-ng-web.sh
+          releng/vellum-web.sh
           npm ci --prefix web-vellum --no-audit --no-fund
           npm --prefix web-vellum test
       - name: Upload test reports

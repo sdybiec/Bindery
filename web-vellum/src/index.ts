@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: EPL-2.0
 
 // Bindery's Vellum engine for browser apps (05-browser.md, Vellum engine): the EDocument API of
-// @humanfactor/bindery-web over a Vellum workspace, through @vellum/sapwood's binding (EMFStore-NG ADR 0022).
+// @humanfactor/bindery-web over a Vellum workspace, through @vellum/sapwood's binding (Vellum ADR 0022).
 import { create, type EObject, type EPackage, globalRegistry, type Resource, ResourceSet } from "@emf-sapwood/core";
 import { type CommandStack, EditingDomain } from "@emf-sapwood/edit";
 import {

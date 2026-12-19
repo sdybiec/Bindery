@@ -3,6 +3,6 @@
 # builds them, and the engine they run, from this commit into .vellum/, where web-vellum/package.json links
 # them by path. Change it to take a fix from Vellum; if the packages are ever published, web-vellum takes them
 # from the registry and this file goes.
-# Vellum branch claude/sapwood-0.5.0-1797686969 (@vellum/sapwood on Sapwood 0.5.0, calling EClass.eGroupOf again,
-# so web-vellum loads one copy of Sapwood with web/). Moves to Vellum main once its pull request merges.
-930711b1e55096fa83e566dd091092fc60c91a83
+# Vellum main, with pull request 61 (@vellum/sapwood on Sapwood 0.5.0, calling EClass.eGroupOf again, so
+# web-vellum loads one copy of Sapwood with web/).
+56f072c566a2091dddfda7cb973e2c3aed55a069

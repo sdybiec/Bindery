@@ -48,7 +48,7 @@ The format is XMI whatever the file's extension, as on the desktop.
 | Action | Behavior |
 | --- | --- |
 | New | Stores the root as a new document. If something is stored at the URI, asks (EDOC-103) before replacing it. |
-| Open | Reads the document. Fails with EDOC-101 if nothing is stored at the URI, EDOC-301 if it can't be read as XMI, EDOC-302 if it has no root, and EDOC-201 if its root's metamodel isn't registered. |
+| Open | Reads the document. Fails with EDOC-101 if nothing is stored at the URI, EDOC-301 if it can't be read as XMI, EDOC-302 if it has no root, and EDOC-201 if its root's metamodel isn't registered. A Tessera descriptor opens the partitioned document read-only (Partitioned documents, below). |
 | Save | Writes the document if it has unsaved changes. Fails with EDOC-402 if it is read-only, EDOC-403 if what is stored changed since it was read or last saved (WEB-06), and EDOC-401 if the write fails. |
 | Save As... | Writes the document to a new URI on the same engine and makes that the document's URI. Asks before replacing what is stored there (EDOC-103). The original stays as it was last saved. |
 | Save On... | Writes a copy to a URI served by another engine, or by this one, and opens the copy as its own document. The original stays open, unchanged. |
@@ -68,12 +68,21 @@ The engine keeps attachment content as the desktop does (02-engines.md, Attachme
 - **http(s)** documents read their content from the folder beside them on the server, and `create` fails with EDOC-402, as on any read-only document.
 - **Removing unused content** isn't offered for XMI documents in the browser yet: `canRemoveUnused()` is false, and `removeUnused()` rejects.
 
+### Partitioned documents (FS-03)
+
+Open of a document the desktop partitioned with Tessera (02-engines.md, Partitioning (FS-03)) recognizes its descriptor by its contents, as the desktop does, and opens the document read-only.
+
+- **Reading.** The engine reads the descriptor's content type, partition folder and root partition, then the root partition from `<partition folder>/partitions/<root partition>.xmi` beside the descriptor, and every partition the root reaches through its references, before Open returns. The document is loaded whole, as unpartitioned documents are; Tessera's sidecar files aren't read. References across partitions resolve to the same objects as the containment they point at, and the document's root is the root partition's root.
+- **Errors.** EDOC-201 if the content type isn't registered; EDOC-202 if it is older than the registered package's required version, unless the app opens with `readOnly`; EDOC-304, naming the partition, if the root partition or a partition it reaches isn't stored; EDOC-301 if the descriptor doesn't name its content type, partition folder and root partition, or a partition can't be read as XMI.
+- **Attachments.** Content is read from the folder beside the descriptor, `<descriptor>.attachments/`, as for any document.
+- **Read-only.** Edits stay in memory: Save fails with EDOC-402, and Close with Discard drops them. Writing partitions needs Tessera's layout and bookkeeping in the browser, so Save As... and Save On... aren't offered for partitioned documents yet: they reject without writing anything, and the document keeps its URI.
+
 ### Not in the browser yet
 
-- **Partitioned documents (FS-03).** Open of a Tessera descriptor fails with EDOC-301, saying that partitioned documents can't be opened in the browser yet.
+- **Writing partitioned documents (FS-03).** Saving a partitioned document, Save As... or Save On... from one, and New or Save As... writing a partitioned document.
 - **Upgrading (SPI-05).** A document at an older version than the registered package's required version fails to open with EDOC-202. With the `readOnly` option it opens read-only at its own version instead. Whether a browser app can upgrade is left with ADR 0022 §9.5 in EMFStore-NG.
 - **Removing unused attachment content (FS-04).** Browser storage can't list a folder through Sapwood's storage handlers, so finding unused files waits for a way to list them.
-- **Eviction.** Documents are always loaded whole.
+- **Eviction.** Documents are always loaded whole, partitioned ones too.
 
 ## Vellum engine (WEB-07)
 

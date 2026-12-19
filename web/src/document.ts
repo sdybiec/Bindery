@@ -9,7 +9,7 @@
 // The EDocument API for browser apps (05-browser.md, WEB-01 and WEB-02): the same actions, names and EDOC codes as the
 // Java API, as asynchronous calls.
 import type { CommandStack, EditingDomain } from "@emf-sapwood/edit";
-import type { EObject, Resource } from "@emf-sapwood/core";
+import type { EObject, EStructuralFeature, Resource } from "@emf-sapwood/core";
 import type { EDocumentAttachments } from "./attachments.ts";
 import { EDocumentError, type EDocumentErrorInfo } from "./errors.ts";
 import { message } from "./messages.ts";
@@ -39,6 +39,35 @@ export interface EDocumentOptions {
    * the document (FS-04, API). Save On... sets it to the original document's.
    */
   readonly contentSource?: EDocumentAttachments;
+  /**
+   * For Open of a partitioned XMI document (FS-03): how many partitions to keep in memory. With it, Open loads only the
+   * root partition, and the document's `partitions` loads the rest as they are reached and unloads the least recently
+   * used unedited ones past the budget (05-browser.md, Eviction). Without it, or with 0, the document is loaded whole.
+   */
+  readonly evictionBudget?: number;
+}
+
+/**
+ * A partitioned document's partitions, when it was opened with an `evictionBudget` (05-browser.md, Eviction). A part
+ * of the model in a partition that isn't loaded is a proxy: `get` and `getAt` load what they reach, where `eGet` would
+ * return the proxy. Then partitions past the budget are unloaded, least recently used first, never the root's and
+ * never one with edits; their objects become proxies again.
+ */
+export interface EDocumentPartitions {
+  /** The most partitions kept in memory, unless more have edits. */
+  readonly budget: number;
+  /** The URIs of the partitions in memory, the root's first. */
+  readonly loaded: readonly string[];
+  /**
+   * A feature's value, after loading the partitions its proxies name.
+   * @throws EDocumentException EDOC-304 for a partition that isn't stored, EDOC-301 for one that can't be read
+   */
+  get(object: EObject, feature: EStructuralFeature | string): Promise<unknown>;
+  /**
+   * One element of a many-valued feature, after loading only its partition.
+   * @throws EDocumentException as {@link get}
+   */
+  getAt(object: EObject, feature: EStructuralFeature | string, index: number): Promise<EObject>;
 }
 
 /** A failed action (SPI-07): its EDOC code, its values and the catalog's message, filled in. */
@@ -106,6 +135,8 @@ export interface EDocument {
   readonly isReadOnly: boolean;
   /** The document's attachment content (FS-04); undefined where the engine doesn't keep content in the browser yet. */
   readonly attachments?: EDocumentAttachments;
+  /** A partitioned document's partitions, when it was opened with an `evictionBudget` (05-browser.md, Eviction). */
+  readonly partitions?: EDocumentPartitions;
   /** What Save On... would leave behind and asks about first (EDOC-801); none when undefined. */
   readonly features?: readonly EDocumentFeature[];
   /**

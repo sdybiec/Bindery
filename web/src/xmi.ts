@@ -10,6 +10,7 @@
 // the user picks, in memory, and read-only over http(s), edited through Sapwood's editing domain.
 import {
   type EObject,
+  type EStructuralFeature,
   globalRegistry,
   MemoryURIHandler,
   type Resource,
@@ -31,6 +32,7 @@ import {
   type EDocumentListener,
   type EDocumentObjectState,
   type EDocumentOptions,
+  type EDocumentPartitions,
   scheme,
   type UnsavedChanges,
 } from "./document.ts";
@@ -159,7 +161,9 @@ export class XmiDocumentEngine implements EDocumentEngine {
 
   /**
    * Open of a Tessera-partitioned document (FS-03): reads the descriptor at `uri`, then the root partition and every
-   * partition it reaches, and opens the document read-only (05-browser.md, XMI engine, Partitioned documents).
+   * partition it reaches, and opens the document read-only (05-browser.md, XMI engine, Partitioned documents). With an
+   * `evictionBudget`, it reads the root partition only, and the document's `partitions` reads the rest (Eviction).
+   * @throws RangeError for an `evictionBudget` that isn't a whole number of at least 0
    * @throws EDocumentException EDOC-301 for a descriptor without its partitions, EDOC-201, EDOC-202, EDOC-304 for a
    *     partition that isn't stored, EDOC-301 for one that can't be read, EDOC-302 for a root partition with no root
    */
@@ -181,6 +185,10 @@ export class XmiDocumentEngine implements EDocumentEngine {
     if (older !== null && !options.readOnly) {
       throw new EDocumentException(EDocumentError.UPGRADE_NEEDED, { uri: displayName(uri), from: older.from, to: older.to });
     }
+    const budget = options.evictionBudget ?? 0;
+    if (!Number.isInteger(budget) || budget < 0) {
+      throw new RangeError(`evictionBudget must be a whole number of at least 0, not ${budget}`);
+    }
     // The partition folder: Tessera's base, holding partitions/ and, from Tessera 2.5, journal/.
     const base = URI.createURI(descriptor.partitions).resolve(URI.createURI(uri));
     const rootUri = partitionURI(base, descriptor.rootPartition).toString();
@@ -194,14 +202,17 @@ export class XmiDocumentEngine implements EDocumentEngine {
     const journal = lister(store.handler, URI.createURI(`${base.toString().replace(/\/+$/, "")}/journal/`));
     installAttachmentConversion();
     let resource: Resource;
+    let tessera: TesseraStore;
     try {
-      const tessera = await TesseraStore.open(set, base, descriptor.rootPartition, journal === null ? {} : {
+      tessera = await TesseraStore.open(set, base, descriptor.rootPartition, journal === null ? {} : {
         journalFiles: async () =>
           (await journal(URI.createURI(`${base.toString().replace(/\/+$/, "")}/journal/`)))
             .map((file) => decodeURIComponent(file.lastSegment ?? "")),
       });
       resource = tessera.root.eResource()!;
-      await set.resolveAll();
+      if (budget === 0) {
+        await set.resolveAll();
+      }
     } catch (e) {
       if (!(await existsIn(set, rootUri))) {
         throw missing(descriptor.rootPartition);
@@ -210,20 +221,15 @@ export class XmiDocumentEngine implements EDocumentEngine {
       const detail = root?.errors.map((each) => each.message).join("; ") || reason(e);
       throw unreadable(detail, e);
     }
-    for (const partition of set.resources) {
-      if (partition.errors.length === 0) {
-        continue;
-      }
-      const id = partitionId(partition.uri.toString());
-      if (!(await existsIn(set, partition.uri.toString()))) {
-        throw missing(id);
-      }
-      throw unreadable(`partition ${id}: ${partition.errors.map((each) => each.message).join("; ")}`);
-    }
+    await checkPartitions(set, uri);
     if (resource.contents.size === 0) {
       throw new EDocumentException(EDocumentError.MISSING_ROOT, { uri: displayName(uri) });
     }
-    return new XmiDocument(this, uri, store, resource, true, descriptorBytes, undefined, true);
+    const document = new XmiDocument(this, uri, store, resource, true, descriptorBytes, undefined, true);
+    if (budget > 0) {
+      document.partitions = new XmiPartitions(document, tessera, budget);
+    }
+    return document;
   }
 
   /** The store for `uri`. @throws EDocumentException EDOC-104 for a scheme it doesn't serve, EDOC-402 to write to http */
@@ -269,6 +275,8 @@ class XmiDocument implements EDocument {
   readonly isReadOnly: boolean;
   /** Whether the document is Tessera-partitioned (FS-03): then it is read-only, and has no Save As... or Save On... yet. */
   readonly isPartitioned: boolean;
+  /** A partitioned document's partitions, when it was opened with an `evictionBudget` (05-browser.md, Eviction). */
+  partitions?: EDocumentPartitions;
   /** @internal The document's attachment content (FS-04, XMI storage). */
   readonly storedAttachments: XmiAttachments;
   #uri: string;
@@ -825,6 +833,128 @@ function newResourceSet(store: Store): ResourceSet {
   set.uriConverter.handlers.unshift(store.handler);
   set.resourceFormats.register("*", xmiFormat);
   return set;
+}
+
+/**
+ * Fails for the first partition in `set` that couldn't be read.
+ * @throws EDocumentException EDOC-304 for one that isn't stored, EDOC-301 for one that can't be read as XMI
+ */
+async function checkPartitions(set: ResourceSet, uri: string): Promise<void> {
+  for (const partition of set.resources) {
+    if (partition.errors.length === 0) {
+      continue;
+    }
+    const id = partitionId(partition.uri.toString());
+    if (!(await existsIn(set, partition.uri.toString()))) {
+      throw new EDocumentException(EDocumentError.MISSING_PARTITION, { partition: id, uri: displayName(uri) });
+    }
+    throw new EDocumentException(EDocumentError.UNREADABLE, {
+      uri: displayName(uri),
+      detail: `partition ${id}: ${partition.errors.map((each) => each.message).join("; ")}`,
+    });
+  }
+}
+
+/**
+ * Eviction for a partitioned document (05-browser.md, Eviction): loads partitions as `get` and `getAt` reach them, then
+ * unloads the least recently used ones past the budget. The root's stays, and so does any partition with edits, which
+ * each partition's modification tracking shows: Save isn't offered for partitioned documents, so an edit would be lost.
+ */
+class XmiPartitions implements EDocumentPartitions {
+  readonly budget: number;
+  readonly #document: XmiDocument;
+  readonly #store: TesseraStore;
+  readonly #root: Resource;
+  readonly #lastUsed = new Map<Resource, number>();
+  #clock = 0;
+
+  constructor(document: XmiDocument, store: TesseraStore, budget: number) {
+    this.budget = budget;
+    this.#document = document;
+    this.#store = store;
+    this.#root = store.root.eResource()!;
+    this.#use(this.#root);
+  }
+
+  get loaded(): readonly string[] {
+    return this.#store.loadedPartitions.map((partition) => partition.uri.toString());
+  }
+
+  async get(object: EObject, feature: EStructuralFeature | string): Promise<unknown> {
+    this.#use(object.eResource());
+    const value = await this.#reach(() => this.#store.get(object, feature));
+    const reached = value !== null && typeof value === "object" && "toArray" in value
+      ? (value as { toArray(): unknown[] }).toArray()
+      : [value];
+    const keep = new Set<Resource>();
+    for (const each of reached) {
+      if (isEObject(each)) {
+        keep.add(this.#use(each.eResource()) ?? this.#root);
+      }
+    }
+    this.#evict(keep);
+    return value;
+  }
+
+  async getAt(object: EObject, feature: EStructuralFeature | string, index: number): Promise<EObject> {
+    this.#use(object.eResource());
+    const element = await this.#reach(() => this.#store.getAt(object, feature, index));
+    this.#evict(new Set([this.#use(element.eResource()) ?? this.#root]));
+    return element;
+  }
+
+  /** Runs a load, then fails as Open would for a partition it couldn't read. */
+  async #reach<T>(load: () => Promise<T>): Promise<T> {
+    if (!this.#document.isOpen) {
+      throw new Error("The document is closed");
+    }
+    let result: T;
+    try {
+      result = await load();
+    } catch (e) {
+      await checkPartitions(this.#store.root.eResource()!.resourceSet!, this.#document.uri);
+      throw e;
+    }
+    await checkPartitions(this.#store.root.eResource()!.resourceSet!, this.#document.uri);
+    for (const partition of this.#store.loadedPartitions) {
+      partition.isTrackingModification = true;
+    }
+    return result;
+  }
+
+  /** Marks a partition as just used, and tracks its edits. @returns the partition, if it is one */
+  #use(partition: Resource | null | undefined): Resource | undefined {
+    if (partition === null || partition === undefined || !this.#store.isPartition(partition.uri)) {
+      return undefined;
+    }
+    partition.isTrackingModification = true;
+    this.#lastUsed.set(partition, ++this.#clock);
+    return partition;
+  }
+
+  /**
+   * Unloads the least recently used unedited partitions until no more than the budget are loaded, where it can: never
+   * the root's, one with edits, or one in `keep`, which holds what the call just returned.
+   */
+  #evict(keep: ReadonlySet<Resource>): void {
+    const loaded = this.#store.loadedPartitions;
+    let over = loaded.length - this.budget;
+    const candidates = loaded
+      .filter((partition) => partition !== this.#root && !partition.isModified && !keep.has(partition))
+      .sort((a, b) => (this.#lastUsed.get(a) ?? 0) - (this.#lastUsed.get(b) ?? 0));
+    for (const partition of candidates) {
+      if (over <= 0) {
+        break;
+      }
+      this.#store.unload(partition);
+      this.#lastUsed.delete(partition);
+      over--;
+    }
+  }
+}
+
+function isEObject(value: unknown): value is EObject {
+  return value !== null && typeof value === "object" && typeof (value as EObject).eResource === "function";
 }
 
 /** Whether `uri` exists as `set` reads it: through a Tessera journal's view where one is installed. */

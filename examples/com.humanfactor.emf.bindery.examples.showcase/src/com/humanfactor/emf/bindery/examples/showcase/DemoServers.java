@@ -151,6 +151,13 @@ public final class DemoServers {
 
 	// --- Vellum ---
 
+	/**
+	 * The origins of the browser showcase (examples/showcase-web): its local dev and preview server, and its GitHub
+	 * Pages site. The demo Vellum server answers their requests and sends them change events, so a library shared from
+	 * the desktop opens in the browser and back (WEB-07).
+	 */
+	static final List<String> BROWSER_ORIGINS = List.of("http://localhost:5199", "https://sdybiec.github.io");
+
 	private static AutoCloseable startVellum(Path data) throws Exception {
 		Path blobs = Files.createDirectories(data.resolve("blobs"));
 		String jdbc = "jdbc:h2:file:" + data.resolve("repository").toAbsolutePath() + ";DB_CLOSE_DELAY=0";
@@ -158,12 +165,13 @@ public final class DemoServers {
 		source.setURL(jdbc);
 		source.setUser("sa");
 		source.setPassword("");
-		// Vellum routes /blobs only with a blob store, which attachments need (SH-05).
+		// Vellum routes /blobs only with a blob store, which attachments need (SH-05), and sends change events only
+		// when they're on, which the browser showcase's Out of date notice needs.
 		ServerLauncher.Config.Tuning none = ServerLauncher.Config.Tuning.none();
 		ServerLauncher.Config.Tuning tuning = new ServerLauncher.Config.Tuning(none.rateLimitMax(),
 				none.rateLimitWindowMillis(), none.admissionMaxConcurrent(), none.logLevel(), none.tracingSampleRate(),
-				none.httpProvider(), none.requestTimeoutMillis(), none.eventsEnabled(), none.presenceEnabled(),
-				none.presenceRelay(), none.speculationEnabled(), none.allowedOrigins(), none.uiDir(), blobs.toString(),
+				none.httpProvider(), none.requestTimeoutMillis(), true, none.presenceEnabled(),
+				none.presenceRelay(), none.speculationEnabled(), BROWSER_ORIGINS, none.uiDir(), blobs.toString(),
 				none.region(), none.tenantRegions(), none.projectTenants(), none.operations());
 		ServerLauncher.Config config = new ServerLauncher.Config(DemoServer.VELLUM.port(), 0, -1, jdbc, "sa", "",
 				Map.of(DemoServer.USER, DemoServer.PASSWORD), Set.of(DemoServer.USER), ServerLauncher.Config.Auth.memory(),

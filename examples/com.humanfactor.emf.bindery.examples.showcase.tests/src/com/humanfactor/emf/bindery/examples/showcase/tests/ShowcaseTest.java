@@ -17,6 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -131,6 +134,26 @@ class ShowcaseTest {
 				reopened.close(UnsavedChanges.DISCARD, signedIn(), new BasicMonitor());
 			}
 		}
+	}
+
+	@Test
+	void web07_theDemoVellumServerAnswersTheBrowserShowcase() throws Exception {
+		HttpClient http = HttpClient.newHttpClient();
+		for (String origin : List.of("http://localhost:5199", "https://sdybiec.github.io")) {
+			HttpResponse<Void> answer = http.send(preflight(origin), HttpResponse.BodyHandlers.discarding());
+			assertEquals(origin, answer.headers().firstValue("Access-Control-Allow-Origin").orElse(null),
+					"WEB-07: the browser showcase at " + origin + " may call the demo Vellum server");
+		}
+		HttpResponse<Void> other = http.send(preflight("https://elsewhere.example.com"),
+				HttpResponse.BodyHandlers.discarding());
+		assertFalse(other.headers().firstValue("Access-Control-Allow-Origin").isPresent(),
+				"no other site may call the demo Vellum server");
+	}
+
+	private static HttpRequest preflight(String origin) {
+		return HttpRequest.newBuilder(java.net.URI.create("http://localhost:" + DemoServer.VELLUM.port() + "/projects"))
+				.method("OPTIONS", HttpRequest.BodyPublishers.noBody()).header("Origin", origin)
+				.header("Access-Control-Request-Method", "GET").build();
 	}
 
 	@Test

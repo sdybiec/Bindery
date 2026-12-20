@@ -20,9 +20,9 @@ import {
   EDocumentException,
   inlineContent,
 } from "@humanfactor/bindery-web";
-import { isFileNode } from "@vellum/sapwood";
+import { isFileNode } from "@emf-vellum/sapwood";
 
-/** A server's blob store, as `@vellum/client`'s `transportBlobs` gives it (`BlobTransport`). */
+/** A server's blob store, as `@emf-vellum/client`'s `transportBlobs` gives it (`BlobTransport`). */
 export interface VellumBlobs {
   /** Uploads content and returns the server's SHA-256 of it. */
   putBlob(bytes: Uint8Array): Promise<string>;
@@ -30,7 +30,7 @@ export interface VellumBlobs {
   getBlob(hash: string): Promise<Uint8Array | null>;
 }
 
-/** Content kept on the device by digest, as `@vellum/client`'s `IndexedDbBlobCache` keeps it (`BlobCache`). */
+/** Content kept on the device by digest, as `@emf-vellum/client`'s `IndexedDbBlobCache` keeps it (`BlobCache`). */
 export interface VellumContentStore {
   get(hash: string): Promise<Uint8Array | null>;
   put(hash: string, bytes: Uint8Array): Promise<void>;
@@ -430,7 +430,7 @@ function fileElement(value: EDocumentAttachment): unknown {
   };
 }
 
-/** The operation that adds a value's File node, as `@vellum/client`'s `createFileOps` makes it with no folder. */
+/** The operation that adds a value's File node, as `@emf-vellum/client`'s `createFileOps` makes it with no folder. */
 function createFileOp(value: EDocumentAttachment): unknown {
   return { op: "createDelete", isDelete: false, elements: [fileElement(value)] };
 }

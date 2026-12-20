@@ -10,7 +10,7 @@
 #
 # Builds what Bindery's browser Vellum engine (web-vellum/) needs from Vellum, at the commit
 # releng/vellum-web.ref pins: Vellum's merge engine transpiled to JavaScript (vellum-engine-mergecore), and the
-# @vellum/client, @vellum/testkit and @vellum/sapwood packages, which web-vellum/package.json links by path. Run it
+# @emf-vellum/client, @emf-vellum/testkit and @emf-vellum/sapwood packages, which web-vellum/package.json links by path. Run it
 # once before `npm ci --prefix web-vellum`, and again whenever the pinned commit changes. Needs Java 21, Maven and
 # Node.js 22.18 or later.
 #

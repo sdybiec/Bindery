@@ -1,0 +1,38 @@
+{
+  "name": "@humanfactor/bindery-showcase-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Bindery showcase in the browser: libraries of books edited through Bindery's EDocument API, kept in the browser's storage, a folder the user picks, or the desktop showcase's Vellum server (00-overview.md, Examples).",
+  "license": "EPL-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-timeout=300000 test/*.test.mjs"
+  },
+  "dependencies": {
+    "@emf-sapwood/core": "0.5.0",
+    "@emf-sapwood/edit": "0.5.0",
+    "@emf-sapwood/react": "0.5.0",
+    "@emf-sapwood/storage": "0.5.0",
+    "@emf-sapwood/xmi": "0.5.0",
+    "@humanfactor/bindery-web": "file:../../web",
+    "@humanfactor/bindery-web-vellum": "file:../../web-vellum",
+    "@emf-vellum/client": "file:../../.vellum/vellum-client-web",
+    "@emf-vellum/sapwood": "file:../../.vellum/vellum-sapwood-web",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.5",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "typescript": "^5.5.4",
+    "vite": "^5.4.2"
+  }
+}

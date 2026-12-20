@@ -11,7 +11,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { EObject } from "@emf-sapwood/core";
 import { SetCommand } from "@emf-sapwood/edit";
 import type { EDocument } from "@humanfactor/bindery-web";
-import { MemoryRealtimeServer } from "@vellum/testkit";
+import { MemoryRealtimeServer } from "@emf-vellum/testkit";
 import type { VellumDocument } from "../src/index.ts";
 import { announce, Browser, newServer, registerLibrary, settle } from "./support.ts";
 

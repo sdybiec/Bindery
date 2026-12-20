@@ -1,8 +1,8 @@
 # The Vellum commit Bindery's browser Vellum engine (web-vellum/, 05-browser.md, Vellum engine) builds against.
-# Vellum's JavaScript packages, @vellum/client and @vellum/sapwood, are kept off npm, so releng/vellum-web.sh
+# Vellum's JavaScript packages, @emf-vellum/client and @emf-vellum/sapwood, are kept off npm, so releng/vellum-web.sh
 # builds them, and the engine they run, from this commit into .vellum/, where web-vellum/package.json links
 # them by path. Change it to take a fix from Vellum; if the packages are ever published, web-vellum takes them
 # from the registry and this file goes.
-# Vellum main, with pull request 61 (@vellum/sapwood on Sapwood 0.5.0, calling EClass.eGroupOf again, so
-# web-vellum loads one copy of Sapwood with web/).
-56f072c566a2091dddfda7cb973e2c3aed55a069
+# Vellum main, with pull request 65 (a browser share records the project's metamodel, so a library shared from
+# one browser opens in another, EDOC-201).
+db14eb9e633d8ad4bc547946f22923cad4cc53e5

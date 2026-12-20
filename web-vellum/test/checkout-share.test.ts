@@ -12,7 +12,7 @@ import { type EObject } from "@emf-sapwood/core";
 import { SetCommand } from "@emf-sapwood/edit";
 import { type EDocument, EDocumentException } from "@humanfactor/bindery-web";
 import { copyOf, type VellumDocument } from "../src/index.ts";
-import { Browser, newServer, registerLibrary } from "./support.ts";
+import { Browser, LIBRARY, newServer, registerLibrary } from "./support.ts";
 
 const SERVER = "models.example.com";
 const URI = `vellum://${SERVER}/library/library`;
@@ -117,6 +117,7 @@ describe("Share", () => {
     rename(document, "Published");
     await document.share();
     expect(document.isShared).toBe(true);
+    expect(server.metamodelOf("library")).toBe(LIBRARY);
     expect(document.isSaveNeeded).toBe(false);
     expect(await document.hasPending()).toBe(false);
     expect(hasProject(server)).toBe(true);

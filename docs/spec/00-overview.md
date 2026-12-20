@@ -127,6 +127,18 @@ Bundles use the `com.humanfactor.emf.bindery` prefix. The Maven group ID is `com
 
 Test bundles add `.tests` to the bundle they test. Java packages start with the bundle name.
 
+### Examples
+
+Examples live in `examples/` and use the `com.humanfactor.emf.bindery.examples` prefix. They are built and tested with Bindery, so they follow every API change, but they are never published: not to the p2 repository, not to Maven Central.
+
+| Bundle | Contents |
+| --- | --- |
+| `com.humanfactor.emf.bindery.examples.library` | The Library model (libraries, books with covers and files as attachments, authors), its generated edit code and Bindery editor, and its partition boundaries |
+| `com.humanfactor.emf.bindery.examples.showcase` | The showcase application: its perspective, the Demo Servers view, which runs a Vellum, a CDO and an EMFStore server inside the application on localhost, and the sample libraries it creates on first start |
+| `com.humanfactor.emf.bindery.examples.product` | The showcase product, built for Linux, Windows and macOS with a Java runtime (JustJ); unsigned |
+
+The showcase's tests are in `com.humanfactor.emf.bindery.examples.showcase.tests`.
+
 ### Java types
 
 | Kind | Pattern | Example |

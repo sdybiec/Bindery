@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?pde version="3.5"?>
+<!-- The Bindery showcase (00-overview.md, Examples): Eclipse's IDE application with the showcase, every engine, and a
+     Java runtime from JustJ. Plug-ins the listed ones require are added by the build. -->
+<product name="Bindery Showcase" uid="com.humanfactor.emf.bindery.examples.showcase.product"
+      id="com.humanfactor.emf.bindery.examples.showcase.product" application="org.eclipse.ui.ide.workbench"
+      version="0.1.0.qualifier" type="mixed" includeLaunchers="true" autoIncludeRequirements="true">
+
+   <configIni use="default"/>
+
+   <launcherArgs>
+      <vmArgs>-Xmx2g</vmArgs>
+      <vmArgsMac>-XstartOnFirstThread -Dorg.eclipse.swt.internal.carbon.smallFonts</vmArgsMac>
+   </launcherArgs>
+
+   <launcher name="bindery-showcase">
+      <win useIco="false"/>
+   </launcher>
+
+   <plugins>
+      <plugin id="com.humanfactor.emf.bindery.examples.showcase"/>
+      <plugin id="com.humanfactor.emf.bindery.examples.library"/>
+      <plugin id="com.humanfactor.emf.bindery.core"/>
+      <plugin id="com.humanfactor.emf.bindery.ui"/>
+      <plugin id="com.humanfactor.emf.bindery.engine.xmi"/>
+      <plugin id="com.humanfactor.emf.bindery.engine.vellum"/>
+      <plugin id="com.humanfactor.emf.bindery.engine.vellum.ui"/>
+      <plugin id="com.humanfactor.emf.bindery.engine.cdo"/>
+      <plugin id="com.humanfactor.emf.bindery.engine.cdo.ui"/>
+      <plugin id="com.humanfactor.emf.bindery.engine.cdo.offline" fragment="true"/>
+      <plugin id="com.humanfactor.emf.bindery.engine.emfstore"/>
+      <plugin id="org.eclipse.ui.ide.application"/>
+      <plugin id="org.eclipse.ui.navigator.resources"/>
+      <plugin id="org.eclipse.equinox.launcher"/>
+      <plugin id="org.eclipse.equinox.event"/>
+      <plugin id="org.apache.felix.scr"/>
+   </plugins>
+
+   <features>
+      <feature id="org.eclipse.justj.openjdk.hotspot.jre.full.stripped" installMode="root"/>
+   </features>
+
+   <configurations>
+      <plugin id="org.apache.felix.scr" autoStart="true" startLevel="2"/>
+      <plugin id="org.eclipse.core.runtime" autoStart="true" startLevel="4"/>
+      <plugin id="org.eclipse.equinox.common" autoStart="true" startLevel="2"/>
+      <plugin id="org.eclipse.equinox.event" autoStart="true" startLevel="2"/>
+      <property name="osgi.instance.area.default" value="@user.home/bindery-showcase-workspace"/>
+      <property name="eclipse.product" value="com.humanfactor.emf.bindery.examples.showcase.product"/>
+   </configurations>
+</product>

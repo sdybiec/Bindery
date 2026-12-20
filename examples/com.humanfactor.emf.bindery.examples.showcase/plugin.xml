@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <!-- The showcase product: Eclipse's IDE application, branded, opening the showcase perspective. -->
+   <extension id="product" point="org.eclipse.core.runtime.products">
+      <product application="org.eclipse.ui.ide.workbench" name="%productName">
+         <property name="appName" value="%productName"/>
+         <property name="windowImages" value="icons/bindery_16.png"/>
+         <property name="aboutText" value="%aboutText"/>
+         <property name="aboutImage" value="icons/bindery_16@2x.png"/>
+         <property name="preferenceCustomization" value="plugin_customization.ini"/>
+      </product>
+   </extension>
+
+   <extension point="org.eclipse.ui.perspectives">
+      <perspective id="com.humanfactor.emf.bindery.examples.showcase.perspective" name="%perspectiveName"
+            class="com.humanfactor.emf.bindery.examples.showcase.ShowcasePerspective" icon="icons/bindery_16.png"/>
+   </extension>
+
+   <extension point="org.eclipse.ui.views">
+      <category id="com.humanfactor.emf.bindery.examples.showcase" name="%categoryName"/>
+      <view id="com.humanfactor.emf.bindery.examples.showcase.demoServers" name="%demoServersView"
+            category="com.humanfactor.emf.bindery.examples.showcase"
+            class="com.humanfactor.emf.bindery.examples.showcase.DemoServersView" icon="icons/bindery_16.png"/>
+   </extension>
+
+   <!-- The demo servers start in the background when the showcase starts. -->
+   <extension point="org.eclipse.ui.startup">
+      <startup class="com.humanfactor.emf.bindery.examples.showcase.StartDemoServers"/>
+   </extension>
+
+   <extension point="org.eclipse.ui.commands">
+      <command id="com.humanfactor.emf.bindery.examples.showcase.createSamples" name="%createSamples"
+            description="%createSamplesDescription"/>
+   </extension>
+   <extension point="org.eclipse.ui.handlers">
+      <handler commandId="com.humanfactor.emf.bindery.examples.showcase.createSamples"
+            class="com.humanfactor.emf.bindery.examples.showcase.CreateSamplesHandler"/>
+   </extension>
+   <extension point="org.eclipse.ui.menus">
+      <menuContribution locationURI="menu:org.eclipse.ui.main.menu?after=additions">
+         <menu id="com.humanfactor.emf.bindery.examples.showcase.menu" label="%showcaseMenu">
+            <command commandId="com.humanfactor.emf.bindery.examples.showcase.createSamples"/>
+            <separator name="views" visible="true"/>
+            <command commandId="org.eclipse.ui.views.showView" label="%demoServersView">
+               <parameter name="org.eclipse.ui.views.showView.viewId"
+                     value="com.humanfactor.emf.bindery.examples.showcase.demoServers"/>
+            </command>
+         </menu>
+      </menuContribution>
+   </extension>
+
+   <!-- The EMFStore demo server keeps its files where DemoServers says. -->
+   <extension point="org.eclipse.emf.emfstore.server.locationProvider">
+      <LocationProvider providerClass="com.humanfactor.emf.bindery.examples.showcase.EmfStoreServerLocation"/>
+   </extension>
+</plugin>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<?pde version="3.8"?>
+<!-- The Java runtime the showcase product bundles: JustJ's, added to Bindery's target platform for this module only.
+     Sliced, because JustJ marks its JRE as conflicting with a.jre.javase outside its own builds. -->
+<target name="Bindery showcase Java runtime" sequenceNumber="1">
+  <locations>
+    <location includeAllPlatforms="false" includeConfigurePhase="false" includeMode="slicer" includeSource="false" type="InstallableUnit">
+      <repository location="https://download.eclipse.org/justj/jres/21/updates/release/latest"/>
+      <unit id="org.eclipse.justj.openjdk.hotspot.jre.full.stripped.feature.group" version="0.0.0"/>
+    </location>
+  </locations>
+</target>

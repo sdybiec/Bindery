@@ -90,6 +90,12 @@ To work in Eclipse, import the bundles with File > Import > General > Existing P
 
 After changing the error catalog in `docs/spec/03-errors.md`, regenerate `errors.json`, then the `EDocumentError` enum and its messages and the TypeScript catalog in `web/`, as [tools/README.md](tools/README.md) describes.
 
+### Showcase
+
+The showcase is a small Eclipse application that edits libraries of books with Bindery: the same editor opens, saves and moves them between XMI files and Vellum, CDO and EMFStore servers that it runs itself, on localhost, in its Demo Servers view (sign in as demo / demo). On first start it creates a Showcase project with two libraries: Classics, eight books with their covers as attachments, and Large, 2,000 books written partitioned. Save On... and Open From... move them to and from the servers.
+
+The build writes it, with a Java runtime, to `examples/com.humanfactor.emf.bindery.examples.product/target/products`, as `bindery-showcase-linux.gtk.x86_64.tar.gz`, `bindery-showcase-win32.win32.x86_64.zip` and `bindery-showcase-macosx.cocoa.aarch64.tar.gz`; CI keeps them for two weeks with each build. Unpack one and run `bindery-showcase`. The downloads aren't signed, so macOS and Windows warn before they open them. Its workspace is `bindery-showcase-workspace` in your home folder.
+
 ### Sapwood
 
 Sapwood brings EMF to TypeScript and the browser. Two pieces keep Bindery and Sapwood apps in step (`docs/spec/00-overview.md`, Sapwood):

@@ -70,6 +70,10 @@
     <module>com.humanfactor.emf.bindery.codegen.tests</module>
     <module>com.humanfactor.emf.bindery.codegen.editor.tests</module>
     <module>com.humanfactor.emf.bindery.feature</module>
+    <module>examples/com.humanfactor.emf.bindery.examples.library</module>
+    <module>examples/com.humanfactor.emf.bindery.examples.showcase</module>
+    <module>examples/com.humanfactor.emf.bindery.examples.showcase.tests</module>
+    <module>examples/com.humanfactor.emf.bindery.examples.product</module>
     <module>releng/com.humanfactor.emf.bindery.repository</module>
   </modules>
 

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.0"?>
+
+<!--
+ Copyright (c) 2026 Bindery contributors.
+ 
+ This program and the accompanying materials are made available under the
+ terms of the Eclipse Public License 2.0 which is available at
+ https://www.eclipse.org/legal/epl-2.0/
+ 
+ SPDX-License-Identifier: EPL-2.0
+-->
+
+<plugin>
+
+   <extension point="org.eclipse.emf.ecore.generated_package">
+      <!-- @generated library -->
+      <package
+            uri="http://www.humanfactor.com/bindery/examples/library/1.0.0"
+            class="com.humanfactor.emf.bindery.examples.library.LibraryPackage"
+            genModel="model/library.genmodel"/>
+   </extension>
+
+   <extension point="org.eclipse.emf.edit.itemProviderAdapterFactories">
+      <!-- @generated library -->
+      <factory
+            uri="http://www.humanfactor.com/bindery/examples/library/1.0.0"
+            class="com.humanfactor.emf.bindery.examples.library.provider.LibraryItemProviderAdapterFactory"
+            supportedTypes=
+              "org.eclipse.emf.edit.provider.IEditingDomainItemProvider
+               org.eclipse.emf.edit.provider.IStructuredItemContentProvider
+               org.eclipse.emf.edit.provider.ITreeItemContentProvider
+               org.eclipse.emf.edit.provider.IItemLabelProvider
+               org.eclipse.emf.edit.provider.IItemPropertySource"/>
+   </extension>
+
+   <extension point="org.eclipse.ui.newWizards">
+      <!-- @generated library -->
+      <category
+            id="org.eclipse.emf.ecore.Wizard.category.ID"
+            name="%_UI_Wizard_category"/>
+      <wizard
+            id="com.humanfactor.emf.bindery.examples.library.presentation.LibraryModelWizardID"
+            name="%_UI_LibraryModelWizard_label"
+            class="com.humanfactor.emf.bindery.examples.library.presentation.LibraryModelWizard"
+            category="org.eclipse.emf.ecore.Wizard.category.ID"
+            icon="icons/full/obj16/LibraryModelFile.gif">
+         <description>%_UI_LibraryModelWizard_description</description>
+         <selection class="org.eclipse.core.resources.IResource"/>
+      </wizard>
+   </extension>
+
+   <extension point="org.eclipse.ui.editors">
+      <!-- @generated library -->
+      <editor
+            id="com.humanfactor.emf.bindery.examples.library.presentation.LibraryEditorID"
+            name="%_UI_LibraryEditor_label"
+            icon="icons/full/obj16/LibraryModelFile.gif"
+            extensions="library"
+            class="com.humanfactor.emf.bindery.examples.library.presentation.LibraryEditor"
+            contributorClass="com.humanfactor.emf.bindery.examples.library.presentation.LibraryActionBarContributor">
+      </editor>
+   </extension>
+
+   <extension point="org.eclipse.ui.editors">
+      <!-- @generated bindery -->
+      <editor
+            id="com.humanfactor.emf.bindery.examples.library.presentation.LibraryDocumentEditorID"
+            name="%_UI_LibraryDocumentEditor_label"
+            icon="icons/full/obj16/LibraryModelFile.gif"
+            extensions="library"
+            class="com.humanfactor.emf.bindery.examples.library.presentation.LibraryDocumentEditor"
+            contributorClass="com.humanfactor.emf.bindery.examples.library.presentation.LibraryActionBarContributor"
+            default="true">
+      </editor>
+   </extension>
+
+   <extension point="com.humanfactor.emf.bindery.ui.editors">
+      <!-- @generated bindery -->
+      <editor id="com.humanfactor.emf.bindery.examples.library.presentation.LibraryDocumentEditorID">
+         <contentType nsURI="http://www.humanfactor.com/bindery/examples/library/1.0.0"/>
+      </editor>
+   </extension>
+
+   <!-- FS-03: a library is partitioned, one partition per book (02-engines.md, Partitioning). The GenModel
+        generates books with containmentProxies="true", as partitioning needs. -->
+   <extension point="com.humanfactor.emf.bindery.engine.xmi.partitioning">
+      <contentType nsURI="http://www.humanfactor.com/bindery/examples/library/1.0.0">
+         <boundary eClass="Library" reference="books"/>
+      </contentType>
+   </extension>
+
+</plugin>

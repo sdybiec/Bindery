@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The showcase's tests run in a workbench (the IDE's), as the showcase does, with its demo servers. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.humanfactor.emf</groupId>
+    <artifactId>com.humanfactor.emf.bindery.parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>com.humanfactor.emf.bindery.examples.showcase.tests</artifactId>
+  <packaging>eclipse-test-plugin</packaging>
+  <name>[test-bundle] Bindery Showcase Tests</name>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.eclipse.tycho</groupId>
+        <artifactId>tycho-surefire-plugin</artifactId>
+        <configuration>
+          <useUIHarness>true</useUIHarness>
+          <useUIThread>true</useUIThread>
+          <application>org.eclipse.ui.ide.workbench</application>
+          <!-- StartDemoServers.CREATE_SAMPLES: the tests create the samples themselves. -->
+          <argLine>-Dcom.humanfactor.emf.bindery.examples.showcase.createSamples=false</argLine>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

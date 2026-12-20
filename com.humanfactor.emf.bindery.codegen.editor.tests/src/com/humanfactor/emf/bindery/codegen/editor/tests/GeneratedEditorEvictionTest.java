@@ -217,6 +217,8 @@ class GeneratedEditorEvictionTest {
 		}
 		assertEquals(1, editor.tree().getTree().getItemCount(),
 				"one item at the top, the document, not one per partition: " + labels);
+		assertEquals(uri("Browse.shelf").toString(), editor.tree().getTree().getItem(0).getText(),
+				"the document is labeled with its own URI, not its root partition's file");
 		assertTrue(loadedPartitions() < SECTIONS, "parts were unloaded: " + loadedPartitions() + " loaded");
 		editor.tree().collapseAll();
 		editor.tree().expandAll(); // shows more sections than the budget keeps

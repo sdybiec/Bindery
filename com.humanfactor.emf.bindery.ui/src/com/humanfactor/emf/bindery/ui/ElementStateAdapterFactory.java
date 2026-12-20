@@ -22,6 +22,7 @@ import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.common.notify.Notifier;
 import org.eclipse.emf.common.notify.impl.NotificationImpl;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.edit.provider.DecoratorAdapterFactory;
 import org.eclipse.emf.edit.provider.IChangeNotifier;
@@ -162,6 +163,20 @@ final class ElementStateAdapterFactory extends ComposedAdapterFactory {
 		@Override
 		public Object getImage(Object object) {
 			return decorate(object, super.getImage(object));
+		}
+
+		/**
+		 * The document's root resource is labeled with the document's URI: a partitioned document stores it in
+		 * its root partition, whose file name means nothing to the user (02-engines.md, Partitioning, Editors).
+		 */
+		@Override
+		public String getText(Object object) {
+			EDocument document = ElementStateAdapterFactory.this.document.get();
+			if (object instanceof Resource resource && document != null && document.isOpen()
+					&& resource == document.getRootResource() && !document.getURI().equals(resource.getURI())) {
+				return document.getURI().toString();
+			}
+			return super.getText(object);
 		}
 
 		@Override

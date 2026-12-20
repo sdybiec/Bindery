@@ -13,5 +13,6 @@ Require-Bundle: org.eclipse.emf.common;visibility:=reexport,
  org.eclipse.core.runtime;resolution:=optional
 Export-Package: com.humanfactor.emf.bindery.core,
  com.humanfactor.emf.bindery.core.types,
+ com.humanfactor.emf.bindery.core.types.impl,
  com.humanfactor.emf.bindery.core.internal;x-friends:="com.humanfactor.emf.bindery.core.tests"
 Automatic-Module-Name: com.humanfactor.emf.bindery.core

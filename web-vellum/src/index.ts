@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: EPL-2.0
 
 // Bindery's Vellum engine for browser apps (05-browser.md, Vellum engine): the EDocument API of
-// @humanfactor/bindery-web over a Vellum workspace, through @vellum/sapwood's binding (Vellum ADR 0022).
+// @humanfactor/bindery-web over a Vellum workspace, through @emf-vellum/sapwood's binding (Vellum ADR 0022).
 import { create, type EObject, type EPackage, globalRegistry, type Resource, ResourceSet } from "@emf-sapwood/core";
 import { type CommandStack, EditingDomain } from "@emf-sapwood/edit";
 import {
@@ -26,7 +26,7 @@ import {
   scheme,
   type UnsavedChanges,
 } from "@humanfactor/bindery-web";
-import { type BindableWorkspace, idOf, projectOf, SapwoodBinding } from "@vellum/sapwood";
+import { type BindableWorkspace, idOf, projectOf, SapwoodBinding } from "@emf-vellum/sapwood";
 import {
   type AttachmentsHost,
   MemoryContentStore,
@@ -39,8 +39,8 @@ import {
 export { MemoryContentStore, VellumAttachments, type VellumBlobs, type VellumContent, type VellumContentStore } from "./attachments.ts";
 
 /**
- * The Vellum workspace a document works through: `WorkspaceFacade` from `@vellum/client` has these. Kept structural, as
- * `@vellum/sapwood`'s `BindableWorkspace` is, so this package doesn't load the client itself.
+ * The Vellum workspace a document works through: `WorkspaceFacade` from `@emf-vellum/client` has these. Kept structural, as
+ * `@emf-vellum/sapwood`'s `BindableWorkspace` is, so this package doesn't load the client itself.
  */
 export interface VellumWorkspace extends BindableWorkspace {
   /**
@@ -54,7 +54,11 @@ export interface VellumWorkspace extends BindableWorkspace {
   baseVersion(): Promise<string>;
   /** The operations the server hasn't received, in Vellum's wire form. */
   pending(): Promise<unknown[]>;
-  share(initial: unknown, message?: string): Promise<{ version: string }>;
+  /**
+   * Shares `initial` as the project's first version. `options.metamodel` records the namespace URI of the project's
+   * metamodel, which a later Open reads the project against (EDOC-201).
+   */
+  share(initial: unknown, message?: string, options?: { metamodel?: string }): Promise<{ version: string }>;
   conflicts(): Promise<readonly { local: readonly unknown[]; incoming: readonly unknown[] }[]>;
   resolve(policy: string, options: { withChanges: true }): Promise<{ status: string; changes?: unknown }>;
   /**
@@ -67,13 +71,13 @@ export interface VellumWorkspace extends BindableWorkspace {
 /** What a browser app gives the engine (05-browser.md, Vellum engine). */
 export interface VellumDocumentEngineOptions {
   /**
-   * A new, unopened workspace for a project on a server, as the app builds one with `@vellum/client`: its durable
+   * A new, unopened workspace for a project on a server, as the app builds one with `@emf-vellum/client`: its durable
    * store (IndexedDB in a browser), its connection to the server, and its engine worker. The engine checks it out or
    * shares it. Called once for each document it opens or creates.
    */
   workspace(server: string, project: string): VellumWorkspace | Promise<VellumWorkspace>;
   /**
-   * The namespace URI of the metamodel the server records for a project, as `@vellum/client`'s
+   * The namespace URI of the metamodel the server records for a project, as `@emf-vellum/client`'s
    * `projects.details(project).metamodel` gives it, or null when it records none. Open reads the project against the
    * package registered under it in Sapwood's global registry (EDOC-201).
    */
@@ -81,19 +85,19 @@ export interface VellumDocumentEngineOptions {
   /** The merge policy Update and Sync use: `AbortOnHardConflict` by default, so a conflict is the user's (SH-09). */
   readonly policy?: string;
   /**
-   * Watches a project's version events, as `@vellum/client`'s `VersionEventStream` delivers them, calling `onVersion`
+   * Watches a project's version events, as `@emf-vellum/client`'s `VersionEventStream` delivers them, calling `onVersion`
    * for each, until the returned watch is closed. Without it, documents aren't told of other users' commits.
    */
   watch?(server: string, project: string, onVersion: (event: VersionAnnouncement) => void): VellumWatch;
   /** The branch documents work on, whose announcements count: Vellum's default branch, `trunk`, unless set. */
   readonly branch?: string;
   /**
-   * A server's blob store, as `@vellum/client`'s `transportBlobs` gives it. With it, documents have attachment content
+   * A server's blob store, as `@emf-vellum/client`'s `transportBlobs` gives it. With it, documents have attachment content
    * (SH-05); without it, attachment values travel without their content and `attachments` is undefined.
    */
   blobs?(server: string): VellumBlobs;
   /**
-   * Where a project's attachment content waits on the device, as `@vellum/client`'s `IndexedDbBlobCache` keeps it:
+   * Where a project's attachment content waits on the device, as `@emf-vellum/client`'s `IndexedDbBlobCache` keeps it:
    * `pending` for content the server hasn't received, `cache` for content it has. Without it the engine keeps content
    * in memory, and content saved but not committed is lost when the page goes.
    */
@@ -230,7 +234,7 @@ export class VellumDocumentEngine implements EDocumentEngine {
           throw failure(e, uri, server);
         }
       }
-      await shareAs(workspace, seeded, uri, server, files);
+      await shareAs(workspace, seeded, uri, server, pkg.nsURI, files);
       return this.#bind(uri, server, project, workspace, pkg, options);
     }
     if (await hasLocalCopy(workspace)) {
@@ -666,7 +670,7 @@ export class VellumDocument implements EDocument {
         throw failure(e, uri, server);
       }
     }
-    await shareAs(workspace, this.#binding.resource, uri, server, files);
+    await shareAs(workspace, this.#binding.resource, uri, server, this.#pkg.nsURI, files);
     let binding: SapwoodBinding;
     try {
       binding = await SapwoodBinding.open(newResource(uri), this.#pkg, workspace);
@@ -705,7 +709,7 @@ export class VellumDocument implements EDocument {
     };
     try {
       await workspace.forget();
-      await workspace.share(model, message);
+      await workspace.share(model, message, { metamodel: this.#pkg.nsURI });
     } catch (e) {
       await keepLocal();
       if (kindOf(e) !== "ConflictError") {
@@ -1082,11 +1086,12 @@ async function shareAs(
   resource: Resource,
   uri: string,
   server: string,
+  metamodel: string,
   files: unknown[] = [],
 ): Promise<void> {
   const project = projectOf(resource);
   try {
-    await workspace.share({ elements: [...project.elements, ...files] }, `Shared ${displayName(uri)}`);
+    await workspace.share({ elements: [...project.elements, ...files] }, `Shared ${displayName(uri)}`, { metamodel });
   } catch (e) {
     if (kindOf(e) === "ConflictError") {
       throw new EDocumentException(EDocumentError.ALREADY_EXISTS, { uri: displayName(uri) }, { cause: e });
@@ -1167,7 +1172,7 @@ function toArray(value: unknown): unknown[] {
   return typeof list.toArray === "function" ? list.toArray() : [...(value as Iterable<unknown>)];
 }
 
-/** The EDOC exception for a failure `@vellum/client` reports, by its error kind (05-browser.md, Vellum engine). */
+/** The EDOC exception for a failure `@emf-vellum/client` reports, by its error kind (05-browser.md, Vellum engine). */
 function failure(e: unknown, uri: string, server: string): EDocumentException {
   if (e instanceof EDocumentException) {
     return e;

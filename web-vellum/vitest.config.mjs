@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: EPL-2.0
 import { defineConfig } from "vitest/config";
 
-// @humanfactor/bindery-web and @vellum/sapwood are linked by path, and each has its own copy of Sapwood. Sapwood keeps
+// @humanfactor/bindery-web and @emf-vellum/sapwood are linked by path, and each has its own copy of Sapwood. Sapwood keeps
 // one global package registry and checks classes by identity, so every import of it must reach this package's copy.
 export default defineConfig({
   resolve: { dedupe: ["@emf-sapwood/core", "@emf-sapwood/edit", "@emf-sapwood/xmi", "@emf-sapwood/storage"] },

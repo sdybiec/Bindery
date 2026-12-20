@@ -14,7 +14,7 @@ const createURI = (uri: string) => SapwoodURI.createURI(uri);
 import { SetCommand } from "@emf-sapwood/edit";
 import { type EDocument, EDocumentException } from "@humanfactor/bindery-web";
 import type { VellumDocument } from "../src/index.ts";
-import { Browser, fixture, newServer, registerLibrary } from "./support.ts";
+import { Browser, fixture, LIBRARY, newServer, registerLibrary } from "./support.ts";
 
 const SERVER = "models.example.com";
 const URI = `vellum://${SERVER}/library/library`;
@@ -166,6 +166,14 @@ describe("VellumDocumentEngine", () => {
     const head = JSON.stringify(servers.get(SERVER)!.state("library"));
     expect(head).toContain("Ana's title");
     expect(head).not.toContain("Bob's title");
+  });
+
+  it("EDOC-201 New and Save As... record the project's metamodel, so another browser can open it", async () => {
+    const { ana, servers } = setUp();
+    const { document } = await shared(ana);
+    expect(servers.get(SERVER)!.metamodelOf("library")).toBe(LIBRARY);
+    await document.saveAs(`vellum://${SERVER}/copy/copy`);
+    expect(servers.get(SERVER)!.metamodelOf("copy")).toBe(LIBRARY);
   });
 
   it("Save As... shares a copy as a new project on the same server; another server's URI fails with EDOC-102", async () => {

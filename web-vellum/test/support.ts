@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: EPL-2.0
 
 // Test support for the browser Vellum engine: Vellum's real engine, transpiled to JavaScript, behind both the
-// workspaces and an in-memory Vellum server (@vellum/testkit), with the workspaces built from @vellum/client's own
+// workspaces and an in-memory Vellum server (@emf-vellum/testkit), with the workspaces built from @emf-vellum/client's own
 // parts, as a browser app builds them. Only the network and the worker are replaced: a loopback channel stands for
 // the worker, and the in-memory server for the HTTP one.
 import { readdirSync } from "node:fs";
@@ -26,9 +26,9 @@ import {
   WorkspaceClient,
   workspaceFacade,
   WorkspaceHost,
-} from "@vellum/client";
-import { type EngineBundle, MemoryRealtimeServer, MemoryVellumServer } from "@vellum/testkit";
-import { loadEngineBundle } from "@vellum/testkit/engine";
+} from "@emf-vellum/client";
+import { type EngineBundle, MemoryRealtimeServer, MemoryVellumServer } from "@emf-vellum/testkit";
+import { loadEngineBundle } from "@emf-vellum/testkit/engine";
 import { EDocumentEngines, XmiDocumentEngine } from "@humanfactor/bindery-web";
 import {
   MemoryContentStore,
@@ -111,7 +111,7 @@ export class Browser {
   }
 
   /**
-   * Version events for a server's projects, through @vellum/client's own Realtime and VersionEventStream, over the
+   * Version events for a server's projects, through @emf-vellum/client's own Realtime and VersionEventStream, over the
    * testkit's in-memory realtime server: only the stream ticket's HTTP call is answered here.
    */
   watch(realtime: MemoryRealtimeServer, project: string, onVersion: (event: { branch: string; version: string }) => void) {

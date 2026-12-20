@@ -142,6 +142,8 @@ jobs:
         working-directory: examples/showcase-web
         run: |
           npm ci --no-audit --no-fund
+          # The type check reads web/'s sources through its file: link, with web/'s own dependencies.
+          npm ci --prefix ../../web --no-audit --no-fund
           npm run typecheck
           npm run build
           npm install --no-save --no-audit --no-fund playwright@1

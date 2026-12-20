@@ -234,7 +234,7 @@ export class VellumDocumentEngine implements EDocumentEngine {
           throw failure(e, uri, server);
         }
       }
-      await shareAs(workspace, seeded, uri, server, pkg.nsURI, files);
+      await shareAs(workspace, seeded, uri, server, pkg, files);
       return this.#bind(uri, server, project, workspace, pkg, options);
     }
     if (await hasLocalCopy(workspace)) {
@@ -670,7 +670,7 @@ export class VellumDocument implements EDocument {
         throw failure(e, uri, server);
       }
     }
-    await shareAs(workspace, this.#binding.resource, uri, server, this.#pkg.nsURI, files);
+    await shareAs(workspace, this.#binding.resource, uri, server, this.#pkg, files);
     let binding: SapwoodBinding;
     try {
       binding = await SapwoodBinding.open(newResource(uri), this.#pkg, workspace);
@@ -709,7 +709,7 @@ export class VellumDocument implements EDocument {
     };
     try {
       await workspace.forget();
-      await workspace.share(model, message, { metamodel: this.#pkg.nsURI });
+      await workspace.share(model, message, shareOptions(this.#pkg));
     } catch (e) {
       await keepLocal();
       if (kindOf(e) !== "ConflictError") {
@@ -1081,17 +1081,22 @@ function newResource(uri: string): Resource {
  * Shares `resource` as a project's first version, with the File nodes `files` naming its attachment content (EDOC-103
  * when the server already has the project).
  */
+/** What a share records about the project: its metamodel, the namespace URI of the root's package (EDOC-201). */
+function shareOptions(pkg: EPackage): { metamodel?: string } {
+  return pkg.nsURI === null ? {} : { metamodel: pkg.nsURI };
+}
+
 async function shareAs(
   workspace: VellumWorkspace,
   resource: Resource,
   uri: string,
   server: string,
-  metamodel: string,
+  metamodel: EPackage,
   files: unknown[] = [],
 ): Promise<void> {
   const project = projectOf(resource);
   try {
-    await workspace.share({ elements: [...project.elements, ...files] }, `Shared ${displayName(uri)}`, { metamodel });
+    await workspace.share({ elements: [...project.elements, ...files] }, `Shared ${displayName(uri)}`, shareOptions(metamodel));
   } catch (e) {
     if (kindOf(e) === "ConflictError") {
       throw new EDocumentException(EDocumentError.ALREADY_EXISTS, { uri: displayName(uri) }, { cause: e });

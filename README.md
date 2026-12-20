@@ -96,6 +96,8 @@ The showcase is a small Eclipse application that edits libraries of books with B
 
 The build writes it, with a Java runtime, to `examples/com.humanfactor.emf.bindery.examples.product/target/products`, as `bindery-showcase-linux.gtk.x86_64.tar.gz`, `bindery-showcase-win32.win32.x86_64.zip` and `bindery-showcase-macosx.cocoa.aarch64.tar.gz`; CI keeps them for two weeks with each build. Unpack one and run `bindery-showcase`. The downloads aren't signed, so macOS and Windows warn before they open them. Its workspace is `bindery-showcase-workspace` in your home folder.
 
+The browser showcase (`examples/showcase-web`) edits the same libraries in a web page: it creates the Classics in the browser's own storage, opens libraries from a folder you pick (Chrome and Edge), and, while the desktop showcase runs, opens, commits and updates the libraries on its Vellum server, telling you when someone else commits. GitHub Pages serves it at https://sdybiec.github.io/Bindery/. From there, your browser may ask whether the page may reach devices on your local network before it can reach the desktop showcase's Vellum server; allow it. To run it yourself, build Vellum's JavaScript packages with `releng/vellum-web.sh`, then run `npm ci` and `npm run dev` in `examples/showcase-web` and open http://localhost:5199. Its test, `npm test` there after `npx vite build`, starts its own Vellum server and needs Java 21 and Maven.
+
 ### Sapwood
 
 Sapwood brings EMF to TypeScript and the browser. Two pieces keep Bindery and Sapwood apps in step (`docs/spec/00-overview.md`, Sapwood):

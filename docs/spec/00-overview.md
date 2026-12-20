@@ -139,6 +139,8 @@ Examples live in `examples/` and use the `com.humanfactor.emf.bindery.examples` 
 
 The showcase's tests are in `com.humanfactor.emf.bindery.examples.showcase.tests`.
 
+The browser showcase is `examples/showcase-web`, the npm package `@humanfactor/bindery-showcase-web` (private, never published): a static web app on `web/` and `web-vellum/` (05-browser.md) that edits the same Library model. It keeps libraries in the browser's own storage or a folder the user picks, and reaches Vellum through the Vellum server the desktop showcase runs on localhost, which allows its origins: `http://localhost:5199`, where it runs locally, and `https://sdybiec.github.io`, where GitHub Pages serves it from `main`. Its test runs two browsers that share a library through that server.
+
 ### Java types
 
 | Kind | Pattern | Example |

@@ -134,6 +134,19 @@ jobs:
           releng/vellum-web.sh
           npm ci --prefix web-vellum --no-audit --no-fund
           npm --prefix web-vellum test
+      # The browser showcase (examples/showcase-web, 00-overview.md, Examples) on the same Vellum build: it type
+      # checks and builds, then two browsers share a library through a Vellum server its test starts. Playwright is
+      # installed here rather than kept in its package, so a machine with its own Playwright keeps using that one.
+      - name: The browser showcase
+        if: runner.os == 'Linux'
+        working-directory: examples/showcase-web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run build
+          npm install --no-save --no-audit --no-fund playwright@1
+          npx playwright install --with-deps chromium
+          npm test
       # The showcase (examples/, 00-overview.md, Examples): unsigned downloads with a Java runtime, for trying
       # Bindery. Every build writes all three; Linux's are kept, two weeks.
       - name: Upload the showcase for Linux

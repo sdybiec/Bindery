@@ -3,6 +3,6 @@
 # builds them, and the engine they run, from this commit into .vellum/, where web-vellum/package.json links
 # them by path. Change it to take a fix from Vellum; if the packages are ever published, web-vellum takes them
 # from the registry and this file goes.
-# Vellum pull request branch claude/browser-share-metamodel: a browser share records the project's metamodel,
-# so a library shared from one browser opens in another (EDOC-201). Moves to Vellum main once that pull request merges.
-8fd72c28f707b72b838dd319fed86ab4383d52f5
+# Vellum main, with pull request 65 (a browser share records the project's metamodel, so a library shared from
+# one browser opens in another, EDOC-201).
+db14eb9e633d8ad4bc547946f22923cad4cc53e5

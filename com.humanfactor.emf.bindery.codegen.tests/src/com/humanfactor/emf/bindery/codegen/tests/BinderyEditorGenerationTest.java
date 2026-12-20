@@ -68,6 +68,7 @@ import org.osgi.framework.FrameworkUtil;
 
 import com.humanfactor.emf.bindery.codegen.BinderyGenPackageGeneratorAdapter;
 import com.humanfactor.emf.bindery.codegen.BinderyGeneratorAdapterFactory;
+import com.humanfactor.emf.bindery.core.types.BinderyTypes;
 
 /**
  * Generated editors (01-base-spi.md, Edit and editor code generation; Editors): EMF's generator, with Bindery's
@@ -225,6 +226,42 @@ class BinderyEditorGenerationTest {
 				source);
 		assertTrue(source.contains("public void doRevert()"), "the GenModel has the Revert action");
 		assertTrue(source.contains("parentViewer"), "the editor has several pages");
+
+		List<String> errors = compile("demo", "demo.edit", "demo.editor");
+		assertTrue(errors.isEmpty(), String.join("\n", errors));
+	}
+
+	/**
+	 * FS-04, Modeling: a model whose attribute has the Bindery types package's {@code Attachment} type lists the
+	 * package's GenModel, {@code platform:/plugin/com.humanfactor.emf.bindery.core/model/types.genmodel}, among its
+	 * used gen packages, and its generated code uses {@code BinderyTypesPackage}.
+	 */
+	@Test
+	void fs04_aModelWithAnAttachmentUsesTheTypesGenModelAndCompiles() throws Exception {
+		ResourceSet resourceSet = genModel.eResource().getResourceSet();
+		GenModel types = (GenModel) resourceSet.getResource(
+				URI.createPlatformPluginURI("/com.humanfactor.emf.bindery.core/model/types.genmodel", true), true)
+				.getContents().get(0);
+		GenPackage typesPackage = types.getGenPackages().get(0);
+		assertEquals("com.humanfactor.emf.bindery.core.types.BinderyTypesPackage",
+				typesPackage.getQualifiedPackageInterfaceName());
+		assertEquals(BinderyTypes.NS_URI, typesPackage.getNSURI());
+
+		EPackage library = genModel.getGenPackages().get(0).getEcorePackage();
+		EClass book = (EClass) library.getEClassifier("Book");
+		EAttribute cover = EcoreFactory.eINSTANCE.createEAttribute();
+		cover.setName("cover");
+		cover.setEType(typesPackage.getEcorePackage().getEClassifier("Attachment"));
+		book.getEStructuralFeatures().add(cover);
+		genModel.getUsedGenPackages().add(typesPackage);
+		genModel.reconcile();
+		assertTrue(genModel.validate().getSeverity() < Diagnostic.ERROR, genModel.validate().toString());
+
+		Diagnostic diagnostic = generateEverything();
+		assertTrue(diagnostic.getSeverity() < Diagnostic.ERROR, diagnostic.toString());
+		String packageImpl = read("/demo/src/demo/library/impl/LibraryPackageImpl.java");
+		assertTrue(packageImpl.contains("BinderyTypesPackage.eINSTANCE"), packageImpl);
+		assertTrue(read("/demo/src/demo/library/Book.java").contains("EDocumentAttachment getCover()"));
 
 		List<String> errors = compile("demo", "demo.edit", "demo.editor");
 		assertTrue(errors.isEmpty(), String.join("\n", errors));

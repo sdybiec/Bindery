@@ -6,6 +6,7 @@
    <!-- The Bindery types package (FS-04): the Attachment data type. -->
    <extension point="org.eclipse.emf.ecore.generated_package">
       <package uri="http://www.humanfactor.com/bindery/types/1.0.0"
-            class="com.humanfactor.emf.bindery.core.types.BinderyTypes"/>
+            class="com.humanfactor.emf.bindery.core.types.BinderyTypesPackage"
+            genModel="model/types.genmodel"/>
    </extension>
 </plugin>

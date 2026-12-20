@@ -19,7 +19,7 @@ export default defineConfig({
   // since Sapwood tells model objects by class.
   resolve: {
     dedupe: ["@emf-sapwood/core", "@emf-sapwood/edit", "@emf-sapwood/storage", "@emf-sapwood/xmi", "@emf-sapwood/signals",
-      "@emf-sapwood/react", "@humanfactor/bindery-web", "@emf-vellum/client", "react", "react-dom"],
+      "@emf-sapwood/react", "@humanfactor/bindery-web", "@emf-vellum/client", "@emf-vellum/sapwood", "react", "react-dom"],
   },
   // The Library model and the sample covers are read from the desktop showcase's bundles.
   server: { port: 5199, strictPort: true, fs: { allow: ["../.."] } },

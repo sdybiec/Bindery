@@ -1,12 +1,14 @@
 name: Browser showcase on GitHub Pages
 
 # Publishes the browser showcase (examples/showcase-web, 00-overview.md, Examples) at
-# https://sdybiec.github.io/Bindery/ from main. CI builds and tests it on every change; this only deploys it.
-# Needs Pages turned on for the repository, with GitHub Actions as its source.
+# https://sdybiec.github.io/Bindery/ from main. CI tests it on every change; this builds it as Pages serves it,
+# with only its own packages installed, on pull requests too, and deploys it from main. Needs Pages turned on for
+# the repository, with GitHub Actions as its source.
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -15,7 +17,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: showcase-pages
+  group: showcase-pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -58,6 +60,7 @@ jobs:
           path: examples/showcase-web/dist
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     environment:

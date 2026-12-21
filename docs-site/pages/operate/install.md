@@ -91,7 +91,7 @@ The showcase product,
 is a complete application built on Bindery. It is a useful starting point for your own product file:
 
 - It lists the core, UI, XMI engine, Vellum engine and UI, CDO engine and UI, the CDO offline fragment and the
-  EMFStore engine, and lets the build add the plug-ins they require (`autoIncludeRequirements="true"`).
+  EMFStore engine and UI, and lets the build add the plug-ins they require (`autoIncludeRequirements="true"`).
 - It bundles a Java runtime from JustJ (`org.eclipse.justj.openjdk.hotspot.jre.full.stripped`).
 - It starts `org.apache.felix.scr`, `org.eclipse.equinox.common`, `org.eclipse.equinox.event` and
   `org.eclipse.core.runtime` at fixed start levels.

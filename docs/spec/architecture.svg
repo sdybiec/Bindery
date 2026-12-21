@@ -1,31 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 640" role="img" aria-label="Every engine implements the base SPI; sharable engines add a shared layer" font-family="'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 720" role="img" aria-label="Every engine implements the base SPI; sharable engines add a shared layer" font-family="'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">
   <title>Every engine implements the base SPI; sharable engines add a shared layer</title>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8C95A6"/></marker>
   </defs>
-  <rect width="760" height="640" fill="#FFFFFF"/>
+  <rect width="760" height="720" fill="#FFFFFF"/>
   <text x="24" y="32" font-size="15" font-weight="600" fill="#16213A">Every engine implements the base SPI; sharable engines add a shared layer</text>
 
   <g fill="none" stroke="#8C95A6" stroke-width="1.25">
     <path d="M380 112V144" marker-end="url(#arrow)"/>
-    <path d="M503 304V264" marker-end="url(#arrow)"/>
-    <path d="M134 432V264" marker-end="url(#arrow)"/>
-    <path d="M380 432V392" marker-end="url(#arrow)"/>
-    <path d="M626 432V392" marker-end="url(#arrow)"/>
+    <path d="M503 320V280" marker-end="url(#arrow)"/>
+    <path d="M134 480V280" marker-end="url(#arrow)"/>
+    <path d="M380 480V440" marker-end="url(#arrow)"/>
+    <path d="M626 480V440" marker-end="url(#arrow)"/>
   </g>
   <g fill="#4A5468">
     <text x="388" y="132">calls</text>
-    <text x="511" y="288">extends</text>
-    <text x="142" y="352">extends</text>
-    <text x="388" y="416">extends</text>
-    <text x="634" y="416">extends</text>
+    <text x="511" y="304">extends</text>
+    <text x="142" y="376">extends</text>
+    <text x="388" y="464">extends</text>
+    <text x="634" y="464">extends</text>
   </g>
 
   <rect x="24" y="56" width="712" height="56" rx="8" fill="none" stroke="#8C95A6" stroke-width="1.25"/>
   <text x="380" y="80" text-anchor="middle" font-size="13" font-weight="600" fill="#16213A">Generated editors and application code</text>
   <text x="380" y="96" text-anchor="middle" fill="#4A5468">Use only the base SPI for New, Open, Save, Save As..., Close</text>
 
-  <rect x="24" y="144" width="712" height="120" rx="8" fill="#16213A" fill-opacity="0.06" stroke="#16213A" stroke-width="2"/>
+  <rect x="24" y="144" width="712" height="136" rx="8" fill="#16213A" fill-opacity="0.06" stroke="#16213A" stroke-width="2"/>
   <text x="40" y="168" font-size="13" font-weight="600" fill="#16213A">Base EDocument SPI (every engine)</text>
   <g fill="#16213A">
     <text x="40" y="184">SPI-01 Hierarchical namespace</text>
@@ -33,52 +33,64 @@
     <text x="40" y="216">SPI-03 New, Open, Save, Save As..., Close</text>
     <text x="40" y="232">SPI-04 Formal root resource and root element</text>
     <text x="40" y="248">SPI-05 Cambium model migration</text>
-    <text x="388" y="184">SPI-06 Editing domain with EDocumentCommandStack</text>
-    <text x="388" y="200">SPI-07 Standard persistence error messages</text>
-    <text x="388" y="216">SPI-08 Versioned nsURI as content type</text>
-    <text x="388" y="232">SPI-09 Save On... another engine</text>
-    <text x="388" y="248">SPI-10 Open From... another engine</text>
+    <text x="40" y="264">SPI-06 Editing domain with EDocumentCommandStack</text>
+    <text x="388" y="184">SPI-07 Standard persistence error messages</text>
+    <text x="388" y="200">SPI-08 Versioned nsURI as content type</text>
+    <text x="388" y="216">SPI-09 Save On... another engine</text>
+    <text x="388" y="232">SPI-10 Open From... another engine</text>
+    <text x="388" y="248">SPI-11 Document events</text>
   </g>
 
-  <rect x="270" y="304" width="466" height="88" rx="8" fill="#F4F5F7" stroke="#8C95A6" stroke-width="1.25"/>
-  <text x="286" y="328" font-size="13" font-weight="600" fill="#16213A">Shared engine features (SH-01 to SH-06)</text>
+  <rect x="270" y="320" width="466" height="120" rx="8" fill="#F4F5F7" stroke="#8C95A6" stroke-width="1.25"/>
+  <text x="286" y="344" font-size="13" font-weight="600" fill="#16213A">Shared engine features (SH-01 to SH-09)</text>
   <g fill="#16213A">
-    <text x="286" y="344">SH-01 Sharing and synchronization</text>
-    <text x="286" y="360">SH-02 Conflict detection</text>
-    <text x="286" y="376">SH-03 Client library</text>
-    <text x="516" y="344">SH-04 Metadata in the namespace</text>
-    <text x="516" y="360">SH-05 Blobs and images</text>
-    <text x="516" y="376">SH-06 Near real-time work</text>
+    <text x="286" y="360">SH-01 Sharing and synchronization</text>
+    <text x="286" y="376">SH-02 Conflict detection</text>
+    <text x="286" y="392">SH-03 Client library</text>
+    <text x="286" y="408">SH-04 Metadata in the namespace</text>
+    <text x="286" y="424">SH-05 Blobs and images</text>
+    <text x="516" y="360">SH-06 Near real-time work</text>
+    <text x="516" y="376">SH-07 Sign-in and credentials</text>
+    <text x="516" y="392">SH-08 Element sharing states</text>
+    <text x="516" y="408">SH-09 Resolving conflicts</text>
   </g>
 
   <g fill="none" stroke="#8C95A6" stroke-width="1.25">
-    <rect x="24" y="432" width="220" height="184" rx="8"/>
-    <rect x="270" y="432" width="220" height="184" rx="8"/>
-    <rect x="516" y="432" width="220" height="184" rx="8"/>
+    <rect x="24" y="480" width="220" height="216" rx="8"/>
+    <rect x="270" y="480" width="220" height="216" rx="8"/>
+    <rect x="516" y="480" width="220" height="216" rx="8"/>
+  </g>
+  <g font-size="13" font-weight="600" fill="#16213A">
+    <text x="36" y="504">Filesystem</text>
+    <text x="282" y="504">Offline sharable</text>
+    <text x="528" y="504">Online sharable</text>
+  </g>
+  <g fill="#4A5468">
+    <text x="36" y="520">XMI</text>
+    <text x="282" y="520">Vellum, EMFStore, CDO offline</text>
+    <text x="528" y="520">CDO</text>
   </g>
   <g fill="#16213A">
-    <text x="36" y="456" font-size="13" font-weight="600">Filesystem (XMI)</text>
-    <text x="36" y="472">FS-01 Native XMI serialization</text>
-    <text x="36" y="488">FS-02 Default and required</text>
-    <text x="36" y="504">FS-03 Tessera partitioning</text>
-    <text x="36" y="520">FS-04 Blobs and images</text>
-
-    <text x="282" y="456" font-size="13" font-weight="600">Offline (Vellum, EMFStore)</text>
-    <text x="282" y="472">OFF-01 Checkout, Commit, Sync</text>
-    <text x="282" y="488">OFF-02 Conflict merge</text>
-    <text x="282" y="504">OFF-03 Workspaces, projects</text>
-    <text x="282" y="520">OFF-04 Auth and access control</text>
-    <text x="282" y="536">OFF-05 Versions and history</text>
-    <text x="282" y="552">OFF-06 Offline-first clients</text>
-    <text x="282" y="568">OFF-07 Own large-model handling</text>
-
-    <text x="528" y="456" font-size="13" font-weight="600">Online sharable (CDO)</text>
-    <text x="528" y="472">ON-01 Transactions</text>
-    <text x="528" y="488">ON-02 Conflicting commits refused</text>
-    <text x="528" y="504">ON-03 Live change notification</text>
-    <text x="528" y="520">ON-04 On-demand loading</text>
-    <text x="528" y="536">ON-07 Sessions and views</text>
-    <text x="528" y="552">ON-08 Auth and access control</text>
-    <text x="528" y="568">ON-09 Commit and Rollback</text>
+    <text x="36" y="540">FS-01 Native XMI serialization</text>
+    <text x="36" y="556">FS-02 Default and required</text>
+    <text x="36" y="572">FS-03 Tessera partitioning</text>
+    <text x="36" y="588">FS-04 Blobs and images</text>
+    <text x="282" y="540">OFF-01 Checkout, Commit, Sync</text>
+    <text x="282" y="556">OFF-02 Conflict merge</text>
+    <text x="282" y="572">OFF-03 Workspaces, projects</text>
+    <text x="282" y="588">OFF-04 Auth and access control</text>
+    <text x="282" y="604">OFF-05 Versions and history</text>
+    <text x="282" y="620">OFF-06 Offline-first clients</text>
+    <text x="282" y="636">OFF-07 Own large-model handling</text>
+    <text x="528" y="540">ON-01 Transactions</text>
+    <text x="528" y="556">ON-02 Conflicting commits refused</text>
+    <text x="528" y="572">ON-03 Live change notification</text>
+    <text x="528" y="588">ON-04 On-demand loading</text>
+    <text x="528" y="604">ON-05 Server-side queries</text>
+    <text x="528" y="620">ON-06 History and branches</text>
+    <text x="528" y="636">ON-07 Sessions and views</text>
+    <text x="528" y="652">ON-08 Auth and access control</text>
+    <text x="528" y="668">ON-09 Commit and Rollback</text>
+    <text x="528" y="684">ON-10 Element locks</text>
   </g>
 </svg>

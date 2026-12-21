@@ -29,6 +29,7 @@
       <plugin id="com.humanfactor.emf.bindery.engine.cdo.ui"/>
       <plugin id="com.humanfactor.emf.bindery.engine.cdo.offline" fragment="true"/>
       <plugin id="com.humanfactor.emf.bindery.engine.emfstore"/>
+      <plugin id="com.humanfactor.emf.bindery.engine.emfstore.ui"/>
       <plugin id="org.eclipse.ui.ide.application"/>
       <plugin id="org.eclipse.ui.navigator.resources"/>
       <plugin id="org.eclipse.equinox.launcher"/>

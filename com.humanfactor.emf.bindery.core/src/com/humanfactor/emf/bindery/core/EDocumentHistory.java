@@ -24,21 +24,21 @@ public interface EDocumentHistory {
 	/**
 	 * @return each commit that added, changed or deleted an element of the document, newest first: on the
 	 *         document's branch and, before that branch was created, on the branches it came from
-	 * @throws EDocumentException EDOC-602 if the server can't be reached
+	 * @throws EDocumentException EDOC-602 (CDO) or EDOC-601 (EMFStore) if the server can't be reached
 	 */
 	List<EDocumentCommit> getCommits(Monitor monitor) throws EDocumentException;
 
 	/**
 	 * @return each commit that added or changed {@code element} itself, not its contents, newest first; empty for an
 	 *         element not in the document
-	 * @throws EDocumentException EDOC-602 if the server can't be reached
+	 * @throws EDocumentException EDOC-602 (CDO) or EDOC-601 (EMFStore) if the server can't be reached
 	 */
 	List<EDocumentCommit> getCommits(EObject element, Monitor monitor) throws EDocumentException;
 
 	/**
 	 * @return the document's elements that {@code commit} added or changed, as they are now; elements deleted since
 	 *         are left out
-	 * @throws EDocumentException EDOC-602 if the server can't be reached
+	 * @throws EDocumentException EDOC-602 (CDO) or EDOC-601 (EMFStore) if the server can't be reached
 	 */
 	List<EObject> getChanged(EDocumentCommit commit, Monitor monitor) throws EDocumentException;
 
@@ -47,7 +47,7 @@ public interface EDocumentHistory {
 	 *
 	 * @param commit  one of {@link #getCommits}
 	 * @param options as for Open; {@link EDocument#OPTION_READ_ONLY} is implied
-	 * @throws EDocumentException EDOC-602 if the server can't be reached
+	 * @throws EDocumentException EDOC-602 (CDO) or EDOC-601 (EMFStore) if the server can't be reached
 	 */
 	EDocument open(EDocumentCommit commit, Map<String, ?> options, Monitor monitor) throws EDocumentException;
 

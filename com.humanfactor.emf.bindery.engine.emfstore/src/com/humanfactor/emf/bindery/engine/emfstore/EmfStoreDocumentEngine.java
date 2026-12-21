@@ -55,6 +55,7 @@ import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutExcept
 import org.eclipse.emf.emfstore.internal.server.exceptions.UnknownSessionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
+import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
@@ -112,6 +113,8 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	private final Supplier<XmiUpgrading> upgrading;
 	private final Map<String, Server> servers = new HashMap<>();
 	private final Map<URI, EmfStoreDocument> openDocuments = new HashMap<>();
+	/** Documents showing a past version (ON-06), which Open never returns: they share their URI with the project's. */
+	private final Set<EmfStoreDocument> pastDocuments = new LinkedHashSet<>();
 	private final Set<URI> serverRoots = new LinkedHashSet<>();
 	/** The user name last used on each server (SH-07), to offer when it asks again. */
 	private final Map<String, String> lastUsers = new HashMap<>();
@@ -575,6 +578,62 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	}
 
 	/**
+	 * Opens a second document, read-only, showing the project as {@code version} left it (ON-06): EMFStore fetches
+	 * that version's state into a project outside the client workspace, so nothing is written to disk and Open of
+	 * the same URI still returns the document showing the local copy. A state stored under an older version of the
+	 * metamodel is shown upgraded, without asking, as for any read-only Open (SPI-05).
+	 *
+	 * @throws EDocumentException EDOC-101 if the server no longer holds the project; EDOC-501, EDOC-502, EDOC-503,
+	 *                            EDOC-601 or EDOC-603 if the server can't be used; EDOC-301 otherwise
+	 */
+	EmfStoreDocument openPast(EmfStoreAddress address, ESPrimaryVersionSpec version, Map<String, ?> options,
+			Monitor monitor) throws EDocumentException {
+		Server server = signIn(address, options);
+		registerVersions();
+		ESLocalProject past;
+		try {
+			ESRemoteProject remote = server.remoteProject(address.id());
+			if (remote == null) {
+				throw diagnostic(EDocumentError.NOT_FOUND, address.toURI()).toException();
+			}
+			past = remote.fetch(remote.getProjectName(), server.session, version, progress(monitor));
+		} catch (ESException | RuntimeException e) {
+			throw failure(e, address, EDocumentError.UNREADABLE, "read");
+		}
+		if (past.getModelElements().isEmpty()) {
+			throw diagnostic(EDocumentError.MISSING_ROOT, address.toURI()).toException();
+		}
+		EObject root = past.getModelElements().get(0);
+		XmiUpgrading.Upgrade upgrade = upgradeFor(root.eClass().getEPackage().getNsURI(), address, options, true);
+		EmfStoreDocument document = new EmfStoreDocument(this, address, past, options, true);
+		document.showPast();
+		if (upgrade != null) {
+			document.showUpgraded(upgrade, false, monitor);
+		}
+		synchronized (this) {
+			pastDocuments.add(document);
+		}
+		return document;
+	}
+
+	/**
+	 * @return the open document, current or past (ON-06), whose project holds {@code element}; or null
+	 */
+	synchronized EmfStoreDocument documentOf(EObject element) {
+		for (EmfStoreDocument document : openDocuments.values()) {
+			if (document.holds(element)) {
+				return document;
+			}
+		}
+		for (EmfStoreDocument document : pastDocuments) {
+			if (document.holds(element)) {
+				return document;
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * @return the upgrade from {@code nsURI} to this application's version, after asking (EDOC-202) unless the
 	 *         document opens read-only; or null if none is needed
 	 * @throws EDocumentException EDOC-204 if the version is newer than any the upgraders know; EDOC-202 if the user
@@ -611,7 +670,11 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		for (EmfStoreDocument document : new ArrayList<>(openDocuments.values())) {
 			document.dispose();
 		}
+		for (EmfStoreDocument document : new ArrayList<>(pastDocuments)) {
+			document.dispose();
+		}
 		openDocuments.clear();
+		pastDocuments.clear();
 		servers.clear();
 		if (poller != null) {
 			poller.shutdownNow();
@@ -634,11 +697,13 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 
 	synchronized void moved(URI from, EmfStoreDocument document) {
 		openDocuments.remove(from, document);
+		pastDocuments.remove(document);
 		opened(document);
 	}
 
 	synchronized void closed(EmfStoreDocument document) {
 		openDocuments.remove(document.getURI(), document);
+		pastDocuments.remove(document);
 	}
 
 	synchronized boolean isOpen(URI uri) {

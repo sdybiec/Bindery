@@ -185,9 +185,9 @@ Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore en
 | Close, Discard | Releases the copy without writing it (`close()`); the local copy keeps the last save, with its changes pending |
 | Checkout | Checks out a model from the server into the local workspace and opens it (`checkout`). A local copy already there is replaced after asking (EDOC-103) |
 | Share | Publishes a document that exists only locally to the server as its project's first version (`share`), with its attachment content. If the server already has the project, asks (EDOC-103), then commits the document as that project's next version. Commit, Update and Sync of a document that isn't shared fail with EDOC-706 |
-| Commit | Saves, then sends the pending changes as a new version (`commit`); a stale base is rejected, and the user runs Update first |
+| Commit | Saves, then sends the pending changes as a new version (`commit`), with the comment `EDocument.OPTION_COMMIT_COMMENT` gives, from the action's options or else the document's, or "Committed by Bindery"; a stale base is rejected, and the user runs Update first |
 | Update | Brings in the server's newer versions (`update`); a conflict leaves the copy untouched and lists the conflicts to resolve (SH-09) |
-| Sync | Update, then Commit, while the server holds the project (`sync`) |
+| Sync | Update, then Commit, while the server holds the project (`sync`), with Commit's comment |
 
 **Element state (SH-08).** The engine works out each element's state from the operations the server hasn't received, saved or not: an element a pending operation created is `NEW`, one a pending operation changed is `CHANGED`, and the rest are `CLEAN`, so states survive Save, Close and Open and clear on Commit. An element the last Update or Sync conflicted over is `CONFLICT` until the conflicts are resolved or the copy moves on (Commit, Update, Sync); this isn't kept with the local copy, so after Close and Open the next Update finds the conflicts again. An element is never `NOT_LOADED`, because the engine loads the whole model.
 

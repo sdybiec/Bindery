@@ -65,7 +65,7 @@ Edits made since the last Save are lost if the application stops without closing
 | --- | --- | --- | --- |
 | `VellumDocumentEngine.OPTION_CHECKOUT_ON_OPEN` | `Boolean` | `true` | With `false`, Open of a project with no local copy fails with EDOC-108, and your application calls `checkout` |
 | `VellumDocumentEngine.OPTION_SHARE_ON_NEW` | `Boolean` | `true` | With `false`, New makes a project in the local workspace only. Commit, Update and Sync fail with EDOC-706 until `share` publishes it |
-| `EDocument.OPTION_COMMIT_COMMENT` | `String` | none | The comment Commit and Sync record with the new version |
+| `EDocument.OPTION_COMMIT_COMMENT` | `String` | "Committed by Bindery" | The comment Commit and Sync record with the new version; given to Open, it is the document's default |
 | `EDocument.OPTION_CREDENTIAL_PROVIDER` | `EDocumentCredentialProvider` | none | Answers the server's sign-in (SH-07); without one, a server that asks fails with EDOC-501 |
 
 The two engine options work for one call, or for every call when you set them on the engine with `setCheckoutOnOpen` and `setShareOnNew`. Most applications leave both on and need no Checkout or Share commands.

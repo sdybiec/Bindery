@@ -469,7 +469,8 @@ public final class VellumDocument implements EDocument {
 		upload();
 		CommitResult result;
 		try {
-			result = onServer(() -> handle.commit("Committed by Bindery"));
+			String comment = comment(options);
+			result = onServer(() -> handle.commit(comment));
 		} catch (RuntimeException e) {
 			throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
 		}
@@ -535,6 +536,18 @@ public final class VellumDocument implements EDocument {
 	}
 
 	/**
+	 * @return the comment the commit records (ON-06, Commit comments): {@link EDocument#OPTION_COMMIT_COMMENT} from
+	 *         the action's options, else from the options the document was opened with, else "Committed by Bindery"
+	 */
+	private String comment(Map<String, ?> options) {
+		Object comment = options == null ? null : options.get(OPTION_COMMIT_COMMENT);
+		if (comment == null) {
+			comment = this.options.get(OPTION_COMMIT_COMMENT);
+		}
+		return comment instanceof String s && !s.isBlank() ? s : "Committed by Bindery";
+	}
+
+	/**
 	 * Sync (OFF-01): Update, then Commit, while the server holds the project.
 	 *
 	 * @throws EDocumentException EDOC-702 on conflicts, with nothing committed; otherwise as {@link #commit}
@@ -548,7 +561,8 @@ public final class VellumDocument implements EDocument {
 		SyncResult result;
 		try {
 			// The policy-taking sync merges changes that don't conflict; the plain one reports any divergence as one.
-			result = onServer(() -> handle.sync("Committed by Bindery", EmfWorkspaceProject.DEFAULT_MERGE_POLICY));
+			String comment = comment(options);
+			result = onServer(() -> handle.sync(comment, EmfWorkspaceProject.DEFAULT_MERGE_POLICY));
 		} catch (MergeAbortedException e) {
 			throw mergeNeeded(e);
 		} catch (RuntimeException e) {

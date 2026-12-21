@@ -86,7 +86,7 @@ xvfb-run -a mvn clean verify
 
 The build also writes a p2 repository of Bindery's bundles to `releng/com.humanfactor.emf.bindery.repository/target/repository`, for applications that build against Bindery from source. Its feature, `com.humanfactor.emf.bindery.feature`, installs the core, the UI, the XMI engine, and the CDO engine with its UI. The repository also has bundles that applications install on their own: the CDO engine's offline mode, and the EMFStore engine with its Cambium migrator, which take EMFStore 1.9.0's client from EMFStore's own site (`https://download.eclipse.org/emfstore/releases_19/190`).
 
-To work in Eclipse, import the bundles with File > Import > General > Existing Projects into Workspace, then open `releng/bindery.target` and click "Set as Active Target Platform". Each project's `.classpath` and `.settings` pin it to Java 21 and UTF-8 source; Tycho compiles with the same settings.
+To work in Eclipse, import the bundles with File > Import > General > Existing Projects into Workspace, then open `releng/bindery.target` and click "Set as Active Target Platform". Each project's `.classpath` and `.settings` pin it to Java 21 and UTF-8 source; Tycho compiles with the same settings. CI checks that every bundle the Maven build has also has these files (`tools/check_eclipse_projects.py`).
 
 After changing the error catalog in `docs/spec/03-errors.md`, regenerate `errors.json`, then the `EDocumentError` enum and its messages and the TypeScript catalog in `web/`, as [tools/README.md](tools/README.md) describes.
 

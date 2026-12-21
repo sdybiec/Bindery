@@ -38,6 +38,10 @@ jobs:
       # (00-overview.md, Maven Central). central.yml also checks those artifacts are on Central.
       - name: Maven Central bundles map their requirements
         run: python3 -I releng/central/pom.py check
+      # Eclipse imports a bundle only by its .project, and compiles it from .classpath (README, Building): every
+      # plug-in the Maven build has must have both, matching what Tycho compiles.
+      - name: Every bundle imports into Eclipse
+        run: python3 -I tools/check_eclipse_projects.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

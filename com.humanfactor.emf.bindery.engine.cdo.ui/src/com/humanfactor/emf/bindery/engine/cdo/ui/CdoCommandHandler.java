@@ -30,11 +30,14 @@ import com.humanfactor.emf.bindery.ui.dialogs.EDocumentDialogs;
  */
 public abstract class CdoCommandHandler extends AbstractHandler {
 
-	/** Commit: the same as Save (02-engines.md, CDO engine). */
+	/**
+	 * Commit: the same as Save online (02-engines.md, CDO engine); offline, it also sends changes saved in the local
+	 * copy and not yet committed (OFF-01), so it runs whenever {@link CdoDocument#isCommitNeeded()}.
+	 */
 	public static final class Commit extends CdoCommandHandler {
 		@Override
 		void run(CdoDocument document, Shell shell) throws EDocumentException {
-			if (document.isSaveNeeded()) {
+			if (document.isCommitNeeded()) {
 				document.commit(null, null);
 			}
 		}

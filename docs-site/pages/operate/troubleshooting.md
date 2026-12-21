@@ -31,9 +31,10 @@ source is `com.humanfactor.emf.bindery.core` and whose code is the catalog numbe
 | `getRecovery()` | The recovery on offer, filled in |
 | `getValues()` | The values that filled the message, such as `server` or `seconds` |
 
-**Logs.** Bindery reports failures to the caller and doesn't write them to the Eclipse Error Log itself. If you need
-failures in a log, ask the application's developers to log the diagnostic's fields above. A few things are only
-logged:
+**Logs.** Every failure Bindery's UI shows in an error dialog is also written to the Eclipse Error Log, as an error
+whose message starts with its code ("EDOC-402 Orders is read-only.") and whose details are the dialog's: the
+document's URI, the code, the recovery and the cause. The engines themselves don't log; an application that handles
+failures without Bindery's dialogs logs them with `EDocumentDialogs.log`. A few things are only logged:
 
 - An engine that can't be registered, because another already owns its URI scheme, is logged through Java's
   `System.Logger` as "Bindery engine '...' was not registered".

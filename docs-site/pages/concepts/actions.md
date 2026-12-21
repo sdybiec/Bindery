@@ -54,7 +54,7 @@ Vellum, EMFStore and the CDO engine's offline mode keep a local copy of each doc
 | Update | Brings the server's newer changes into the local copy |
 | Sync | Runs Update, then Commit |
 
-The online CDO engine adds Commit and Rollback for its transaction. These actions are methods of each engine's document type, such as `VellumDocument.commit(options, monitor)`. The Vellum and CDO engines' UI bundles add them to the File menu and the Bindery toolbar; the EMFStore engine has no UI bundle yet, so an application calls them itself.
+The online CDO engine adds Commit and Rollback for its transaction. These actions are methods of each engine's document type, such as `VellumDocument.commit(options, monitor)`. The Vellum, EMFStore and CDO engines' UI bundles add them to the File menu and the Bindery toolbar.
 
 By default Open checks a document out when there's no local copy, and New shares the new document, so most applications never call Checkout or Share. [Sharing and conflicts](../guides/sharing-and-conflicts.md) explains Commit, Update and conflicts; the engine guides give each engine's exact mapping.
 

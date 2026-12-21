@@ -13,7 +13,9 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -51,15 +53,24 @@ import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictException;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
+import org.eclipse.emf.emfstore.internal.common.model.ModelFactory;
+import org.eclipse.emf.emfstore.internal.common.model.Project;
+import org.eclipse.emf.emfstore.internal.server.model.impl.api.ESHistoryInfoImpl;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.HistoryInfo;
+import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
 import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflictSet;
+import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.ESConflictSet;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 import org.eclipse.emf.emfstore.server.model.ESChangePackage;
+import org.eclipse.emf.emfstore.server.model.ESHistoryInfo;
+import org.eclipse.emf.emfstore.server.model.query.ESHistoryQuery;
+import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.eclipse.core.runtime.IProgressMonitor;
 
@@ -67,6 +78,8 @@ import com.humanfactor.emf.bindery.core.AdapterFactoryProvider;
 import com.humanfactor.emf.bindery.core.BasicEDocumentCommandStack;
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentAttachments;
+import com.humanfactor.emf.bindery.core.EDocumentCommit;
+import com.humanfactor.emf.bindery.core.EDocumentHistory;
 import com.humanfactor.emf.bindery.core.EDocumentConflict;
 import com.humanfactor.emf.bindery.core.EDocumentConflicts;
 import com.humanfactor.emf.bindery.core.EDocumentCommandStack;
@@ -115,6 +128,9 @@ public final class EmfStoreDocument implements EDocument {
 	private AdapterFactoryEditingDomain.EditingDomainProvider domainProvider;
 	private final EmfStoreAttachments attachments;
 	private final Conflicts conflictsView = new Conflicts();
+	private final History history = new History();
+	/** Whether the document shows a past version of its project (ON-06), from {@link EDocumentHistory#open}. */
+	private boolean past;
 	private final EDocumentListeners<EDocumentListener> listeners = new EDocumentListeners<>();
 	private boolean open = true;
 	/** The number of operations recorded when the local copy was last saved. */
@@ -344,6 +360,16 @@ public final class EmfStoreDocument implements EDocument {
 	}
 
 	/**
+	 * History (ON-06, OFF-05): the server's versions of the project, up to the one the local copy is based on. Null
+	 * for a closed document, for a document never shared, whose project the server doesn't hold yet, and for a
+	 * read-only document showing an upgraded copy (SPI-05), whose elements aren't the project's.
+	 */
+	@Override
+	public EDocumentHistory getHistory() {
+		return open && upgradedCopy == null && project.isShared() ? history : null;
+	}
+
+	/**
 	 * Save (SPI-03): writes the local copy and the operations it holds that the server hasn't received; commits
 	 * nothing, so it works without the server. Attachment content the model uses is handed to EMFStore first (SH-05).
 	 *
@@ -398,6 +424,7 @@ public final class EmfStoreDocument implements EDocument {
 		upgradedCopy = null;
 		temporaryCopy = false;
 		readOnly = false;
+		past = false;
 		copy.handOver();
 		project = copy.project;
 		address = copy.address;
@@ -527,13 +554,17 @@ public final class EmfStoreDocument implements EDocument {
 	/**
 	 * Update (OFF-01): brings in the server's newer versions and saves the local copy. Listeners hear
 	 * {@code updating} before the first change is applied and {@code updated} after the last (SPI-11). A conflict
-	 * with pending changes leaves the copy untouched and fails with EDOC-702.
+	 * with pending changes leaves the copy untouched and fails with EDOC-702. A document showing a past version
+	 * (ON-06) stays at it: Update does nothing.
 	 *
 	 * @throws EDocumentException EDOC-702 on conflicts; EDOC-706 if the document was never shared; EDOC-501,
 	 *                            EDOC-502, EDOC-503, EDOC-601 or EDOC-603; EDOC-301 otherwise
 	 */
 	public void update(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkOpen();
+		if (past) {
+			return; // a document showing a past version stays at it (ON-06)
+		}
 		checkShared();
 		connect(options);
 		receive(monitor, null);
@@ -632,7 +663,7 @@ public final class EmfStoreDocument implements EDocument {
 		if (states == null || statesAt != count) {
 			states = new HashMap<>();
 			AbstractChangePackage pending = space().getLocalChangePackage();
-			for (int i = 0; i < pending.size(); i++) {
+			for (int i = 0; pending != null && i < pending.size(); i++) {
 				record(pending.get(i));
 			}
 			statesAt = count;
@@ -681,6 +712,17 @@ public final class EmfStoreDocument implements EDocument {
 	}
 
 	// --- For the engine ---
+
+	/** Marks the document as showing a past version (ON-06): read-only, and Update leaves it where it is. */
+	void showPast() {
+		past = true;
+		readOnly = true;
+	}
+
+	/** @return whether the document is open and its project holds {@code element} */
+	boolean holds(EObject element) {
+		return open && element != null && project.contains(element);
+	}
 
 	EmfStoreAddress address() {
 		return address;
@@ -763,8 +805,10 @@ public final class EmfStoreDocument implements EDocument {
 		return ((ESLocalProjectImpl) project).toInternalAPI();
 	}
 
+	/** The operations the server hasn't received; none for a past version (ON-06), which records none. */
 	private int operationCount() {
-		return space().getLocalChangePackage().size();
+		AbstractChangePackage pending = space().getLocalChangePackage();
+		return pending == null ? 0 : pending.size();
 	}
 
 	/** Writes the local copy, and marks the document saved. */
@@ -1060,6 +1104,246 @@ public final class EmfStoreDocument implements EDocument {
 			stack().flush();
 			keep();
 			forgetSharing();
+		}
+	}
+
+	/**
+	 * History (ON-06, OFF-05), from the server's versions of the project (02-engines.md, EMFStore engine, History).
+	 * Every version changes the project, which is the document, so each is a commit: from the version the local copy
+	 * is based on back to the first, the one Share or New created. A commit's ID is its version number.
+	 */
+	private final class History implements EDocumentHistory {
+
+		@Override
+		public List<EDocumentCommit> getCommits(Monitor monitor) throws EDocumentException {
+			List<EDocumentCommit> result = new ArrayList<>();
+			for (HistoryInfo info : infos(false, monitor)) {
+				result.add(commit(info));
+			}
+			return result;
+		}
+
+		/**
+		 * The versions whose operations created {@code element} or changed one of its features. The first version
+		 * holds the project as it was shared, with no operations, so it added each element no later version created.
+		 */
+		@Override
+		public List<EDocumentCommit> getCommits(EObject element, Monitor monitor) throws EDocumentException {
+			checkOpen();
+			String id = committedId(element);
+			if (id == null) {
+				return List.of();
+			}
+			List<EDocumentCommit> result = new ArrayList<>();
+			boolean created = false;
+			HistoryInfo first = null;
+			for (HistoryInfo info : infos(true, monitor)) {
+				if (isFirst(info)) {
+					first = info;
+					continue;
+				}
+				Set<String> added = new HashSet<>();
+				Set<String> changed = new LinkedHashSet<>();
+				collect(info, added, changed);
+				created |= added.contains(id);
+				if (added.contains(id) || changed.contains(id)) {
+					result.add(commit(info));
+				}
+			}
+			if (!created && first != null) {
+				result.add(commit(first));
+			}
+			return result;
+		}
+
+		@Override
+		public List<EObject> getChanged(EDocumentCommit commit, Monitor monitor) throws EDocumentException {
+			checkOpen();
+			int number = number(commit);
+			Set<String> ids = new LinkedHashSet<>();
+			if (number == 0) {
+				// The project as it was shared: every element now in the document that no later version created.
+				Set<String> later = new HashSet<>();
+				for (HistoryInfo info : infos(true, monitor)) {
+					if (!isFirst(info)) {
+						collect(info, later, new HashSet<>());
+					}
+				}
+				Project internal = space().getProject();
+				for (var contents = EcoreUtil.<EObject>getAllContents(internal.getModelElements(), false); contents
+						.hasNext();) {
+					EObject element = contents.next();
+					ModelElementId id = internal.getModelElementId(element);
+					if (id != null && !later.contains(id.getId())
+							&& getObjectState(element) != EDocumentObjectState.NEW) {
+						ids.add(id.getId());
+					}
+				}
+			} else {
+				ESPrimaryVersionSpec version = version(number);
+				for (HistoryInfo info : query(version, 0, true, monitor)) {
+					if (info.getPrimarySpec().getIdentifier() == number) {
+						collect(info, ids, ids);
+					}
+				}
+			}
+			List<EObject> result = new ArrayList<>();
+			for (String id : ids) {
+				EObject element = element(EmfStoreDocument.this, id);
+				if (element != null) {
+					result.add(element);
+				}
+			}
+			return result;
+		}
+
+		/**
+		 * Fetches the version's state from the server into a project outside the client workspace, and opens it
+		 * read-only; Open of the same URI still returns this document.
+		 */
+		@Override
+		public EDocument open(EDocumentCommit commit, Map<String, ?> options, Monitor monitor)
+				throws EDocumentException {
+			checkOpen();
+			ESPrimaryVersionSpec version = version(number(commit));
+			Map<String, Object> pastOptions = new HashMap<>(options == null ? Map.of() : options);
+			pastOptions.put(OPTION_READ_ONLY, Boolean.TRUE);
+			return engine.openPast(address, version, pastOptions, monitor);
+		}
+
+		/** Elements keep their EMFStore model element ID in every version of the project. */
+		@Override
+		public EObject getCounterpart(EObject element, EDocument other) {
+			if (!(other instanceof EmfStoreDocument document) || !document.open || element == null
+					|| document.upgradedCopy != null || !sameProject(document)) {
+				return null;
+			}
+			if (document.holds(element)) {
+				return element;
+			}
+			EmfStoreDocument owner = holds(element) ? EmfStoreDocument.this : engine.documentOf(element);
+			if (owner == null || owner.upgradedCopy != null || !sameProject(owner)) {
+				return null;
+			}
+			ModelElementId id = owner.space().getProject().getModelElementId(element);
+			return id == null ? null : element(document, id.getId());
+		}
+
+		/** @return whether {@code document} shows a version of this document's project */
+		private boolean sameProject(EmfStoreDocument document) {
+			return document.project.isShared() && project.isShared() && document.project.getGlobalProjectId().getId()
+					.equals(project.getGlobalProjectId().getId());
+		}
+
+		/** @return the ID of {@code element}, if it is in the document and some commit holds it; else null */
+		private String committedId(EObject element) {
+			if (!holds(element) || getObjectState(element) == EDocumentObjectState.NEW) {
+				return null;
+			}
+			ModelElementId id = space().getProject().getModelElementId(element);
+			return id == null ? null : id.getId();
+		}
+
+		/** @return the element of {@code document} with the model element ID {@code id}, or null if it has none */
+		private EObject element(EmfStoreDocument document, String id) {
+			ModelElementId key = ModelFactory.eINSTANCE.createModelElementId();
+			key.setId(id);
+			return document.space().getProject().getModelElement(key);
+		}
+
+		/** @return the versions from the one the local copy is based on back to the first, newest first */
+		private List<HistoryInfo> infos(boolean withChanges, Monitor monitor) throws EDocumentException {
+			checkOpen();
+			ESPrimaryVersionSpec base = project.getBaseVersion();
+			return query(base, base.getIdentifier(), withChanges, monitor);
+		}
+
+		/** @return {@code version} and up to {@code older} versions before it, newest first */
+		private List<HistoryInfo> query(ESPrimaryVersionSpec version, int older, boolean withChanges,
+				Monitor monitor) throws EDocumentException {
+			connect(null);
+			List<ESHistoryInfo> found;
+			try {
+				found = onServer(() -> project.getHistoryInfos(
+						ESHistoryQuery.FACTORY.rangeQuery(version, 0, older, false, false, false, withChanges),
+						EmfStoreDocumentEngine.progress(monitor)));
+			} catch (ESException | RuntimeException e) {
+				throw engine.failure(e, address, EDocumentError.UNREADABLE, "read");
+			}
+			List<HistoryInfo> infos = new ArrayList<>();
+			for (ESHistoryInfo info : found) {
+				infos.add(((ESHistoryInfoImpl) info).toInternalAPI());
+			}
+			infos.sort((a, b) -> Integer.compare(b.getPrimarySpec().getIdentifier(),
+					a.getPrimarySpec().getIdentifier()));
+			return infos;
+		}
+
+		private boolean isFirst(HistoryInfo info) {
+			return info.getPrimarySpec().getIdentifier() == 0;
+		}
+
+		/** Adds the IDs of the elements the version's operations create to {@code added}, of those they change to {@code changed}. */
+		private void collect(HistoryInfo info, Set<String> added, Set<String> changed) {
+			if (info.getChangePackage() == null) {
+				return;
+			}
+			ESCloseableIterable<AbstractOperation> operations = info.getChangePackage().operations();
+			try {
+				for (AbstractOperation operation : operations.iterable()) {
+					collect(operation, added, changed);
+				}
+			} finally {
+				operations.close();
+			}
+		}
+
+		private void collect(AbstractOperation operation, Set<String> added, Set<String> changed) {
+			if (operation instanceof CreateDeleteOperation createDelete) {
+				if (!createDelete.isDelete()) {
+					if (createDelete.getModelElementId() != null) {
+						added.add(createDelete.getModelElementId().getId());
+					}
+					for (ModelElementId element : createDelete.getEObjectToIdMap().values()) {
+						added.add(element.getId());
+					}
+				}
+				for (AbstractOperation sub : createDelete.getSubOperations()) {
+					collect(sub, added, changed);
+				}
+			} else if (operation instanceof CompositeOperation composite) {
+				for (AbstractOperation sub : composite.getSubOperations()) {
+					collect(sub, added, changed);
+				}
+			} else if (operation.getModelElementId() != null) {
+				changed.add(operation.getModelElementId().getId());
+			}
+		}
+
+		/** The commit for a version: the server's time, or the client's if the server recorded none. */
+		private EDocumentCommit commit(HistoryInfo info) {
+			LogMessage log = info.getLogMessage();
+			Date date = log == null ? null : log.getDate() != null ? log.getDate() : log.getClientDate();
+			return new EDocumentCommit(String.valueOf(info.getPrimarySpec().getIdentifier()),
+					date == null ? Instant.EPOCH : date.toInstant(), log == null ? "" : log.getAuthor(),
+					log == null ? "" : log.getMessage());
+		}
+
+		/** @throws IllegalArgumentException if {@code commit} isn't one of this document's */
+		private int number(EDocumentCommit commit) {
+			try {
+				int number = Integer.parseInt(commit.id());
+				if (number >= 0 && number <= project.getBaseVersion().getIdentifier()) {
+					return number;
+				}
+			} catch (NumberFormatException e) {
+				// below
+			}
+			throw new IllegalArgumentException("Not a commit of " + getURI() + ": " + commit.id());
+		}
+
+		private ESPrimaryVersionSpec version(int number) {
+			return ESVersionSpec.FACTORY.createPRIMARY(project.getBaseVersion().getBranch(), number);
 		}
 	}
 

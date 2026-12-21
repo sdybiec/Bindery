@@ -43,7 +43,8 @@ import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
  * SPI-02).
  * <p>
  * Documents whose content type has boundaries in {@link XmiPartitioning} are partitioned with Tessera
- * (FS-03): see 02-engines.md, Partitioning. Not yet here: attachments (FS-04).
+ * (FS-03): see 02-engines.md, Partitioning. Attachment content (FS-04) is kept in a folder beside the
+ * document: see 02-engines.md, Attachments.
  */
 public class XmiDocumentEngine implements EDocumentEngine {
 

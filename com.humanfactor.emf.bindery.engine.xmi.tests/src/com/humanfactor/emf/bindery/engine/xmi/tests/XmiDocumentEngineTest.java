@@ -495,6 +495,47 @@ class XmiDocumentEngineTest {
 	}
 
 	@Test
+	void edoc105_openReturnsTheOpenDocumentAndNewRefusesItsUri() throws Exception {
+		EDocument doc = engines.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
+		assertSame(doc, engines.getOpen(uri("Orders.xmi")).orElseThrow());
+		assertSame(doc, engines.open(uri("Orders.xmi"), Map.of(), null), "the open document, as it is");
+
+		EDocumentException create = assertThrows(EDocumentException.class,
+				() -> engines.create(uri("Orders.xmi"), newLibrary("Other"), Map.of(), null));
+		assertEquals(EDocumentError.ALREADY_OPEN, create.getError());
+		assertEquals("Orders is already open.", create.getMessage());
+		assertEquals("Main", doc.getRoot().eGet(name), "the open document is untouched");
+
+		doc.close(EDocument.UnsavedChanges.DISCARD, Map.of(), null);
+		assertTrue(engines.getOpen(uri("Orders.xmi")).isEmpty());
+		EDocument again = engines.open(uri("Orders.xmi"), Map.of(), null);
+		assertNotSame(doc, again, "once closed, it opens anew");
+	}
+
+	@Test
+	void edoc105_saveAsMovesTheOpenDocumentToItsNewUri() throws Exception {
+		EDocument doc = engines.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
+		doc.saveAs(uri("Renamed.xmi"), Map.of(), null);
+
+		assertTrue(engines.getOpen(uri("Orders.xmi")).isEmpty(), "the old URI is free");
+		assertSame(doc, engines.getOpen(uri("Renamed.xmi")).orElseThrow());
+		assertSame(doc, engines.open(uri("Renamed.xmi"), Map.of(), null));
+		engines.open(uri("Orders.xmi"), Map.of(), null).close(EDocument.UnsavedChanges.DISCARD, Map.of(), null);
+	}
+
+	@Test
+	void edoc105_saveOnRefusesATargetThatIsOpen() throws Exception {
+		EDocument source = engines.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
+		EDocument target = engines.create(uri("Target.xmi"), newLibrary("Target"), Map.of(), null);
+
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> engines.saveOn(source, uri("Target.xmi"), Map.of(), null));
+		assertEquals(EDocumentError.ALREADY_OPEN, e.getError());
+		assertTrue(source.isOpen(), "the source stays open");
+		assertTrue(target.isOpen());
+	}
+
+	@Test
 	void spi09_saveOnCopiesToTheTargetAndClosesTheOriginal() throws Exception {
 		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
 		rename(doc, "Unsaved");

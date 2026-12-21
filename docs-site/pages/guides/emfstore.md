@@ -4,7 +4,7 @@ The EMFStore engine keeps documents as projects on an [EMFStore](https://eclipse
 
 ## When to choose it
 
-Choose EMFStore when your team already runs an EMFStore server and wants Bindery's editors on it. For a new installation, prefer [Vellum](vellum.md), which does the same job, handles large models, and has a UI bundle. EMFStore keeps a whole project in memory, so documents too large for memory belong on Vellum or [CDO](cdo.md).
+Choose EMFStore when your team already runs an EMFStore server and wants Bindery's editors on it. For a new installation, prefer [Vellum](vellum.md), which does the same job and handles large models. EMFStore keeps a whole project in memory, so documents too large for memory belong on Vellum or [CDO](cdo.md).
 
 Running the server is covered in [EMFStore server](../operate/emfstore-server.md).
 
@@ -27,8 +27,9 @@ After New, the document's URI is the one with the project's global ID, so read i
 | --- | --- |
 | `com.humanfactor.emf.bindery.engine.emfstore` | The engine, registered for `emfstore` |
 | `com.humanfactor.emf.bindery.engine.emfstore.migration` | Optional: a Cambium migrator for EMFStore, for servers and clients ([Upgrading](#upgrading)) |
+| `com.humanfactor.emf.bindery.engine.emfstore.ui` | Commit, Update, Sync, Checkout and Share commands, and the Pending commit, Out of date and Conflict overlays ([Commands and overlays](#commands-and-overlays)) |
 
-Neither is in `com.humanfactor.emf.bindery.feature` yet. The engine requires EMFStore 1.9.0's client bundles, from EMFStore's p2 repository `https://download.eclipse.org/emfstore/releases_19/190`. There is no EMFStore UI bundle: Commit, Update and Sync have no commands, and the engine has no icon or overlays of its own. Call the actions from your own commands.
+None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product by bundle ID. The engine requires EMFStore 1.9.0's client bundles, from EMFStore's p2 repository `https://download.eclipse.org/emfstore/releases_19/190`.
 
 ## Setting up the client
 
@@ -85,7 +86,31 @@ EMFStore's server always asks for a sign-in. The first call to a server asks the
 - **Out of date.** EMFStore never pushes changes, so the engine polls. When the server has a newer version, or refuses a Commit with EDOC-703, `EmfStoreDocument.isOutOfDate()` is true and listeners hear `serverChanged` (SPI-11). The document doesn't change until Update or Sync.
 - **Conflicts (SH-09).** After EDOC-702, `EmfStoreDocument.hasConflicts()` is true and `getConflicts().getConflicts()` lists each conflicting element with my value and the server's. EMFStore decides conflicting operations in groups, so `linked()` names the elements decided together. `resolve(choices, monitor)` runs Update again with your choices; it needs the server and leaves the kept changes pending for the next Commit. See [Sharing and conflicts](sharing-and-conflicts.md).
 
-Locks, history, branches and server queries aren't offered through Bindery: `getLocks()`, `getHistory()`, `getBranches()` and `getQueries()` return null. A shared document reports `EDocumentFeature.VERSION_HISTORY`, so Save On... asks before leaving the server's history behind (EDOC-801).
+## History
+
+`getHistory()` returns an `EDocumentHistory` for a shared document (ON-06, OFF-05), built from the server's versions of the project. It is null for a project that was never shared, for a closed document, and for a document showing an upgraded copy. Each call asks the server.
+
+- `getCommits(monitor)` lists every version from the one the local copy is based on back to the first, newest first. Run Update to see versions other users committed since. Each `EDocumentCommit` has the version number as its ID, the time the server recorded it, the user name, and the comment: `OPTION_COMMIT_COMMENT`, "Committed by Bindery" if Commit had none, or EMFStore's "Initial commit" for the version Share or New made.
+- `getCommits(element, monitor)` lists the versions that created the element or changed one of its features, and `getChanged(commit, monitor)` the document's elements a version created or changed, as they are now.
+- `open(commit, options, monitor)` fetches that version from the server and opens it as a second, read-only document, which you close. It isn't a local copy, and Open of the same URI still returns the document you have. Update leaves it at its version.
+- `getCounterpart(element, other)` finds the same element in another version, by EMFStore's model element ID, so you can compare a past version with now.
+
+<!-- source: com.humanfactor.emf.bindery.engine.emfstore.tests/src/com/humanfactor/emf/bindery/engine/emfstore/tests/EmfStoreHistoryTest.java#emfstore-history -->
+```java
+EDocumentHistory history = emfStoreDocument.getHistory();
+if (history != null) {
+    EDocumentCommit previous = history.getCommits(monitor).get(1);
+    EDocument then = history.open(previous, Map.of(), monitor);
+    try {
+        EObject before = history.getCounterpart(element, then); // null if it didn't exist yet
+        compare(before, element);
+    } finally {
+        then.close(EDocument.UnsavedChanges.DISCARD, Map.of(), monitor);
+    }
+}
+```
+
+Locks, branches and server queries aren't offered through Bindery: `getLocks()`, `getBranches()` and `getQueries()` return null, and the history follows the branch the local copy is on. A shared document reports `EDocumentFeature.VERSION_HISTORY`, so Save On... asks before leaving the server's history behind (EDOC-801).
 
 ## Attachments
 
@@ -100,6 +125,14 @@ Attachment content is kept as files of the project through EMFStore's file trans
 - **Before the server is upgraded**, Open of an older project asks first (EDOC-202) and shows an upgraded copy, read-only. Save As... to a new project stores it at the current version.
 
 See [Upgrading models](upgrading.md).
+
+## Commands and overlays
+
+`com.humanfactor.emf.bindery.engine.emfstore.ui` adds Commit, Update and Sync to the File menu, after Save On..., and to the Bindery toolbar. They show while the active editor's document is an open EMFStore document that isn't read-only. Commit does nothing when there is nothing to save or send. An Update or Sync that conflicts shows EDOC-702 with Resolve..., which opens Resolve Conflicts, and a Commit from a copy behind the server shows EDOC-703: run Update or Sync first.
+
+The bundle also defines Checkout (`com.humanfactor.emf.bindery.engine.emfstore.ui.checkout`), which asks for a project on an EMFStore server, checks it out and opens it, and Share (`com.humanfactor.emf.bindery.engine.emfstore.ui.share`), enabled for a document that isn't shared. It places neither in a menu: an application that turns off checking out on Open or sharing on New adds them where it wants.
+
+The editor tab shows the Pending commit, Out of date and Conflict overlays, and elements show their SH-08 state. No EMFStore engine icon is drawn yet, so the tab shows the Bindery product mark under the overlays.
 
 ## Errors you may see
 

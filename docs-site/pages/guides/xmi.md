@@ -50,7 +50,7 @@ EDocument document = engines.create(uri, library, Map.of(), monitor);
 | Action | On the XMI engine |
 | --- | --- |
 | New | Writes a new document holding the root element and opens it. If a file is already there, asks first (EDOC-103) |
-| Open | Reads the file. A document that is already open is returned as it is (EDOC-105). A missing file fails with EDOC-101 |
+| Open | Reads the file. A missing file fails with EDOC-101. A file already open is returned as it is (EDOC-105) |
 | Save | Writes every changed file and attachment. If a file changed on disk since it was read, asks first (EDOC-403) |
 | Save As... | Writes the model to a new file, which the document then shows; the original is left as last saved |
 | Close | With unsaved changes, Save writes them and Discard leaves the files as they were ([Closing with unsaved changes](../../../docs/spec/02-engines.md#closing-with-unsaved-changes)) |

@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <!-- The EMFStore engine's Pending commit, Out of date and Conflict overlays (04-icons.md). No EMFStore engine
+        icon is drawn yet, so EMFStore documents show the product mark (04-icons.md, Engine icons). -->
+   <extension point="com.humanfactor.emf.bindery.ui.engines">
+      <engine id="emfstore"
+            overlays="com.humanfactor.emf.bindery.engine.emfstore.ui.EmfStoreOverlayProvider"/>
+   </extension>
+
+   <!-- Commit, Update and Sync (OFF-01, 02-engines.md, EMFStore engine). -->
+   <extension point="org.eclipse.ui.commands">
+      <command id="com.humanfactor.emf.bindery.engine.emfstore.ui.commit" categoryId="com.humanfactor.emf.bindery.ui.category"
+            name="%commitName" description="%commitDescription"/>
+      <command id="com.humanfactor.emf.bindery.engine.emfstore.ui.update" categoryId="com.humanfactor.emf.bindery.ui.category"
+            name="%updateName" description="%updateDescription"/>
+      <command id="com.humanfactor.emf.bindery.engine.emfstore.ui.sync" categoryId="com.humanfactor.emf.bindery.ui.category"
+            name="%syncName" description="%syncDescription"/>
+      <!-- Checkout and Share are in no menu: an application that turns off checking out on Open or sharing on
+           New places them (02-engines.md, EMFStore engine, Checkout and Share). -->
+      <command id="com.humanfactor.emf.bindery.engine.emfstore.ui.checkout" categoryId="com.humanfactor.emf.bindery.ui.category"
+            name="%checkoutName" description="%checkoutDescription"/>
+      <command id="com.humanfactor.emf.bindery.engine.emfstore.ui.share" categoryId="com.humanfactor.emf.bindery.ui.category"
+            name="%shareName" description="%shareDescription"/>
+   </extension>
+
+   <extension point="org.eclipse.ui.handlers">
+      <handler commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.commit"
+            class="com.humanfactor.emf.bindery.engine.emfstore.ui.EmfStoreCommandHandler$Commit"/>
+      <handler commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.update"
+            class="com.humanfactor.emf.bindery.engine.emfstore.ui.EmfStoreCommandHandler$Update"/>
+      <handler commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.sync"
+            class="com.humanfactor.emf.bindery.engine.emfstore.ui.EmfStoreCommandHandler$Sync"/>
+      <handler commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.checkout"
+            class="com.humanfactor.emf.bindery.engine.emfstore.ui.EmfStoreCheckoutHandler"/>
+      <handler commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.share"
+            class="com.humanfactor.emf.bindery.engine.emfstore.ui.EmfStoreCommandHandler$Share"/>
+   </extension>
+
+   <extension point="org.eclipse.ui.commandImages">
+      <!-- 04-icons.md, Action icons; drawn in docs/brand/icons. The offline engines share them, and CDO uses Commit too. -->
+      <image commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.commit" icon="icons/commit.png"/>
+      <image commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.update" icon="icons/update.png"/>
+      <image commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.sync" icon="icons/sync.png"/>
+      <image commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.checkout" icon="icons/checkout.png"/>
+      <image commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.share" icon="icons/share.png"/>
+   </extension>
+
+   <extension point="org.eclipse.ui.menus">
+      <menuContribution locationURI="menu:file?after=com.humanfactor.emf.bindery.ui.saveOn">
+         <command commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.commit" mnemonic="%commitMnemonic">
+            <visibleWhen checkEnabled="true"/>
+         </command>
+         <command commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.update" mnemonic="%updateMnemonic">
+            <visibleWhen checkEnabled="true"/>
+         </command>
+         <command commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.sync" mnemonic="%syncMnemonic">
+            <visibleWhen checkEnabled="true"/>
+         </command>
+      </menuContribution>
+      <menuContribution locationURI="toolbar:com.humanfactor.emf.bindery.ui.toolbar?after=com.humanfactor.emf.bindery.ui.saveOn">
+         <command commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.commit" style="push">
+            <visibleWhen checkEnabled="true"/>
+         </command>
+         <command commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.update" style="push">
+            <visibleWhen checkEnabled="true"/>
+         </command>
+         <command commandId="com.humanfactor.emf.bindery.engine.emfstore.ui.sync" style="push">
+            <visibleWhen checkEnabled="true"/>
+         </command>
+      </menuContribution>
+   </extension>
+</plugin>

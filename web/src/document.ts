@@ -184,15 +184,18 @@ export class EDocumentEngines {
     return engine;
   }
 
-  /** New: stores `root` as a new document at `uri` and opens it. */
+  /** New: stores `root` as a new document at `uri` and opens it. @throws EDocumentException EDOC-105 if `uri` is open */
   async create(uri: string, root: EObject, options?: EDocumentOptions): Promise<EDocument> {
     this.#notOpen(uri);
     return this.#track(await this.engineFor(uri).create(uri, root, options));
   }
 
-  /** Open. @throws EDocumentException EDOC-105 if this set already has the document open */
+  /** Open. If this set already has the document open, returns it as it is (EDOC-105). */
   async open(uri: string, options?: EDocumentOptions): Promise<EDocument> {
-    this.#notOpen(uri);
+    const open = this.#open.get(uri);
+    if (open !== undefined) {
+      return open;
+    }
     return this.#track(await this.engineFor(uri).open(uri, options));
   }
 

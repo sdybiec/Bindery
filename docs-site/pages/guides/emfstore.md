@@ -86,7 +86,31 @@ EMFStore's server always asks for a sign-in. The first call to a server asks the
 - **Out of date.** EMFStore never pushes changes, so the engine polls. When the server has a newer version, or refuses a Commit with EDOC-703, `EmfStoreDocument.isOutOfDate()` is true and listeners hear `serverChanged` (SPI-11). The document doesn't change until Update or Sync.
 - **Conflicts (SH-09).** After EDOC-702, `EmfStoreDocument.hasConflicts()` is true and `getConflicts().getConflicts()` lists each conflicting element with my value and the server's. EMFStore decides conflicting operations in groups, so `linked()` names the elements decided together. `resolve(choices, monitor)` runs Update again with your choices; it needs the server and leaves the kept changes pending for the next Commit. See [Sharing and conflicts](sharing-and-conflicts.md).
 
-Locks, history, branches and server queries aren't offered through Bindery: `getLocks()`, `getHistory()`, `getBranches()` and `getQueries()` return null. A shared document reports `EDocumentFeature.VERSION_HISTORY`, so Save On... asks before leaving the server's history behind (EDOC-801).
+## History
+
+`getHistory()` returns an `EDocumentHistory` for a shared document (ON-06, OFF-05), built from the server's versions of the project. It is null for a project that was never shared, for a closed document, and for a document showing an upgraded copy. Each call asks the server.
+
+- `getCommits(monitor)` lists every version from the one the local copy is based on back to the first, newest first. Run Update to see versions other users committed since. Each `EDocumentCommit` has the version number as its ID, the time the server recorded it, the user name, and the comment: `OPTION_COMMIT_COMMENT`, "Committed by Bindery" if Commit had none, or EMFStore's "Initial commit" for the version Share or New made.
+- `getCommits(element, monitor)` lists the versions that created the element or changed one of its features, and `getChanged(commit, monitor)` the document's elements a version created or changed, as they are now.
+- `open(commit, options, monitor)` fetches that version from the server and opens it as a second, read-only document, which you close. It isn't a local copy, and Open of the same URI still returns the document you have. Update leaves it at its version.
+- `getCounterpart(element, other)` finds the same element in another version, by EMFStore's model element ID, so you can compare a past version with now.
+
+<!-- source: com.humanfactor.emf.bindery.engine.emfstore.tests/src/com/humanfactor/emf/bindery/engine/emfstore/tests/EmfStoreHistoryTest.java#emfstore-history -->
+```java
+EDocumentHistory history = emfStoreDocument.getHistory();
+if (history != null) {
+    EDocumentCommit previous = history.getCommits(monitor).get(1);
+    EDocument then = history.open(previous, Map.of(), monitor);
+    try {
+        EObject before = history.getCounterpart(element, then); // null if it didn't exist yet
+        compare(before, element);
+    } finally {
+        then.close(EDocument.UnsavedChanges.DISCARD, Map.of(), monitor);
+    }
+}
+```
+
+Locks, branches and server queries aren't offered through Bindery: `getLocks()`, `getBranches()` and `getQueries()` return null, and the history follows the branch the local copy is on. A shared document reports `EDocumentFeature.VERSION_HISTORY`, so Save On... asks before leaving the server's history behind (EDOC-801).
 
 ## Attachments
 

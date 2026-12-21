@@ -14,6 +14,7 @@ import java.util.function.Supplier;
 
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.MultiStatus;
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.jface.dialogs.ErrorDialog;
 import org.eclipse.jface.dialogs.IDialogConstants;
@@ -149,6 +150,7 @@ public final class EDocumentDialogs {
 	 * with the full URI, the code and the cause under Details (Message voice, rules 2 and 4).
 	 */
 	public static void showError(Shell shell, EDocumentException failure) {
+		log(failure);
 		ErrorDialog.openError(shell, failure.getError().getCatalogName(), null, status(failure));
 	}
 
@@ -164,10 +166,24 @@ public final class EDocumentDialogs {
 			showError(shell, failure);
 			return;
 		}
+		log(failure);
 		ResolveErrorDialog dialog = new ResolveErrorDialog(shell, failure);
 		if (dialog.open() == ResolveErrorDialog.RESOLVE_ID) {
 			new EDocumentConflictDialog(shell, document).open();
 		}
+	}
+
+	/**
+	 * Writes {@code failure} to the Error Log (03-errors.md, Logging), as the error dialogs do before they open: its
+	 * code and message, with the details {@link #status} gives, so an operator has a record of it once the dialog is
+	 * gone.
+	 */
+	public static void log(EDocumentException failure) {
+		IStatus status = status(failure);
+		MultiStatus logged = new MultiStatus(status.getPlugin(), status.getCode(),
+				failure.getError().getCode() + " " + failure.getMessage(), null);
+		logged.addAll(status);
+		Platform.getLog(EDocumentDialogs.class).log(logged);
 	}
 
 	/** @return whether the error dialog for {@code failure} offers Resolve... (SH-09) */

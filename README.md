@@ -86,7 +86,7 @@ The UI tests open dialogs, so they need a display. On Linux without one, run the
 xvfb-run -a mvn clean verify
 ```
 
-The build also writes a p2 repository of Bindery's bundles to `releng/com.humanfactor.emf.bindery.repository/target/repository`, for applications that build against Bindery from source. Its feature, `com.humanfactor.emf.bindery.feature`, installs the core, the UI, the XMI engine, and the CDO engine with its UI. The repository also has bundles that applications install on their own: the CDO engine's offline mode, and the EMFStore engine with its Cambium migrator and its UI, which take EMFStore 1.9.0's client from EMFStore's own site (`https://download.eclipse.org/emfstore/releases_19/190`). GitHub Pages serves main's repository at `https://sdybiec.github.io/Bindery/p2/`, for target platforms that install Bindery without building it.
+The build also writes a p2 repository of Bindery's bundles to `releng/com.humanfactor.emf.bindery.repository/target/repository`, for applications that build against Bindery from source. Its feature, `com.humanfactor.emf.bindery.feature`, installs the core, the UI, the XMI engine, and the CDO and Vellum engines with their UIs. The repository also has bundles that applications install on their own: the CDO engine's offline mode, and the EMFStore engine with its Cambium migrator and its UI, which take EMFStore 1.9.0's client from EMFStore's own site (`https://download.eclipse.org/emfstore/releases_19/190`). GitHub Pages serves main's repository at `https://sdybiec.github.io/Bindery/p2/`, for target platforms that install Bindery without building it.
 
 ### Working in Eclipse
 

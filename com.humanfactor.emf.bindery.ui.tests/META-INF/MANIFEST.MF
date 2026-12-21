@@ -9,6 +9,7 @@ Bundle-RequiredExecutionEnvironment: JavaSE-21
 Require-Bundle: com.humanfactor.emf.bindery.ui,
  com.humanfactor.emf.bindery.engine.xmi,
  org.eclipse.equinox.common,
+ org.eclipse.core.runtime,
  org.eclipse.emf.edit.ui,
  org.eclipse.equinox.security
 Import-Package: org.junit.jupiter.api;version="5.10.0",

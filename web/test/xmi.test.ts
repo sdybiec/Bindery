@@ -113,12 +113,6 @@ test("EDOC-101 Open of a URI with nothing stored", async () => {
   assert.equal(e.message, "Nothing was not found.");
 });
 
-test("EDOC-105 a document is open at most once per set of engines", async () => {
-  const { engines } = await setUp();
-  await engines.open("mem:/Library.library");
-  await rejects(engines.open("mem:/Library.library"), "EDOC-105");
-});
-
 test("EDOC-201 a document whose metamodel isn't registered", async () => {
   const { engines } = await setUp({
     "Other.library": new TextEncoder().encode(
@@ -300,4 +294,18 @@ test("WEB-04 a file the user picked opens by the URI the engine gives it, and Sa
   rename(document, "Picked");
   await document.save();
   assert.match(text(file.bytes), /name="Picked"/);
+});
+
+test("EDOC-105: Open of a document already open returns it as it is; New and Save On... refuse its URI", async () => {
+  const { engines } = await setUp();
+  const document = await engines.open("mem:/Library.library");
+  rename(document, "Edited");
+  assert.equal(await engines.open("mem:/Library.library"), document);
+  assert.equal(document.isSaveNeeded, true, "unsaved changes kept");
+  await assert.rejects(engines.create("mem:/Library.library", document.root!), (e: unknown) =>
+    e instanceof EDocumentException && e.code === "EDOC-105");
+  await assert.rejects(engines.saveOn(document, "mem:/Library.library"), (e: unknown) =>
+    e instanceof EDocumentException && e.code === "EDOC-105");
+  await document.close("discard");
+  assert.notEqual(await engines.open("mem:/Library.library"), document, "once closed, it opens anew");
 });

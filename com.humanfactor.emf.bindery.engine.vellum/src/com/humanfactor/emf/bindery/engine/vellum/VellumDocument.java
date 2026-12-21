@@ -13,9 +13,12 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,12 +46,14 @@ import com.humanfactor.emf.bindery.core.BasicEDocumentCommandStack;
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentAttachments;
 import com.humanfactor.emf.bindery.core.EDocumentCommandStack;
+import com.humanfactor.emf.bindery.core.EDocumentCommit;
 import com.humanfactor.emf.bindery.core.EDocumentConflict;
 import com.humanfactor.emf.bindery.core.EDocumentConflicts;
 import com.humanfactor.emf.bindery.core.EDocumentEditingDomainFactory;
 import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
+import com.humanfactor.emf.bindery.core.EDocumentHistory;
 import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.EDocumentListeners;
 import com.humanfactor.emf.bindery.core.EDocumentObjectState;
@@ -62,6 +67,7 @@ import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
 import com.humanfactor.emf.repository.clientkit.emf.EmfConflict;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
 import com.humanfactor.emf.repository.event.VersionEvent;
+import com.humanfactor.emf.repository.transport.VersionSummary;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.version.VersionId;
@@ -101,6 +107,9 @@ public final class VellumDocument implements EDocument {
 	/** The elements the last Update or Sync conflicted over (SH-09), until they are resolved or the copy moves on. */
 	private List<EmfConflict> conflicts = List.of();
 	private final Conflicts conflictsView = new Conflicts();
+	private final History history = new History();
+	/** Whether the document shows a past version of its project (ON-06), from {@link EDocumentHistory#open}. */
+	private boolean past;
 	/** Change notification: the project being watched, or null; set before its stream connects. */
 	private VellumAddress watched;
 	/** The version-event stream of {@link #watched} once connected, or null. */
@@ -280,7 +289,7 @@ public final class VellumDocument implements EDocument {
 	 */
 	public boolean isOutOfDate() {
 		VersionId latest = announced;
-		return open && latest != null && handle.isShared() && !latest.equals(handle.baseVersion());
+		return open && !past && latest != null && handle.isShared() && !latest.equals(handle.baseVersion());
 	}
 
 	/**
@@ -506,6 +515,9 @@ public final class VellumDocument implements EDocument {
 	 */
 	public void update(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkOpen();
+		if (past) {
+			return; // a document showing a past version stays at it (ON-06)
+		}
 		checkShared();
 		connect(options);
 		UpdateResult result;
@@ -649,6 +661,17 @@ public final class VellumDocument implements EDocument {
 		return conflictsView;
 	}
 
+	/**
+	 * History (ON-06, OFF-05): the server's versions of the project, from the one the local copy is based on back to
+	 * the first (02-engines.md, Vellum engine, History). Null for a closed document, for a document never shared,
+	 * whose project the server doesn't hold yet, and for a read-only document showing an upgraded copy (SPI-05),
+	 * whose elements aren't the project's.
+	 */
+	@Override
+	public EDocumentHistory getHistory() {
+		return open && upgradedCopy == null && handle.isShared() ? history : null;
+	}
+
 	@Override
 	public void addListener(EDocumentListener listener) {
 		listeners.add(listener);
@@ -676,6 +699,16 @@ public final class VellumDocument implements EDocument {
 
 	VellumAttachments attachments() {
 		return attachments;
+	}
+
+	/** Marks the document as showing a past version (ON-06): read-only, and Update leaves it where it is. */
+	void showPast() {
+		past = true;
+	}
+
+	/** @return whether {@code element} is in the model this document's handle holds */
+	boolean holds(EObject element) {
+		return open && element != null && element.eResource() == handle.resource();
 	}
 
 	/**
@@ -752,7 +785,7 @@ public final class VellumDocument implements EDocument {
 	void watch() {
 		VellumAddress target;
 		synchronized (this) {
-			if (!open || !handle.isShared() || address.equals(watched)) {
+			if (!open || past || !handle.isShared() || address.equals(watched)) {
 				return;
 			}
 			stopWatching();
@@ -997,6 +1030,236 @@ public final class VellumDocument implements EDocument {
 			keep();
 			listeners.fire(l -> l.updated(VellumDocument.this));
 		}
+	}
+
+	/**
+	 * History (ON-06, OFF-05), from the server's versions of the project (02-engines.md, Vellum engine, History).
+	 * Every version changes the project, which is the document, so each is a commit: from the version the local copy
+	 * is based on back to the first, the one New or Share made, following each version's parent. A commit's ID is
+	 * its Vellum version ID. Each call asks the server.
+	 */
+	private final class History implements EDocumentHistory {
+
+		/**
+		 * @throws EDocumentException EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603 if the server can't be used;
+		 *                            EDOC-705 if the server's history doesn't hold the local copy's version; EDOC-301
+		 *                            otherwise
+		 */
+		@Override
+		public List<EDocumentCommit> getCommits(Monitor monitor) throws EDocumentException {
+			List<EDocumentCommit> result = new ArrayList<>();
+			for (VersionSummary version : versions()) {
+				result.add(commit(version));
+			}
+			return result;
+		}
+
+		/**
+		 * The versions whose operations created {@code element} or changed one of its features, which fetches each
+		 * version's operations. The first version holds the project as it was shared, with no operations, so it
+		 * added each element no later version created. An element only uncommitted operations created has none.
+		 *
+		 * @throws EDocumentException as {@link #getCommits(Monitor)}
+		 */
+		@Override
+		public List<EDocumentCommit> getCommits(EObject element, Monitor monitor) throws EDocumentException {
+			checkOpen();
+			String id = committedId(element);
+			if (id == null) {
+				return List.of();
+			}
+			List<EDocumentCommit> result = new ArrayList<>();
+			boolean created = false;
+			for (VersionSummary version : versions()) {
+				if (version.isRoot()) {
+					if (!created) {
+						result.add(commit(version));
+					}
+					continue;
+				}
+				Set<String> added = new HashSet<>();
+				Set<String> changed = new HashSet<>();
+				collect(operations(version), added, changed);
+				created |= added.contains(id);
+				if (added.contains(id) || changed.contains(id)) {
+					result.add(commit(version));
+				}
+			}
+			return result;
+		}
+
+		/**
+		 * @throws EDocumentException as {@link #getCommits(Monitor)}
+		 * @throws IllegalArgumentException if {@code commit} isn't one of this document's
+		 */
+		@Override
+		public List<EObject> getChanged(EDocumentCommit commit, Monitor monitor) throws EDocumentException {
+			checkOpen();
+			List<VersionSummary> versions = versions();
+			VersionSummary version = find(versions, commit);
+			Set<String> ids = new LinkedHashSet<>();
+			if (version.isRoot()) {
+				// The project as it was shared: every element now in the document that no later version created.
+				Set<String> later = new HashSet<>();
+				for (VersionSummary other : versions) {
+					if (!other.isRoot()) {
+						collect(operations(other), later, new HashSet<>());
+					}
+				}
+				for (Iterator<EObject> contents = EcoreUtil.getAllContents(handle.resource(), false); contents
+						.hasNext();) {
+					EObject element = contents.next();
+					String id = handle.resource().getID(element);
+					if (id != null && !later.contains(id) && getObjectState(element) != EDocumentObjectState.NEW) {
+						ids.add(id);
+					}
+				}
+			} else {
+				collect(operations(version), ids, ids);
+			}
+			List<EObject> result = new ArrayList<>();
+			for (String id : ids) {
+				EObject element = element(VellumDocument.this, id);
+				if (element != null) {
+					result.add(element);
+				}
+			}
+			return result;
+		}
+
+		/**
+		 * Checks the version out from the server into memory, not into the local workspace, and opens it read-only;
+		 * Open of the same URI still returns this document (EDOC-105).
+		 *
+		 * @throws EDocumentException as {@link VellumDocumentEngine#openPast}
+		 * @throws IllegalArgumentException if {@code commit} isn't one of this document's
+		 */
+		@Override
+		public EDocument open(EDocumentCommit commit, Map<String, ?> options, Monitor monitor)
+				throws EDocumentException {
+			checkOpen();
+			VersionSummary version = find(versions(), commit);
+			// Without options of its own, the past document signs in as this one does.
+			Map<String, Object> pastOptions = new HashMap<>(
+					options == null || options.isEmpty() ? VellumDocument.this.options : options);
+			pastOptions.put(OPTION_READ_ONLY, Boolean.TRUE);
+			return engine.openPast(address, version.id(), nsURI, pastOptions, monitor);
+		}
+
+		/** Elements keep their Vellum element ID, the resource's XMI ID, in every version of the project. */
+		@Override
+		public EObject getCounterpart(EObject element, EDocument other) {
+			if (!(other instanceof VellumDocument document) || !document.open || element == null
+					|| document.upgradedCopy != null) {
+				return null;
+			}
+			VellumDocument owner = document.holds(element) ? document
+					: holds(element) ? VellumDocument.this : engine.documentOf(element);
+			if (owner == null || owner.upgradedCopy != null || !owner.sameProject(document)) {
+				return null;
+			}
+			if (owner == document) {
+				return element;
+			}
+			String id = owner.handle.resource().getID(element);
+			return id == null ? null : element(document, id);
+		}
+
+		/**
+		 * @return the element of {@code document} with the ID {@code id}, or null if it has none; an element removed
+		 *         from the model may keep its ID in the resource, so it must still be in the model
+		 */
+		private EObject element(VellumDocument document, String id) {
+			EObject element = document.handle.eObject(id);
+			return document.holds(element) ? element : null;
+		}
+
+		/** @return the ID of {@code element}, if it is in the document and some commit holds it; else null */
+		private String committedId(EObject element) {
+			if (!holds(element) || getObjectState(element) == EDocumentObjectState.NEW) {
+				return null;
+			}
+			return handle.resource().getID(element);
+		}
+
+		/** @return the versions from the one the local copy is based on back to the first, newest first */
+		private List<VersionSummary> versions() throws EDocumentException {
+			checkOpen();
+			connect(null);
+			List<VersionSummary> all;
+			try {
+				all = engine.server(address, options).client.history(address.project(), Branch.DEFAULT);
+			} catch (RuntimeException e) {
+				throw engine.failure(e, address, EDocumentError.UNREADABLE, "read");
+			}
+			Map<VersionId, VersionSummary> byId = new HashMap<>();
+			for (VersionSummary version : all) {
+				byId.put(version.id(), version);
+			}
+			List<VersionSummary> chain = new ArrayList<>();
+			for (VersionId at = handle.baseVersion(); at != null;) {
+				VersionSummary version = byId.remove(at); // removed, so a malformed history can't loop
+				if (version == null) {
+					throw engine.diagnostic(EDocumentError.DIFFERENT_HISTORY, getURI())
+							.value("server", address.server()).toException();
+				}
+				chain.add(version);
+				at = version.previous();
+			}
+			return chain;
+		}
+
+		/** @return the operations {@code version} committed on top of its parent */
+		private List<AbstractOperation> operations(VersionSummary version) throws EDocumentException {
+			try {
+				return engine.server(address, options).client.getChanges(address.project(), version.previous(),
+						version.id());
+			} catch (RuntimeException e) {
+				throw engine.failure(e, address, EDocumentError.UNREADABLE, "read");
+			}
+		}
+
+		/** Adds the IDs of the elements {@code operations} create to {@code added}, of those they change to {@code changed}. */
+		private void collect(List<AbstractOperation> operations, Set<String> added, Set<String> changed) {
+			for (AbstractOperation operation : operations) {
+				collect(operation, added, changed);
+			}
+		}
+
+		private void collect(AbstractOperation operation, Set<String> added, Set<String> changed) {
+			if (operation instanceof CompositeOperation) {
+				collect(operation.subOperations(), added, changed);
+			} else if (operation instanceof CreateDeleteOperation createDelete) {
+				if (!createDelete.isDelete()) {
+					for (ModelElement element : createDelete.elements()) {
+						added.add(element.id().value());
+					}
+				}
+			} else if (operation.modelElementId() != null) {
+				changed.add(operation.modelElementId().value());
+			}
+		}
+
+		/** The commit for a version: its time, author and log message; a server older than commit times gives none. */
+		private EDocumentCommit commit(VersionSummary version) {
+			return new EDocumentCommit(version.id().value(), version.time() == null ? Instant.EPOCH : version.time(),
+					version.author(), version.message());
+		}
+
+		/** @throws IllegalArgumentException if {@code commit} isn't one of {@code versions} */
+		private VersionSummary find(List<VersionSummary> versions, EDocumentCommit commit) {
+			for (VersionSummary version : versions) {
+				if (version.id().value().equals(commit.id())) {
+					return version;
+				}
+			}
+			throw new IllegalArgumentException("Not a commit of " + getURI() + ": " + commit.id());
+		}
+	}
+
+	/** @return whether {@code other} shows a version of this document's project */
+	private boolean sameProject(VellumDocument other) {
+		return handle.isShared() && other.handle.isShared() && address.equals(other.address);
 	}
 
 	private EDocumentCommandStack stack() {

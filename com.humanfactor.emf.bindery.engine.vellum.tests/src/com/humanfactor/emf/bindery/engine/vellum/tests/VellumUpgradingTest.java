@@ -13,6 +13,8 @@ import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumDocumentEngi
 import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumDocumentEngineTest.tracker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -272,6 +274,7 @@ class VellumUpgradingTest {
 		assertFalse(doc.isUpgradeNeeded());
 		assertFalse(doc.isReadOnly());
 		assertEquals(0, upgrader.upgrades);
+		assertNotNull(doc.getHistory(), "ON-06: a current project has history");
 	}
 
 	@Test
@@ -304,6 +307,7 @@ class VellumUpgradingTest {
 		assertEquals(NEW, doc.getContentType());
 		assertEquals(List.of("a", "b"), V2.summaries(doc.getRoot()));
 		assertFalse(doc.isSaveNeeded());
+		assertNull(doc.getHistory(), "ON-06: the upgraded copy's elements aren't the project's");
 		EDocumentException e = assertThrows(EDocumentException.class, () -> doc.save(null, null));
 		assertEquals(EDocumentError.READ_ONLY, e.getError());
 		doc.close(UnsavedChanges.DISCARD, null, null);

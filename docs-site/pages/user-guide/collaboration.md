@@ -38,7 +38,7 @@ Commit records a comment with the new version: the one an application passes as 
 
 EDOC-703 means the local base is behind the server: Update or Sync first. Save alone does not publish or guarantee an up-to-date copy. An Out of date notification is best effort; no icon is not proof that the server is current.
 
-Vellum keeps every version on its server, but Bindery doesn't offer a Vellum document's history through the API yet: `getHistory()` returns null for Vellum documents (listed in the specification's [open questions](../../../docs/spec/open-questions.md)).
+Vellum keeps every version on its server. For a shared document, `getHistory()` lists the versions up to the local copy's, newest first, with each one's time, user and comment, and opens any of them as a second, read-only document to compare with now (ON-06); it needs the server, and fails with EDOC-601 without it. See [Vellum, History](../guides/vellum.md#history).
 
 More: [Vellum](../guides/vellum.md); [Sharing and conflicts](../guides/sharing-and-conflicts.md); [Run a Vellum server](../operate/vellum-server.md).
 

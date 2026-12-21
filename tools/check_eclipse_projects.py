@@ -17,6 +17,9 @@ silently missing in Eclipse. For each plug-in module of the root pom.xml this ch
   lists under source.. (the ones Tycho compiles);
 - .settings pins Java 21 and UTF-8, as Tycho compiles.
 
+It also checks the Oomph setup (releng/Bindery.setup): Oomph finds the target platform by name only among
+workspace projects, so releng/.project must exist and the setup must name releng/bindery.target's target.
+
 Run from the repository root: python3 tools/check_eclipse_projects.py. Exits 1 and names each problem.
 """
 
@@ -90,9 +93,25 @@ def check(module: Path, root: Path) -> list[str]:
     return problems
 
 
+def check_setup(root: Path) -> list[str]:
+    setup = root / "releng" / "Bindery.setup"
+    if not setup.is_file():
+        return []
+    problems: list[str] = []
+    if not (root / "releng" / ".project").is_file():
+        problems.append("releng: no .project, so Oomph's import leaves out bindery.target")
+    target = ET.parse(root / "releng" / "bindery.target").getroot().get("name")
+    xsi = "{http://www.w3.org/2001/XMLSchema-instance}type"
+    named = [task.get("name") for task in ET.parse(setup).getroot().iter("setupTask")
+             if task.get(xsi) == "pde:TargetPlatformTask"]
+    if named != [target]:
+        problems.append(f"releng/Bindery.setup: its target platform task names {named}, not {target!r}")
+    return problems
+
+
 def main() -> int:
     root = Path.cwd()
-    problems: list[str] = []
+    problems: list[str] = check_setup(root)
     checked = 0
     for module in modules(root):
         if (module / "META-INF" / "MANIFEST.MF").is_file():

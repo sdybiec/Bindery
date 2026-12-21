@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright (c) 2026 Bindery contributors.
+
+  This program and the accompanying materials are made available under the
+  terms of the Eclipse Public License 2.0 which is available at
+  https://www.eclipse.org/legal/epl-2.0/
+
+  SPDX-License-Identifier: EPL-2.0
+
+  Oomph configuration (README, Working in Eclipse): drop its URL on the Eclipse Installer to install the
+  Eclipse IDE for RCP and RAP Developers 2025-09 and set up a workspace with Bindery.setup.
+-->
+<setup:Configuration
+    xmi:version="2.0"
+    xmlns:xmi="http://www.omg.org/XMI"
+    xmlns:setup="http://www.eclipse.org/oomph/setup/1.0"
+    label="Bindery">
+  <installation
+      name="bindery.installation"
+      label="Bindery Installation">
+    <productVersion
+        href="index:/org.eclipse.setup#//@productCatalogs[name='org.eclipse.products']/@products[name='epp.package.rcp']/@versions[name='2025-09']"/>
+    <description>The Eclipse IDE for RCP and RAP Developers 2025-09, the release Bindery builds against.</description>
+  </installation>
+  <workspace
+      name="bindery.workspace"
+      label="Bindery Workspace">
+    <stream
+        href="https://raw.githubusercontent.com/sdybiec/Bindery/main/releng/Bindery.setup#//@streams[name='main']"/>
+    <description>Bindery's projects, cloned from GitHub, with its target platform active.</description>
+  </workspace>
+  <description>Install an Eclipse IDE and a workspace for working on Bindery.</description>
+</setup:Configuration>

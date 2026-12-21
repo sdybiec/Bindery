@@ -60,6 +60,8 @@
     <module>com.humanfactor.emf.bindery.engine.emfstore.migration</module>
     <module>com.humanfactor.emf.bindery.engine.emfstore.migration.tests</module>
     <module>com.humanfactor.emf.bindery.engine.emfstore.tests</module>
+    <module>com.humanfactor.emf.bindery.engine.emfstore.ui</module>
+    <module>com.humanfactor.emf.bindery.engine.emfstore.ui.tests</module>
     <module>com.humanfactor.emf.bindery.ui</module>
     <module>com.humanfactor.emf.bindery.ui.tests</module>
     <module>com.humanfactor.emf.bindery.engine.cdo.ui</module>

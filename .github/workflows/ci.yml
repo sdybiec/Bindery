@@ -117,28 +117,14 @@ jobs:
         run: |
           npm ci --prefix tools/sapwood --no-audit --no-fund
           node tools/sapwood/interop.mjs
-      # Bindery's browser Vellum engine (web-vellum/, 05-browser.md, Vellum engine) runs on Vellum's JavaScript
-      # packages, which are kept off npm, so releng/vellum-web.sh builds them and Vellum's engine from the
-      # Vellum commit releng/vellum-web.ref pins. Linux only, like the Sapwood check.
-      - name: Read the Vellum pin
-        if: runner.os == 'Linux'
-        id: vellum
-        run: echo "ref=$(grep -v '^#' releng/vellum-web.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
-      - name: Check out Vellum
-        if: runner.os == 'Linux'
-        uses: actions/checkout@v4
-        with:
-          repository: sdybiec/Vellum
-          ref: ${{ steps.vellum.outputs.ref }}
-          path: .vellum
-          persist-credentials: false
+      # Bindery's browser Vellum engine (web-vellum/, 05-browser.md, Vellum engine), on Vellum's JavaScript packages
+      # from npm. Linux only, like the Sapwood check.
       - name: Vellum in the browser
         if: runner.os == 'Linux'
         run: |
-          releng/vellum-web.sh
           npm ci --prefix web-vellum --no-audit --no-fund
           npm --prefix web-vellum test
-      # The browser showcase (examples/showcase-web, 00-overview.md, Examples) on the same Vellum build: it type
+      # The browser showcase (examples/showcase-web, 00-overview.md, Examples) on the same Vellum packages: it type
       # checks and builds, then two browsers share a library through a Vellum server its test starts. Playwright is
       # installed here rather than kept in its package, so a machine with its own Playwright keeps using that one.
       - name: The browser showcase

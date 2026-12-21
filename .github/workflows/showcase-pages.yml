@@ -25,29 +25,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-      # Vellum's JavaScript packages and engine aren't on npm, so they're built from the commit Bindery pins.
-      - name: Read the Vellum pin
-        id: vellum
-        run: echo "ref=$(grep -v '^#' releng/vellum-web.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
-      - name: Check out Vellum
-        uses: actions/checkout@v4
-        with:
-          repository: sdybiec/Vellum
-          ref: ${{ steps.vellum.outputs.ref }}
-          path: .vellum
-          persist-credentials: false
-      - name: Build Vellum for the browser
-        run: releng/vellum-web.sh
       - name: Build the showcase
         working-directory: examples/showcase-web
         env:

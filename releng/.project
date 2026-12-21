@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<projectDescription>
+	<name>com.humanfactor.emf.bindery.releng</name>
+	<comment>The target platform (bindery.target), the Oomph setup (Bindery.setup) and the release files. No Java: a plain project, so the IDE can open bindery.target and set it as the active target platform.</comment>
+	<projects>
+	</projects>
+	<buildSpec>
+	</buildSpec>
+	<natures>
+	</natures>
+</projectDescription>

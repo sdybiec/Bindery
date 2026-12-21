@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright (c) 2026 Bindery contributors.
+
+  This program and the accompanying materials are made available under the
+  terms of the Eclipse Public License 2.0 which is available at
+  https://www.eclipse.org/legal/epl-2.0/
+
+  SPDX-License-Identifier: EPL-2.0
+
+  Oomph project setup for working on Bindery in the Eclipse IDE (README, Working in Eclipse). It clones the
+  repository, imports every project into working sets, makes releng/bindery.target the active target platform,
+  and sets Java 21 and UTF-8, as the Maven build does. BinderyConfiguration.setup pairs it with the Eclipse IDE
+  for RCP and RAP Developers, for the Eclipse Installer's one-step setup.
+-->
+<setup:Project
+    xmi:version="2.0"
+    xmlns:xmi="http://www.omg.org/XMI"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:git="http://www.eclipse.org/oomph/setup/git/1.0"
+    xmlns:jdt="http://www.eclipse.org/oomph/setup/jdt/1.0"
+    xmlns:pde="http://www.eclipse.org/oomph/setup/pde/1.0"
+    xmlns:predicates="http://www.eclipse.org/oomph/predicates/1.0"
+    xmlns:projects="http://www.eclipse.org/oomph/setup/projects/1.0"
+    xmlns:setup="http://www.eclipse.org/oomph/setup/1.0"
+    xmlns:setup.p2="http://www.eclipse.org/oomph/setup/p2/1.0"
+    xmlns:setup.workingsets="http://www.eclipse.org/oomph/setup/workingsets/1.0"
+    xmlns:workingsets="http://www.eclipse.org/oomph/workingsets/1.0"
+    name="bindery"
+    label="Bindery">
+  <annotation
+      source="http://www.eclipse.org/oomph/setup/BrandingInfo">
+    <detail
+        key="imageURI">
+      <value>https://raw.githubusercontent.com/sdybiec/Bindery/main/docs/brand/png/bindery_16@2x.png</value>
+    </detail>
+    <detail
+        key="siteURI">
+      <value>https://github.com/sdybiec/Bindery</value>
+    </detail>
+  </annotation>
+  <setupTask
+      xsi:type="setup.p2:P2Task"
+      label="Plug-in, EMF, Maven and Git tools">
+    <requirement
+        name="org.eclipse.jdt.feature.group"/>
+    <requirement
+        name="org.eclipse.pde.feature.group"/>
+    <requirement
+        name="org.eclipse.emf.sdk.feature.group"/>
+    <requirement
+        name="org.eclipse.m2e.feature.feature.group"/>
+    <requirement
+        name="org.eclipse.m2e.pde.feature.feature.group"/>
+    <requirement
+        name="org.eclipse.egit.feature.group"/>
+  </setupTask>
+  <setupTask
+      xsi:type="jdt:JRETask"
+      version="JavaSE-21"
+      location="${jre.location-21}">
+    <description>Bindery builds with Java 21.</description>
+  </setupTask>
+  <setupTask
+      xsi:type="setup:EclipseIniTask"
+      option="-Xmx"
+      value="2g"
+      vm="true">
+    <description>Room for the target platform and the generated editors.</description>
+  </setupTask>
+  <setupTask
+      xsi:type="setup:PreferenceTask"
+      key="/instance/org.eclipse.core.resources/encoding"
+      value="UTF-8"/>
+  <setupTask
+      xsi:type="setup:PreferenceTask"
+      key="/instance/org.eclipse.core.runtime/line.separator"
+      value="&#xA;"/>
+  <setupTask
+      xsi:type="git:GitCloneTask"
+      id="git.clone.bindery"
+      remoteURI="https://github.com/sdybiec/Bindery.git"
+      checkoutBranch="${scope.project.stream.name}">
+    <description>Bindery</description>
+  </setupTask>
+  <setupTask
+      xsi:type="projects:ProjectsImportTask">
+    <sourceLocator
+        rootFolder="${git.clone.bindery.location}"
+        locateNestedProjects="true">
+      <excludedPath>.vellum</excludedPath>
+      <excludedPath>.sapwood</excludedPath>
+      <excludedPath>.tessera</excludedPath>
+    </sourceLocator>
+    <description>Every bundle, the examples and releng.</description>
+  </setupTask>
+  <setupTask
+      xsi:type="pde:TargetPlatformTask"
+      name="Bindery (Eclipse 2025-09)">
+    <description>releng/bindery.target, as the Maven build resolves it.</description>
+  </setupTask>
+  <setupTask
+      xsi:type="setup.workingsets:WorkingSetTask"
+      prefix="bindery-">
+    <workingSet
+        name="Bindery">
+      <predicate
+          xsi:type="predicates:AndPredicate">
+        <operand
+            xsi:type="predicates:NamePredicate"
+            pattern="com\.humanfactor\.emf\.bindery\..*"/>
+        <operand
+            xsi:type="predicates:NotPredicate">
+          <operand
+              xsi:type="predicates:NamePredicate"
+              pattern="com\.humanfactor\.emf\.bindery\.(engine|examples)\..*|.*\.tests"/>
+        </operand>
+      </predicate>
+    </workingSet>
+    <workingSet
+        name="Bindery Engines">
+      <predicate
+          xsi:type="predicates:AndPredicate">
+        <operand
+            xsi:type="predicates:NamePredicate"
+            pattern="com\.humanfactor\.emf\.bindery\.engine\..*"/>
+        <operand
+            xsi:type="predicates:NotPredicate">
+          <operand
+              xsi:type="predicates:NamePredicate"
+              pattern=".*\.tests"/>
+        </operand>
+      </predicate>
+    </workingSet>
+    <workingSet
+        name="Bindery Tests">
+      <predicate
+          xsi:type="predicates:NamePredicate"
+          pattern="com\.humanfactor\.emf\.bindery\.(?!examples\.).*\.tests"/>
+    </workingSet>
+    <workingSet
+        name="Bindery Examples">
+      <predicate
+          xsi:type="predicates:NamePredicate"
+          pattern="com\.humanfactor\.emf\.bindery\.examples\..*"/>
+    </workingSet>
+  </setupTask>
+  <stream
+      name="main"
+      label="main"/>
+  <logicalProjectContainer
+      xsi:type="setup:ProjectCatalog"
+      href="index:/org.eclipse.setup#//@projectCatalogs[name='com.github']"/>
+  <description>Bindery gives EMF applications New, Open, Save, Save As... and Close on XMI files, Vellum, CDO and EMFStore. This setup clones it, imports its projects and activates its target platform.</description>
+</setup:Project>

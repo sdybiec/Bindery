@@ -14,7 +14,7 @@
 #
 # Needs, run from anywhere in the repository:
 #   - a Maven build that installed Bindery's bundles (mvn -DskipTests install), for the Java classpath;
-#   - releng/vellum-web.sh, for the Vellum package's dependencies, and Node.js 22.
+#   - Node.js 22.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

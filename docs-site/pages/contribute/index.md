@@ -26,7 +26,7 @@ npm ci --prefix web && npm --prefix web test
 ```
 
 ```bash
-releng/vellum-web.sh && npm ci --prefix web-vellum && npm --prefix web-vellum test
+npm ci --prefix web-vellum && npm --prefix web-vellum test
 ```
 
 CI also checks that the generated error files match the catalog, that every bundle imports into Eclipse (`tools/check_eclipse_projects.py`), that Sapwood reads the documents the XMI engine writes, and that this site builds.

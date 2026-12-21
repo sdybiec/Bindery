@@ -25,10 +25,9 @@ The API reference is generated from the source on every build of the published s
 
 ## Building it yourself
 
-`docs-site/api.sh` builds both references into `docs-site/.api/`, where the site serves them under `api/`. It needs a Maven build of Bindery first, for the Java classpath, and `releng/vellum-web.sh` for the Vellum package's types:
+`docs-site/api.sh` builds both references into `docs-site/.api/`, where the site serves them under `api/`. It needs a Maven build of Bindery first, for the Java classpath, and installs each browser package's dependencies itself:
 
 ```bash
 mvn -B -DskipTests install
-releng/vellum-web.sh
 docs-site/api.sh
 ```

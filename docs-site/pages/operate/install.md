@@ -15,8 +15,9 @@ tested against.
 
 `mvn clean verify` at the top of the repository writes a p2 repository of Bindery's bundles to
 `releng/com.humanfactor.emf.bindery.repository/target/repository`. Its contents are listed in
-[`category.xml`](../../../releng/com.humanfactor.emf.bindery.repository/category.xml). The repository isn't published
-anywhere yet: you build it, then point your product build or the Eclipse installer at that folder.
+[`category.xml`](../../../releng/com.humanfactor.emf.bindery.repository/category.xml). GitHub Pages also serves main's
+repository at `https://sdybiec.github.io/Bindery/p2/`, so a target platform or the Eclipse installer can install
+Bindery without building it; for a fixed version, build the repository yourself and point at that folder.
 
 The repository holds only Bindery's own bundles. Everything they require comes from other repositories, listed in
 [Dependencies](#dependencies) below.

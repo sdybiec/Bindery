@@ -2,17 +2,14 @@
 
 `VellumDocumentEngine` from `@humanfactor/bindery-web-vellum`, short ID `vellum`, keeps documents in a [Vellum](https://github.com/sdybiec/Vellum) workspace in the browser (WEB-07). Your app edits a Sapwood model; Vellum's Sapwood binding, `@emf-vellum/sapwood`, records each change as the operation the desktop would record, and the workspace keeps, merges and sends them. URIs and actions are the desktop Vellum engine's, so a project shared from Eclipse opens in the browser and the other way round.
 
-## Build Vellum's packages
+## Install Vellum's packages
 
-Vellum's JavaScript packages are kept off npm, so you build them from source at the Vellum commit Bindery pins in [`releng/vellum-web.ref`](../../../releng/vellum-web.ref). [`releng/vellum-web.sh`](../../../releng/vellum-web.sh) checks that commit out into `.vellum/`, transpiles Vellum's merge engine to JavaScript, and builds `@emf-vellum/client`, `@emf-vellum/testkit` and `@emf-vellum/sapwood`, which `web-vellum/package.json` links by path. It needs Java 21, Maven and Node.js 22.18 or later.
+Vellum's JavaScript packages are on npm. Your app depends on `@humanfactor/bindery-web-vellum` and on the Vellum packages it builds the engine's options from: `@emf-vellum/client` for the workspace and the server connection, `@emf-vellum/engine` for the engine worker's bundles, which your app serves, and `@emf-vellum/sapwood`, which the engine asks for as a peer, so it uses your app's copy of Sapwood. [`examples/showcase-web/package.json`](../../../examples/showcase-web/package.json) is a working example. The engine's own tests also need Java 21 and Maven, for the Vellum server they start:
 
 ```bash
-releng/vellum-web.sh                 # once, and again whenever vellum-web.ref changes
 npm ci --prefix web-vellum
 npm --prefix web-vellum test
 ```
-
-`VELLUM_DIR` builds in another checkout (default `.vellum`), and `VELLUM_URL` clones from another place. Taking a fix from Vellum is a change to the pinned commit. An app that uses the engine builds the same packages the same way and depends on them by path, as `examples/showcase-web/package.json` does.
 
 ## Wire up the engine
 

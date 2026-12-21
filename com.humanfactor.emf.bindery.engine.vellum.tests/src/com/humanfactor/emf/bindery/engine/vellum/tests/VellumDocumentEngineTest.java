@@ -737,6 +737,30 @@ class VellumDocumentEngineTest {
 	}
 
 	@Test
+	void on06_commitAndSyncRecordTheCommitComment() throws Exception {
+		VellumDocument mine = (VellumDocument) engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		add(mine, issue("Two"));
+		mine.commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Added Two"), null);
+		add(mine, issue("Three"));
+		mine.sync(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Added Three"), null);
+		add(mine, issue("Four"));
+		mine.commit(null, null);
+
+		List<String> messages = serverMessages();
+		assertEquals(List.of("Added Two", "Added Three", "Committed by Bindery"),
+				messages.subList(messages.size() - 3, messages.size()), "the server's history, oldest first");
+	}
+
+	/** @return the log messages of the project's versions on the server, oldest first */
+	List<String> serverMessages() {
+		com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient client = new com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient(
+				java.net.URI.create("http://" + host()), java.net.http.HttpClient.newHttpClient());
+		client.login("admin", "admin");
+		return client.history(project, com.humanfactor.emf.repository.version.Branch.DEFAULT).stream()
+				.map(com.humanfactor.emf.repository.transport.VersionSummary::message).toList();
+	}
+
+	@Test
 	void off01_aCommitBehindTheServerFailsWithEdoc703AndSyncMergesIt() throws Exception {
 		EDocument mine = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
 		EDocument theirs = other.open(uri(), signedIn(), null);

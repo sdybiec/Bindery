@@ -17,7 +17,6 @@ Found while writing the doc site (pull request 96). The doc site describes what 
 - **How a genmodel names the types package (FS-04, Modeling).** `02-engines.md` has a model's GenModel list `platform:/plugin/com.humanfactor.emf.bindery.core/model/types.genmodel` among its used gen packages. The showcase's `library.genmodel` uses a relative href (`../../../plugin/com.humanfactor.emf.bindery.core/model/types.genmodel#//types`). Either works with EMF's generator inside Eclipse; the spec should say which to use, or that both are fine.
 - **Stale Javadoc (FS-04).** `XmiDocumentEngine`'s class Javadoc says "Not yet here: attachments (FS-04)", but the XMI engine keeps attachments.
 - **EDOC-105 Already open.** The catalog has the code for every engine, but no desktop engine raises it; only the browser's `@humanfactor/bindery-web` does. Either the desktop engines refuse opening an open document with it, or the catalog says it's browser only.
-- **Vellum commit comment (ON-06, OFF-01).** `02-engines.md` (Commit comments) has Save and Commit take `EDocument.OPTION_COMMIT_COMMENT`, ignored only by engines without history. Vellum's Commit and Sync ignore it and always record "Committed by Bindery"; CDO and EMFStore use it.
 
 The spec says nothing on these, so the code decided them; record or change each:
 

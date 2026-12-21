@@ -102,6 +102,10 @@ These codes were in the first draft and were never raised: the situations they n
 - **EDOC-205 Wrong content type.** Every engine reads a document's metamodel from the document itself, so no document opens as a type it isn't. A metamodel that isn't registered is EDOC-201.
 - **EDOC-803 Target needs a newer version.** Save On... and Open From... copy the model as it is and the target engine stores it at that version; no engine refuses a version when it creates a document. An older document is upgraded when it's next opened (EDOC-202).
 
+## Logging
+
+Engines don't log failures; they report them to the caller as an `EDocumentException`. The UI writes each failure it shows in an error dialog (`EDocumentDialogs.showError`) to the Eclipse Error Log as an error before the dialog opens: the message is the code, then the catalog message ("EDOC-402 Orders is read-only."), and the dialog's details (the document's URI, the code, the recovery and the cause) are its children. An operator then has a record of every failure a user saw. An application that handles failures without Bindery's dialogs logs them the same way with `EDocumentDialogs.log`.
+
 # Message voice
 
 Bindery messages say what happened, to which document, in plain words, and leave the fix to the buttons. Every engine follows these rules, so the four engines sound like one product.

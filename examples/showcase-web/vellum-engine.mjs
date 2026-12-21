@@ -6,36 +6,20 @@
 //
 // SPDX-License-Identifier: EPL-2.0
 
-// Serves Vellum's offline engine: the three J2CL bundles releng/vellum-web.sh builds from the pinned Vellum commit, at
-// engine/bootstrap.bundle.js, engine/jre.bundle.js and engine/app.bundle.js, and the Web Worker that loads them,
-// src/engine.worker.ts bundled by esbuild into the classic script engine/worker.js, since a classic worker is what can
-// importScripts the bundles, and Vite's dev server serves workers as modules. From memory in `vite dev`, as assets in
-// `vite build`. Adapted from Vellum's vellum-example-spa/vite-plugin-vellum-engine.mjs.
+// Serves Vellum's offline engine: the three J2CL bundles @emf-vellum/engine carries, at engine/bootstrap.bundle.js,
+// engine/jre.bundle.js and engine/app.bundle.js, and the Web Worker that loads them, src/engine.worker.ts bundled by
+// esbuild into the classic script engine/worker.js, since a classic worker is what can importScripts the bundles, and
+// Vite's dev server serves workers as modules. From memory in `vite dev`, as assets in `vite build`. Adapted from
+// Vellum's vellum-example-spa/vite-plugin-vellum-engine.mjs.
+import { engineBundles } from "@emf-vellum/engine/bundles";
 import { build } from "esbuild";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const TARGET = fileURLToPath(new URL("../../.vellum/vellum-engine-mergecore/target/", import.meta.url));
 const NAMES = ["engine/bootstrap.bundle.js", "engine/jre.bundle.js", "engine/app.bundle.js"];
 
-function rank(file) {
-  return file.includes("bootstrap") ? 0 : file.includes("-jre-") ? 1 : 2;
-}
-
 function bundles() {
-  const folder = existsSync(TARGET)
-    ? readdirSync(TARGET).filter((name) => name.startsWith("vellum-engine-mergecore-") && !name.endsWith(".jar"))
-      .map((name) => join(TARGET, name))[0]
-    : undefined;
-  if (folder === undefined) {
-    throw new Error(`Vellum's engine isn't built in ${TARGET}: run releng/vellum-web.sh first.`);
-  }
-  const files = readdirSync(folder).filter((name) => name.endsWith(".bundle.js")).sort((a, b) => rank(a) - rank(b));
-  if (files.length !== NAMES.length) {
-    throw new Error(`Expected ${NAMES.length} engine bundles in ${folder}, found ${files.length}.`);
-  }
-  return files.map((file, i) => ({ name: NAMES[i], source: readFileSync(join(folder, file)) }));
+  return engineBundles().map((file, i) => ({ name: NAMES[i], source: readFileSync(file) }));
 }
 
 async function worker() {

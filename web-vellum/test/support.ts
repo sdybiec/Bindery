@@ -10,8 +10,6 @@
 // workspaces and an in-memory Vellum server (@emf-vellum/testkit), with the workspaces built from @emf-vellum/client's own
 // parts, as a browser app builds them. Only the network and the worker are replaced: a loopback channel stands for
 // the worker, and the in-memory server for the HTTP one.
-import { readdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import {
   createWorkspaceHostEngine,
   DEFAULT_BRANCH,
@@ -42,18 +40,12 @@ import { LIBRARY, library, memoryWith } from "../../web/test/fixtures.ts";
 
 export { fixture, LIBRARY, registerLibrary } from "../../web/test/fixtures.ts";
 
-const MERGECORE = fileURLToPath(new URL("../../.vellum/vellum-engine-mergecore/target/", import.meta.url));
-
 let bundle: EngineBundle | null = null;
 
-/** Vellum's engine as releng/vellum-web.sh built it. */
+/** Vellum's engine, from the bundles @emf-vellum/engine carries. */
 export function engineBundle(): EngineBundle {
   if (bundle === null) {
-    const dir = readdirSync(MERGECORE).find((name) => /^vellum-engine-mergecore-[0-9.]+$/.test(name));
-    if (dir === undefined) {
-      throw new Error(`No engine bundle in ${MERGECORE}: run releng/vellum-web.sh first`);
-    }
-    bundle = loadEngineBundle(MERGECORE + dir) as EngineBundle;
+    bundle = loadEngineBundle() as EngineBundle;
   }
   return bundle;
 }

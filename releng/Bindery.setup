@@ -88,7 +88,6 @@
     <sourceLocator
         rootFolder="${git.clone.bindery.location}"
         locateNestedProjects="true">
-      <excludedPath>.vellum</excludedPath>
       <excludedPath>.sapwood</excludedPath>
       <excludedPath>.tessera</excludedPath>
     </sourceLocator>

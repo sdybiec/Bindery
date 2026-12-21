@@ -75,7 +75,7 @@ With `watch`, each open document watches its project. When the server announces 
 
 `document.objectState(element)` returns `NEW`, `CHANGED`, `CLEAN` or `CONFLICT` (SH-08), counting unsaved edits as the desktop does; never `NOT_LOADED`. Listeners hear `statesChanged` after Save, Commit, Update, Sync and Resolve.
 
-After a conflicting Update or Sync, `conflictCount` says how many elements conflict, and `conflicts()` lists them as `VellumConflict`s: the `element`, whether another user `deleted` it, and the elements `linked` to it, decided together. Unlike the desktop's `EDocumentConflict`, a `VellumConflict` doesn't carry the conflicting feature values. Resolve all at once, or element by element (SH-09):
+After a conflicting Update or Sync, `conflictCount` says how many elements conflict, and `conflicts()` lists them as `VellumConflict`s: the `element`, whether another user `deleted` it, the elements `linked` to it, decided together, and its `features`: each feature both sides changed, with the value the model has (`mine`) and the one the server's versions give it (`theirs`), as the desktop's `EDocumentConflict` gives them. A many-valued feature's values are arrays, and an object the local copy doesn't have shows as `undefined`. An element another user deleted has no features to show. Resolve all at once, or element by element (SH-09):
 
 ```ts
 import type { EObject } from "@emf-sapwood/core";

@@ -60,7 +60,7 @@ try {
 
 - **Documents.** An `EDocument` has `uri`, `displayName`, `engine`, `rootResource`, `root`, `editingDomain` and `commandStack`, and `isOpen`, `isSaveNeeded` and `isReadOnly`. `save()`, `saveAs(uri)`, `saveOn(uri)` and `close(unsavedChanges)` return promises. Edits go through Sapwood's editing domain and command stack, so every change can be undone and the document knows when it has unsaved changes (WEB-05).
 - **Close.** With unsaved changes, pass `"save"` or `"discard"`; without one, Close throws.
-- **Already open.** One `EDocumentEngines` holds at most one open document per URI: opening or creating a second fails with [EDOC-105](../reference/errors.md#edoc-105). `getOpen(uri)` returns the open one.
+- **Already open.** One `EDocumentEngines` holds at most one open document per URI: Open returns the open one as it is, and New and Save On... to its URI fail with [EDOC-105](../reference/errors.md#edoc-105). `getOpen(uri)` returns the open one.
 - **Errors.** A failed action rejects with an `EDocumentException` carrying `code`, `error`, `values` and the catalog's message, the same text the desktop shows. A programming error, such as an action on a closed document, throws an ordinary `Error`.
 - **Asking the user.** Where the desktop asks its warning handler, the browser takes a `confirm(diagnostic)` option that resolves to whether to go ahead. Without it, the action doesn't go ahead and fails with the warning's code, such as [EDOC-103](../reference/errors.md#edoc-103) before replacing a document.
 - **Listeners.** `addListener` takes an `EDocumentListener` with optional `saved`, `dirtyChanged`, `closed`, and for shared documents `serverChanged` and `statesChanged`.

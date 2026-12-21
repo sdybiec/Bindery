@@ -24,6 +24,7 @@ extra:
   mount:
     - docs/brand/svg/*.svg
     - docs/brand/png/*.png
+    - docs/brand/icons/*.svg
     - docs/spec/*.svg
   # The error reference (reference/errors.md) is written from this file on every build.
   errors_json: docs/spec/errors.json
@@ -92,6 +93,15 @@ markdown_extensions:
 
 nav:
   - Home: index.md
+  - User guide:
+      - user-guide/index.md
+      - Overview: user-guide/overview.md
+      - Getting started: user-guide/getting-started.md
+      - Collaboration: user-guide/collaboration.md
+      - Working with documents: user-guide/documents.md
+      - Browser: user-guide/browser.md
+      - Developer integration: user-guide/developers.md
+      - Reference: user-guide/reference.md
   - Get started:
       - getting-started/index.md
       - Set up Eclipse: getting-started/eclipse.md

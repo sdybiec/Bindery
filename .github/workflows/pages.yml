@@ -1,9 +1,10 @@
-name: Browser showcase on GitHub Pages
+name: Doc site and showcase on GitHub Pages
 
-# Publishes the browser showcase (examples/showcase-web, 00-overview.md, Examples) at
-# https://sdybiec.github.io/Bindery/ from main. CI tests it on every change; this builds it as Pages serves it,
-# with only its own packages installed, on pull requests too, and deploys it from main. Needs Pages turned on for
-# the repository, with GitHub Actions as its source.
+# Publishes https://sdybiec.github.io/Bindery/ from main: the doc site (docs-site/, 00-overview.md, Documentation) at
+# the root, its API reference under api/, and the browser showcase (examples/showcase-web, 00-overview.md, Examples)
+# under showcase/. CI checks the pages and tests the showcase on every change; this builds the whole site as Pages
+# serves it, on pull requests too, and deploys it from main. Needs Pages turned on for the repository, with GitHub
+# Actions as its source.
 
 on:
   push:
@@ -17,7 +18,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: showcase-pages-${{ github.ref }}
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -48,16 +49,27 @@ jobs:
           persist-credentials: false
       - name: Build Vellum for the browser
         run: releng/vellum-web.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The Javadoc needs each bundle's classpath, which the Maven build resolves and installs.
+      - name: Build Bindery
+        run: mvn -B -ntp -DskipTests install
+      - name: Build the API reference
+        run: docs-site/api.sh
+      - name: Build the doc site
+        run: python3 docs-site/build.py --site-dir _site
       - name: Build the showcase
         working-directory: examples/showcase-web
         env:
-          SHOWCASE_BASE: /Bindery/
+          SHOWCASE_BASE: /Bindery/showcase/
         run: |
           npm ci --no-audit --no-fund
           npm run build
+          cp -r dist "$GITHUB_WORKSPACE/_site/showcase"
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: examples/showcase-web/dist
+          path: _site
 
   deploy:
     if: github.event_name != 'pull_request'

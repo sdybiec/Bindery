@@ -1,0 +1,41 @@
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:wght@600&display=swap");
+
+/* Bindery's colors (docs/brand/USAGE.md): ink #16213A, thread #C2410C; on dark, #F4F5F7 and #FB923C. */
+:root,
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #16213A;
+  --md-primary-fg-color--light: #2b3956;
+  --md-primary-fg-color--dark: #0f1729;
+  --md-primary-bg-color: #F4F5F7;
+  --md-accent-fg-color: #C2410C;
+  --md-typeset-a-color: #C2410C;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #16213A;
+  --md-primary-fg-color--light: #2b3956;
+  --md-primary-fg-color--dark: #0f1729;
+  --md-primary-bg-color: #F4F5F7;
+  --md-accent-fg-color: #FB923C;
+  --md-typeset-a-color: #FB923C;
+  --md-default-bg-color: #0f1729;
+}
+
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3 {
+  font-family: "IBM Plex Serif", Georgia, serif;
+  font-weight: 600;
+}
+
+/* A link that leaves the site for the repository on GitHub. */
+.md-typeset a.bd-repo::after {
+  content: " ↗";
+  font-size: 0.8em;
+}
+
+/* The home page's lead line. */
+.md-typeset .bd-lead {
+  font-size: 1.25em;
+  line-height: 1.5;
+}

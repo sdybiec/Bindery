@@ -1,0 +1,136 @@
+# Vellum
+
+The Vellum engine keeps documents as projects on [Vellum](https://github.com/sdybiec/Vellum) servers, Bindery's offline-first model repository. Each document has a local copy on the user's computer, so Save, Close and Open work without the server, and Commit, Update and Sync exchange changes with it when the user chooses (OFF-01).
+
+## When to choose it
+
+Choose Vellum when a team shares models but people need to keep working while disconnected, and merge later. Vellum keeps every version of a project (OFF-05), reports which elements are new, changed or in conflict (SH-08), and helps the user resolve conflicts element by element (SH-09).
+
+For a team that works live on one model with locks and transactions, use [CDO](cdo.md). If you already run an EMFStore server, use [EMFStore](emfstore.md). Running the server itself is covered in [Vellum server](../operate/vellum-server.md).
+
+!!! note
+    For now, a Bindery document is a whole Vellum project holding one model. Projects that hold several models in folders can't be opened yet.
+
+## Addresses
+
+A Vellum document's URI is `vellum://<server>/<project>/<model>`: the server's host, and its port if not 8080, then the project ID and the model, each segment percent-encoded (SPI-02). Because a document is a whole project, the model segment is the project ID; any other model segment fails with EDOC-101.
+
+| Form | Example |
+| --- | --- |
+| Document | `vellum://models.example.com/orders/orders` |
+| Document on another port | `vellum://localhost:47801/orders/orders` (the showcase's demo server) |
+| Server, a namespace root | `vellum://models.example.com` |
+
+The engine reaches `vellum://<server>` at `http://<server>`. To connect another way, such as over HTTPS, give the engine a `VellumDocumentEngine.Connector`. The namespace (SPI-01) lists each server's projects as documents; its roots are the servers you name with `VellumDocumentEngine.addServer(uri)` and those a document was created or opened on. The display name is the model's name.
+
+## Bundles
+
+| Bundle | What it adds |
+| --- | --- |
+| `com.humanfactor.emf.bindery.engine.vellum` | The engine, registered for `vellum` |
+| `com.humanfactor.emf.bindery.engine.vellum.ui` | Commit, Update, Sync, Checkout and Share commands, the Vellum engine icon and its overlays |
+
+Both are in `com.humanfactor.emf.bindery.feature`. The engine requires Vellum's client bundles from Vellum 1.0.1 on Maven Central, and the XMI engine, whose Cambium upgraders it uses.
+
+## Actions
+
+Save writes the local copy and commits nothing, so it works offline. The changes it keeps stay pending until Commit sends them:
+
+<!-- source: examples/com.humanfactor.emf.bindery.examples.showcase.tests/src/com/humanfactor/emf/bindery/examples/showcase/tests/GuideTourTest.java#vellum-commit -->
+```java
+shared.save(Map.of(), monitor); // keeps the change on this computer; works offline
+if (shared instanceof VellumDocument vellumDocument && vellumDocument.isCommitNeeded()) {
+    vellumDocument.commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Rename the library"), monitor);
+}
+```
+
+| Action | On the Vellum engine |
+| --- | --- |
+| New | Shares a new project on the server, seeded with the root element. With sharing on New off, creates it in the local workspace only. Asks first (EDOC-103) if a local copy is already there |
+| Open | Resumes the local copy, with its saved changes pending, or checks the project out if there is none. With the server reachable, a copy with no saved changes is first brought up to date. Without the server, the copy opens as last saved |
+| Save | Writes the local copy and its pending changes; sends nothing |
+| Save As... | Shares a copy of the model, with its unsaved and uncommitted changes, as a new project on the same server, or, after asking (EDOC-103), as an existing project's next version. Another server's URI fails with EDOC-102: use Save On... |
+| Close | Save writes the local copy; Discard writes nothing, so the copy keeps its last save. Close never commits |
+| Commit | `VellumDocument.commit`: saves, then sends the pending changes as a new version. A copy behind the server fails with EDOC-703: run Update first |
+| Update | `VellumDocument.update`: brings in the server's newer versions. A conflict leaves the copy untouched and fails with EDOC-702 |
+| Sync | `VellumDocument.sync`: Update, then Commit |
+| Checkout | `VellumDocumentEngine.checkout(uri, options, monitor)`: checks the project out and opens it. A local copy already there is replaced after asking (EDOC-103) |
+| Share | `VellumDocument.share`: publishes a document that exists only locally as its project's first version |
+
+Edits made since the last Save are lost if the application stops without closing the document, as with the XMI engine.
+
+## Options and settings
+
+| Option | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `VellumDocumentEngine.OPTION_CHECKOUT_ON_OPEN` | `Boolean` | `true` | With `false`, Open of a project with no local copy fails with EDOC-108, and your application calls `checkout` |
+| `VellumDocumentEngine.OPTION_SHARE_ON_NEW` | `Boolean` | `true` | With `false`, New makes a project in the local workspace only. Commit, Update and Sync fail with EDOC-706 until `share` publishes it |
+| `EDocument.OPTION_COMMIT_COMMENT` | `String` | none | The comment Commit and Sync record with the new version |
+| `EDocument.OPTION_CREDENTIAL_PROVIDER` | `EDocumentCredentialProvider` | none | Answers the server's sign-in (SH-07); without one, a server that asks fails with EDOC-501 |
+
+The two engine options work for one call, or for every call when you set them on the engine with `setCheckoutOnOpen` and `setShareOnNew`. Most applications leave both on and need no Checkout or Share commands.
+
+The local workspace is in the engine bundle's data area by default, one folder per server and project. To choose another folder or connector, construct the engine yourself with `new VellumDocumentEngine(engines, connector, workspaceFolder)` and register it for `vellum` with `EDocumentEngines.register`.
+
+## Sharing and conflicts
+
+- **Element states (SH-08).** `getObjectState` returns `NEW` or `CHANGED` for elements the pending changes created or changed, saved or not, so states survive Save, Close and Open and clear on Commit. An element the last Update or Sync conflicted over is `CONFLICT`. The engine loads the whole model, so no element is `NOT_LOADED`.
+- **Out of date.** While connected, an open document watches its project. When the server has a version the local copy isn't based on, `VellumDocument.isOutOfDate()` is true and listeners hear `serverChanged` (SPI-11). The document doesn't change until Update or Sync. Watching is best effort: offline, it is simply off.
+- **Conflicts (SH-09).** After an Update or Sync fails with EDOC-702, `getConflicts().getConflicts()` lists each conflicting element with my value and the server's for each feature both changed. `resolve(choices, monitor)` merges the server's versions in, keeping theirs for elements resolved `KEEP_THEIRS` and mine on top of theirs for the rest. Elements that conflict with the same incoming change are decided together (`linked()`). Resolving needs the server and leaves the kept changes pending for the next Commit. See [Sharing and conflicts](sharing-and-conflicts.md).
+- **Different history.** A local copy opened offline is checked against the server's history by the first Commit, Update or Sync. A copy from another history fails with EDOC-705, sends nothing and keeps its changes.
+
+Vellum doesn't offer element locks, branches or server queries through Bindery: `getLocks`, `getBranches` and `getQueries` return null. The server keeps every version, but `getHistory` returns null too; a shared document reports `EDocumentFeature.VERSION_HISTORY` in `getFeatures()`, so Save On... to another engine asks before leaving that history behind (EDOC-801).
+
+## Attachments
+
+Attachment content is kept as Vellum blobs, named by the same SHA-256 digest as everywhere in Bindery (SH-05). Save keeps new content in the local workspace, so it works offline, and Commit and Sync upload it before committing. Reading content the workspace doesn't have fetches it from the server. `removeUnused()` removes content no value uses from the project, as a change the next Commit sends; the server keeps the blobs while its history names them. See [Attachments](attachments.md).
+
+## Upgrading
+
+A Vellum project is upgraded on the server, by an operator, not by a client (SPI-05). When Open finds a project stored under an older metamodel version than your application's, it asks first (EDOC-202), then shows an upgraded copy, read-only, with no local copy. Save As... to a new project on the same server stores that copy at the current version. The server refuses commits from a different metamodel than the project records. See [Upgrading models](upgrading.md).
+
+## Moving documents in
+
+Save On... copies any document into a new Vellum project. Here an XMI document moves to the showcase's demo server, signing in as the server asks:
+
+<!-- source: examples/com.humanfactor.emf.bindery.examples.showcase.tests/src/com/humanfactor/emf/bindery/examples/showcase/tests/GuideTourTest.java#save-on -->
+```java
+Map<String, Object> options = new HashMap<>(demoSignIn()); // signs in as the server asks (SH-07)
+options.put(EDocument.OPTION_WARNING_HANDLER, EDocumentWarningHandler.CONTINUE_ALL);
+EDocument shared = local.saveOn(vellum, options, monitor);
+// local is closed now; go on with shared, which lives on the Vellum server.
+```
+
+## Commands and overlays
+
+`com.humanfactor.emf.bindery.engine.vellum.ui` adds Commit, Update and Sync to the File menu, after Save On..., and to the Bindery toolbar. They show while the active editor's document is an open Vellum document that isn't read-only. An Update or Sync that conflicts shows EDOC-702 with Resolve..., which opens Resolve Conflicts.
+
+The bundle also defines Checkout (`com.humanfactor.emf.bindery.engine.vellum.ui.checkout`) and Share (`com.humanfactor.emf.bindery.engine.vellum.ui.share`), but places neither in a menu: an application that turns off checking out on Open or sharing on New adds them where it wants.
+
+The editor tab shows the Vellum engine icon with the Pending commit, Conflict and Out of date overlays, and elements show their SH-08 state.
+
+## Errors you may see
+
+| Code | When |
+| --- | --- |
+| [EDOC-101](../reference/errors.md#edoc-101) | No such project on the server, or a model segment that isn't the project ID |
+| [EDOC-102](../reference/errors.md#edoc-102) | Save As... to another server's URI |
+| [EDOC-108](../reference/errors.md#edoc-108) | Open with checking out on Open off, and no local copy |
+| [EDOC-201](../reference/errors.md#edoc-201) | The project's metamodel isn't installed |
+| [EDOC-401](../reference/errors.md#edoc-401) | The server refused a commit, such as from a different metamodel |
+| [EDOC-404](../reference/errors.md#edoc-404) | Attachment content isn't at hand, or the server refused it as too large |
+| [EDOC-501](../reference/errors.md#edoc-501) | The server needs a sign-in, and none was given |
+| [EDOC-601](../reference/errors.md#edoc-601) | The server can't be reached |
+| [EDOC-603](../reference/errors.md#edoc-603) | The server didn't answer in time |
+| [EDOC-702](../reference/errors.md#edoc-702) | Update or Sync found conflicts to resolve |
+| [EDOC-703](../reference/errors.md#edoc-703) | Commit from a copy behind the server |
+| [EDOC-705](../reference/errors.md#edoc-705) | The local copy isn't a copy of what the server holds |
+| [EDOC-706](../reference/errors.md#edoc-706) | Commit, Update or Sync of a document that isn't shared yet |
+
+## See also
+
+- [Sharing and conflicts](sharing-and-conflicts.md)
+- [Moving documents](moving-documents.md)
+- [Vellum server](../operate/vellum-server.md) for operators
+- [Vellum in the browser](../browser/vellum.md)
+- Specification: [Vellum engine](../../../docs/spec/02-engines.md#vellum-engine)

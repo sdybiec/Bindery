@@ -42,6 +42,10 @@ jobs:
       # plug-in the Maven build has must have both, matching what Tycho compiles.
       - name: Every bundle imports into Eclipse
         run: python3 -I tools/check_eclipse_projects.py
+      # The doc site (docs-site/) builds strict: no broken link, every code block it quotes matches its tested source,
+      # and each of its checks fails a build it should. The Pages workflow publishes it.
+      - name: The doc site builds
+        run: python3 docs-site/build.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

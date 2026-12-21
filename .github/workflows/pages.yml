@@ -1,0 +1,75 @@
+name: Doc site, showcase and p2 repository on GitHub Pages
+
+# Publishes https://sdybiec.github.io/Bindery/ from main: the doc site (docs-site/, 00-overview.md, Documentation) at
+# the root, its API reference under api/, the browser showcase (examples/showcase-web, 00-overview.md, Examples)
+# under showcase/, and main's p2 repository (README, Building) under p2/, which other projects' IDE target platforms
+# install Bindery from. CI checks the pages and tests the showcase on every change; this builds the whole site as
+# Pages serves it, on pull requests too, and deploys it from main. Needs Pages turned on for the repository, with
+# GitHub Actions as its source.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build the p2 repository
+        run: mvn -B -ntp package -DskipTests -pl releng/com.humanfactor.emf.bindery.repository -am
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The Javadoc needs each bundle's classpath, which the Maven build resolves and installs.
+      - name: Build Bindery
+        run: mvn -B -ntp -DskipTests install
+      - name: Build the API reference
+        run: docs-site/api.sh
+      - name: Build the doc site
+        run: python3 docs-site/build.py --site-dir _site
+      - name: Build the showcase
+        working-directory: examples/showcase-web
+        env:
+          SHOWCASE_BASE: /Bindery/showcase/
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          cp -r dist "$GITHUB_WORKSPACE/_site/showcase"
+      - name: Put the p2 repository in the site
+        run: cp -r releng/com.humanfactor.emf.bindery.repository/target/repository _site/p2
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

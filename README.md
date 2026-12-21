@@ -7,6 +7,8 @@
 
 **One way to open, save and share EMF models, wherever they live.**
 
+**Documentation: [sdybiec.github.io/Bindery](https://sdybiec.github.io/Bindery/)** — guides for developers and operators, the error reference and the API reference.
+
 <!-- Badges: replace the placeholders once CI and releases exist -->
 ![Build](https://img.shields.io/badge/build-pending-lightgrey)
 ![License](https://img.shields.io/badge/license-EPL--2.0-blue)
@@ -106,7 +108,11 @@ The showcase is a small Eclipse application that edits libraries of books with B
 
 The build writes it, with a Java runtime, to `examples/com.humanfactor.emf.bindery.examples.product/target/products`, as `bindery-showcase-linux.gtk.x86_64.tar.gz`, `bindery-showcase-win32.win32.x86_64.zip` and `bindery-showcase-macosx.cocoa.aarch64.tar.gz`; CI keeps them for two weeks with each build. Unpack one and run `bindery-showcase`. The downloads aren't signed, so macOS and Windows warn before they open them. Its workspace is `bindery-showcase-workspace` in your home folder.
 
-The browser showcase (`examples/showcase-web`) edits the same libraries in a web page: it creates the Classics in the browser's own storage, opens libraries from a folder you pick (Chrome and Edge), and, while the desktop showcase runs, opens, commits and updates the libraries on its Vellum server, telling you when someone else commits. GitHub Pages serves it at https://sdybiec.github.io/Bindery/. From there, your browser may ask whether the page may reach devices on your local network before it can reach the desktop showcase's Vellum server; allow it. To run it yourself, run `npm ci` and `npm run dev` in `examples/showcase-web` (its type check, `npm run typecheck`, also needs `npm ci --prefix web`) and open http://localhost:5199. Its test, `npm test` there after `npx vite build`, starts its own Vellum server and needs Java 21 and Maven.
+The browser showcase (`examples/showcase-web`) edits the same libraries in a web page: it creates the Classics in the browser's own storage, opens libraries from a folder you pick (Chrome and Edge), and, while the desktop showcase runs, opens, commits and updates the libraries on its Vellum server, telling you when someone else commits. GitHub Pages serves it at https://sdybiec.github.io/Bindery/showcase/. From there, your browser may ask whether the page may reach devices on your local network before it can reach the desktop showcase's Vellum server; allow it. To run it yourself, run `npm ci` and `npm run dev` in `examples/showcase-web` (its type check, `npm run typecheck`, also needs `npm ci --prefix web`) and open http://localhost:5199. Its test, `npm test` there after `npx vite build`, starts its own Vellum server and needs Java 21 and Maven.
+
+### Doc site
+
+The doc site's pages are in `docs-site/pages`, built with MkDocs and Material for MkDocs. `python3 docs-site/build.py` builds it strict, as CI does, and installs MkDocs in a virtual environment under `~/.cache/bindery` the first time; `docs-site/api.sh` adds the API reference after a Maven build. The Java code the guides show comes from `GuideTourTest` in the showcase's tests, and the build fails when a page's copy drifts from it. The "Doc site and showcase on GitHub Pages" workflow publishes the site, the API reference and the browser showcase from `main`.
 
 ### Sapwood
 

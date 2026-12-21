@@ -1,0 +1,123 @@
+# EMFStore
+
+The EMFStore engine keeps documents as projects on an [EMFStore](https://eclipse.dev/emfstore/) server, using the client of EMFStore 1.9.0, its last release, which runs on Java 21 and Eclipse 2025-09. Like Vellum, it is offline-first: each project has a local copy, Save works without the server, and Commit, Update and Sync exchange changes with it (OFF-01).
+
+## When to choose it
+
+Choose EMFStore when your team already runs an EMFStore server and wants Bindery's editors on it. For a new installation, prefer [Vellum](vellum.md), which does the same job, handles large models, and has a UI bundle. EMFStore keeps a whole project in memory, so documents too large for memory belong on Vellum or [CDO](cdo.md).
+
+Running the server is covered in [EMFStore server](../operate/emfstore-server.md).
+
+## Addresses
+
+An EMFStore document is a whole project, named by the global ID the server gives it when it is shared. The port is left out when it is 8080 (SPI-02).
+
+| Form | Use | Example |
+| --- | --- | --- |
+| `emfstore://<host>[:port]/<projectId>` | A shared project | `emfstore://models.example.com/_2HLeMPqPEfGNpMb1aG0G3w` |
+| `emfstore://<host>[:port]/new/<name>` | New and Save As...: the project to create | `emfstore://models.example.com/new/orders` |
+| `emfstore://<host>[:port]/local/<localId>` | A project in the local workspace that isn't shared yet | `emfstore://models.example.com/local/<localId>` |
+| `emfstore://<host>[:port]` | A server, a namespace root | `emfstore://localhost:47803` (the showcase's demo server) |
+
+After New, the document's URI is the one with the project's global ID, so read it from `getURI()`. Renaming a project keeps its URI. Any other form fails with EDOC-102. The display name is the project's name.
+
+## Bundles
+
+| Bundle | What it adds |
+| --- | --- |
+| `com.humanfactor.emf.bindery.engine.emfstore` | The engine, registered for `emfstore` |
+| `com.humanfactor.emf.bindery.engine.emfstore.migration` | Optional: a Cambium migrator for EMFStore, for servers and clients ([Upgrading](#upgrading)) |
+
+Neither is in `com.humanfactor.emf.bindery.feature` yet. The engine requires EMFStore 1.9.0's client bundles, from EMFStore's p2 repository `https://download.eclipse.org/emfstore/releases_19/190`. There is no EMFStore UI bundle: Commit, Update and Sync have no commands, and the engine has no icon or overlays of its own. Call the actions from your own commands.
+
+## Setting up the client
+
+EMFStore's client trusts a server only by a certificate it holds, and the certificate EMFStore ships doesn't match a server with its own keystore. Add each server before its first document opens:
+
+```java
+EmfStoreDocumentEngine engine = (EmfStoreDocumentEngine) EDocumentEngines.getDefault()
+        .findEngine("emfstore").orElseThrow();
+try (InputStream pem = Files.newInputStream(certificateFile)) {
+    URI server = engine.addServer("models.example.com", 8080, pem);
+}
+```
+
+`addServer(host, port, certificate)` takes the X.509 certificate, PEM or DER, names the server as a namespace root, and returns the server's URI. Calling it again replaces the certificate.
+
+EMFStore has one client workspace per runtime. `EmfStoreDocumentEngine.setWorkspaceFolder(path)` chooses its folder, and must be called before the engine first reaches EMFStore; by default it is the engine bundle's data area.
+
+## Actions
+
+EMFStore records every change as an operation. Save writes the local copy with its operations and commits nothing; saved changes stay pending until Commit.
+
+| Action | On the EMFStore engine |
+| --- | --- |
+| New | Creates a project in the local workspace with a copy of the root element and shares it. With sharing on New off, it stays local. If sharing fails, the new project is deleted |
+| Open | Resumes the local copy, with its saved changes pending, or checks the project out. A local copy opens without the server when it can't be reached. Open never updates the copy |
+| Save | Writes the local copy; commits nothing |
+| Save As... | Creates a project named by `new/<name>` on the same server with a copy of the model, unsaved and uncommitted changes included. Another server's URI fails with EDOC-102: use Save On... |
+| Close | Save writes the local copy; Discard undoes the operations since the last Save. Close never commits |
+| Commit | `EmfStoreDocument.commit`: saves, then sends the pending changes, with `EDocument.OPTION_COMMIT_COMMENT`. A copy behind the server fails with EDOC-703 |
+| Update | `EmfStoreDocument.update`: brings in the server's newer versions and saves the local copy. A conflict leaves the copy untouched and fails with EDOC-702 |
+| Sync | `EmfStoreDocument.sync`: Update, then Commit |
+| Checkout | `EmfStoreDocumentEngine.checkout(uri, options, monitor)`: checks the project out and opens it; a local copy already there is replaced after asking (EDOC-103) |
+| Share | `EmfStoreDocument.share`: publishes a local-only document as a new project; its URI then names the project by global ID |
+
+Edits made since the last Save are lost if the application stops without closing the document. Update and Checkout fetch large change sets in pages of at most 10,000 operations (OFF-07).
+
+## Options and settings
+
+| Option or setting | Default | What it does |
+| --- | --- | --- |
+| `EmfStoreDocumentEngine.OPTION_CHECKOUT_ON_OPEN` | `true` | With `false`, Open of a project with no local copy fails with EDOC-108, and your application calls `checkout` |
+| `EmfStoreDocumentEngine.OPTION_SHARE_ON_NEW` | `true` | With `false`, New keeps the project in the local workspace; Commit, Update and Sync fail with EDOC-706 until `share` |
+| `EmfStoreDocumentEngine.setPollInterval(Duration)` | `DEFAULT_POLL_INTERVAL`, five minutes | How often each open shared document asks the server for newer versions; `Duration.ZERO` stops asking |
+
+Both options work for one call, or for every call through `setCheckoutOnOpen` and `setShareOnNew`.
+
+## Sign-in
+
+EMFStore's server always asks for a sign-in. The first call to a server asks the credential provider from `EDocument.OPTION_CREDENTIAL_PROVIDER`, up to three times, then fails with EDOC-501. EMFStore never keeps the password. An expired session fails the call with EDOC-503, and the next call signs in again (SH-07).
+
+## Sharing and conflicts
+
+- **Element states (SH-08).** Elements created or changed by pending operations, saved or not, are `NEW` or `CHANGED`, and clear on Commit. An element the last Update or Sync conflicted over is `CONFLICT`. The whole project is loaded, so nothing is `NOT_LOADED`.
+- **Out of date.** EMFStore never pushes changes, so the engine polls. When the server has a newer version, or refuses a Commit with EDOC-703, `EmfStoreDocument.isOutOfDate()` is true and listeners hear `serverChanged` (SPI-11). The document doesn't change until Update or Sync.
+- **Conflicts (SH-09).** After EDOC-702, `EmfStoreDocument.hasConflicts()` is true and `getConflicts().getConflicts()` lists each conflicting element with my value and the server's. EMFStore decides conflicting operations in groups, so `linked()` names the elements decided together. `resolve(choices, monitor)` runs Update again with your choices; it needs the server and leaves the kept changes pending for the next Commit. See [Sharing and conflicts](sharing-and-conflicts.md).
+
+Locks, history, branches and server queries aren't offered through Bindery: `getLocks()`, `getHistory()`, `getBranches()` and `getQueries()` return null. A shared document reports `EDocumentFeature.VERSION_HISTORY`, so Save On... asks before leaving the server's history behind (EDOC-801).
+
+## Attachments
+
+Attachment content is kept as files of the project through EMFStore's file transfer, named by SHA-256 digest (SH-05). Save hands new content to EMFStore's local cache and queues it for upload, so it works offline; Commit and Sync upload the queue before they commit. The engine doesn't offer `removeUnused()` yet. See [Attachments](attachments.md).
+
+## Upgrading
+
+`com.humanfactor.emf.bindery.engine.emfstore.migration` contributes `CambiumMigrator`, which runs the Cambium upgraders registered with `XmiUpgrading.getDefault()` on EMFStore's migrator extension point (SPI-05). EMFStore uses the first migrator it finds, so leave the bundle out if your runtime has its own.
+
+- **On the server**, an operator starts the server once in EMFStore's migration mode, which upgrades every stored project and its history ([EMFStore server](../operate/emfstore-server.md)).
+- **On a client**, the bundle upgrades each local copy before EMFStore's workspace starts, so it goes on updating and committing against the upgraded server.
+- **Before the server is upgraded**, Open of an older project asks first (EDOC-202) and shows an upgraded copy, read-only. Save As... to a new project stores it at the current version.
+
+See [Upgrading models](upgrading.md).
+
+## Errors you may see
+
+| Code | When |
+| --- | --- |
+| [EDOC-102](../reference/errors.md#edoc-102) | A URI form the action doesn't take, or Save As... to another server |
+| [EDOC-108](../reference/errors.md#edoc-108) | Open with checking out on Open off, and no local copy |
+| [EDOC-404](../reference/errors.md#edoc-404) | Attachment content isn't at hand, or didn't upload |
+| [EDOC-501](../reference/errors.md#edoc-501) | The sign-in was refused or not given |
+| [EDOC-503](../reference/errors.md#edoc-503) | The session expired |
+| [EDOC-601](../reference/errors.md#edoc-601) | The server can't be reached |
+| [EDOC-702](../reference/errors.md#edoc-702) | Update or Sync found conflicts to resolve |
+| [EDOC-703](../reference/errors.md#edoc-703) | Commit from a copy behind the server |
+| [EDOC-706](../reference/errors.md#edoc-706) | Commit, Update or Sync of a document that isn't shared yet |
+
+## See also
+
+- [Vellum](vellum.md), the other offline engine
+- [Sharing and conflicts](sharing-and-conflicts.md)
+- [EMFStore server](../operate/emfstore-server.md) for operators
+- Specification: [EMFStore engine](../../../docs/spec/02-engines.md#emfstore-engine)

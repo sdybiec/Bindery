@@ -1,0 +1,130 @@
+# Sharing and conflicts
+
+Vellum, EMFStore and CDO let several users work on the same document (SH-01). The base actions work as on any engine; this page covers what sharing adds: Commit, Update and Sync, element states, conflicts and how to resolve them, the Out of date notice, CDO's locks, and the listeners that tell you about all of it.
+
+## Two models of sharing
+
+| | Vellum, EMFStore, CDO offline mode | CDO online |
+| --- | --- | --- |
+| Save | Writes the local copy; sends nothing to the server | Commits the transaction (ON-09) |
+| Works disconnected | Yes | No |
+| Conflicts | Merged after the fact, on Update | Refused at commit ([EDOC-701](../reference/errors.md#edoc-701)) |
+| Other users' commits | Shown as Out of date until you Update | Pushed into the open document as they happen (ON-03) |
+| Extra actions | Checkout, Share, Commit, Update, Sync (OFF-01) | Commit, Rollback |
+
+CDO's offline mode is turned on per document with `CdoDocumentEngine.OPTION_OFFLINE` set to `true` on New or Open, and needs the bundle `com.humanfactor.emf.bindery.engine.cdo.offline`. See [CDO](cdo.md).
+
+## Commit, Update and Sync
+
+The engine-specific actions are methods of each engine's document class, so cast to `VellumDocument`, `EmfStoreDocument` or `CdoDocument`. Each takes an options map and a monitor:
+
+<!-- source: examples/com.humanfactor.emf.bindery.examples.showcase.tests/src/com/humanfactor/emf/bindery/examples/showcase/tests/GuideTourTest.java#vellum-commit -->
+```java
+shared.save(Map.of(), monitor); // keeps the change on this computer; works offline
+if (shared instanceof VellumDocument vellumDocument && vellumDocument.isCommitNeeded()) {
+    vellumDocument.commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Rename the library"), monitor);
+}
+```
+
+| Action | Method | What it does |
+| --- | --- | --- |
+| Commit | `commit(options, monitor)` | Saves, then sends the pending changes as a new version, with the comment `EDocument.OPTION_COMMIT_COMMENT` gives. A copy behind the server fails with [EDOC-703](../reference/errors.md#edoc-703): Update or Sync first. |
+| Update | `update(options, monitor)` | Brings in the server's newer versions. Changes to different elements merge; a conflict leaves the copy untouched and fails with [EDOC-702](../reference/errors.md#edoc-702). |
+| Sync | `sync(options, monitor)` | Update, then Commit. Nothing is committed if the Update conflicts. |
+| Share | `share(options, monitor)` | Publishes a document that exists only locally. `isShared()` says whether it has been. |
+| Checkout | `checkout(uri, options, monitor)` on the engine | Copies a document from the server into the local workspace and opens it. A local copy already there is replaced after asking ([EDOC-103](../reference/errors.md#edoc-103)). |
+
+`isCommitNeeded()` says whether the document has changes the server hasn't received. Commit, Update and Sync of a document that was never shared fail with [EDOC-706](../reference/errors.md#edoc-706); a server that can't be reached fails them with [EDOC-601](../reference/errors.md#edoc-601), and the local copy is unchanged. On Vellum, a copy opened offline is checked against the server's history before the first Commit, Update or Sync sends anything, and a copy from another history fails with [EDOC-705](../reference/errors.md#edoc-705).
+
+On an online CDO document, Commit is the same as Save, `update` does nothing and `sync` commits, since other users' commits arrive on their own. `rollback()` discards every uncommitted change.
+
+By default Open checks a document out when there is no local copy, and New shares the new document, so most applications need no Checkout or Share commands. To make either step the user's own, set `OPTION_CHECKOUT_ON_OPEN` or `OPTION_SHARE_ON_NEW` to `false` on `VellumDocumentEngine` or `EmfStoreDocumentEngine` (CDO offline mode has `CdoDocumentEngine.OPTION_CHECKOUT_ON_OPEN`). Open of a document with no local copy then fails with [EDOC-108](../reference/errors.md#edoc-108).
+
+## Element states (SH-08)
+
+`EDocument.getObjectState(element)` returns an `EDocumentObjectState`, which editors show as element overlays:
+
+| State | Meaning |
+| --- | --- |
+| `NEW` | Added since the last commit |
+| `CHANGED` | Changed since the last commit |
+| `CLEAN` | Neither |
+| `CONFLICT` | The last Update or Sync left it to resolve |
+| `NOT_LOADED` | A proxy the engine hasn't fetched; only on CDO, which loads lazily |
+
+XMI returns `null`, and so may a shared engine for an object outside the document. On Vellum and EMFStore the states come from the operations the server hasn't received, saved or not, so they survive Save, Close and Open and clear on Commit. `CONFLICT` isn't kept with the local copy: after Close and Open, the next Update finds the conflicts again.
+
+## Conflicts (SH-09)
+
+When Update or Sync conflicts (EDOC-702), or a CDO commit is refused (EDOC-701), `EDocument.getConflicts()` returns an `EDocumentConflicts` that lists them. It is `null` on engines that don't share.
+
+```java
+EDocumentConflicts conflicts = document.getConflicts();
+for (EDocumentConflict conflict : conflicts.getConflicts()) {
+    EObject element = conflict.element();
+    boolean deletedByThem = conflict.deleted();
+    for (EDocumentConflict.FeatureConflict feature : conflict.features()) {
+        // feature.feature(), feature.mine(), feature.theirs()
+    }
+}
+conflicts.resolve(Map.of(element, EDocumentConflict.Resolution.KEEP_THEIRS), monitor);
+```
+
+- Each `EDocumentConflict` names the element, whether another user deleted it, and each feature both users changed, with my value and theirs. An empty `features()` means both users changed the element in different features.
+- `resolve(choices, monitor)` resolves every conflict at once. `KEEP_THEIRS` drops my changes to the element. `KEEP_MINE`, the default for an element `choices` doesn't name, takes theirs and reapplies mine on top, so my value wins where both changed a feature. My changes to elements not in conflict are kept.
+- An element another user deleted can only be `KEEP_THEIRS`; choosing `KEEP_MINE` for it throws `IllegalArgumentException`.
+- `linked()` names elements that are resolved together, because one change of theirs conflicts with my changes to each of them: choosing `KEEP_THEIRS` for one keeps theirs for all. Vellum and EMFStore link elements this way; CDO resolves each element alone, so `linked()` is empty there.
+- Resolving empties the command stack and leaves the result uncommitted: commit next. On Vellum and EMFStore it needs the server; if another user committed meanwhile, conflicts with their changes resolve as `KEEP_MINE`.
+
+`hasConflicts()` on `VellumDocument`, `EmfStoreDocument` and `CdoDocument` says whether conflicts are waiting. In an Eclipse application you rarely call `resolve` yourself: `EDocumentDialogs.showError(shell, failure, document)` offers Resolve..., which opens the Resolve Conflicts dialog (`EDocumentConflictDialog`) and lets the user choose Mine or Theirs per element.
+
+## Out of date
+
+An offline document doesn't change when another user commits. Instead it is marked Out of date until Update or Sync brings the new version in; its own Commit doesn't set it. `isOutOfDate()` on `VellumDocument`, `EmfStoreDocument` and `CdoDocument` returns the flag, editors show the Out of date overlay, and listeners hear `serverChanged`.
+
+| Engine | How the document learns of new versions |
+| --- | --- |
+| Vellum | Watches the server's version-event stream while connected, and asks for the project's head once when the stream connects |
+| EMFStore | Polls every five minutes by default; `EmfStoreDocumentEngine.setPollInterval` changes it, and `Duration.ZERO` stops it. A Commit refused with EDOC-703 also sets it. |
+| CDO offline | A second session receives other users' commits on `MAIN` while the server can be reached |
+
+Watching is best effort: an unreachable server, or a sign-in not yet given, just means no notice.
+
+## Locks on CDO (ON-10)
+
+Online CDO documents use optimistic control: Bindery takes no locks on its own. Your application can let the user lock elements through `EDocument.getLocks()`, which returns an `EDocumentLocks`, or `null` on engines without locks and on offline CDO documents.
+
+- `getLockState(element)` is `NONE`, `YOURS` or `OTHERS`, from the notifications the view receives, without asking the server. `getLockHolder(element)` names the user who holds another user's lock.
+- `lock(elements, monitor)` takes a write lock on each element, not its contents. It waits up to five seconds for a lock another user holds, then fails with [EDOC-704](../reference/errors.md#edoc-704) and takes none.
+- `unlock(elements)` releases your locks. Commit, Rollback and Close release every lock the document holds.
+
+A commit that changes an element another user has locked fails at once with EDOC-704, and the transaction keeps its changes.
+
+## Listening for changes (SPI-11)
+
+`EDocumentListener`'s methods all do nothing by default; override the ones you need:
+
+```java
+document.addListener(new EDocumentListener() {
+    @Override
+    public void updated(EDocument updated) {
+        // other users' changes are in the model; refresh once
+    }
+
+    @Override
+    public void serverChanged(EDocument changed) {
+        // the server holds versions the document hasn't brought in: offer Update
+    }
+});
+```
+
+| Method | When |
+| --- | --- |
+| `updating` / `updated` | Before and after a shared engine brings other users' changes into the open document. Treat the notifications in between as one incoming change. |
+| `committed` | After a shared engine committed the document |
+| `locksChanged` | After a lock on one of the document's elements was taken or released, by anyone (CDO) |
+| `serverChanged` | When the document becomes, or stops being, Out of date |
+
+Listeners run on the thread that did the work, which for `updating`, `updated`, `locksChanged` and `serverChanged` may not be the UI thread. A listener that throws is logged, and the others are still called.
+
+The rules for each engine are in [02-engines.md](../../../docs/spec/02-engines.md): Shared engine features, and each engine's Conflict resolution and Change notification sections. The browser's Vellum engine is covered in [Vellum in the browser](../browser/vellum.md).

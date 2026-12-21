@@ -1,0 +1,109 @@
+# Options
+
+Every EDocument action takes a map of options, `Map<String, ?>`, keyed by the string constants below. An option an
+engine doesn't know is ignored, so the same map can go to any engine. Browser apps pass an options object instead
+([Browser options](#browser-options)).
+
+Engine settings that apply to every call, such as the EMFStore poll interval or the local workspace folders, are
+methods on the engines rather than options; see [Configure the engines](../operate/configuration.md#engine-settings).
+
+## Core options
+
+Defined in `com.humanfactor.emf.bindery.core`, read by every engine where they apply.
+
+| Constant | Actions | Value | Default | What it does |
+| --- | --- | --- | --- | --- |
+| `EDocument.OPTION_WARNING_HANDLER` | Every action | `EDocumentWarningHandler` | None: every warning cancels the action | Answers warnings partway through an action, such as EDOC-103 or EDOC-202, with Continue or Cancel |
+| `EDocument.OPTION_READ_ONLY` | Open | `Boolean` | Not read-only | `TRUE` opens the document read-only: Save fails with EDOC-402. A document that needs an upgrade opens upgraded in memory without asking (SPI-05) |
+| `EDocument.OPTION_CREDENTIAL_PROVIDER` | New, Open, Save On... (shared engines) | `EDocumentCredentialProvider` | None: a server that asks for a sign-in fails with EDOC-501 | Asked for a user name and secret when the server needs a sign-in or a session expired (SH-07) |
+| `EDocument.OPTION_ADAPTER_FACTORY_PROVIDER` | New, Open | `AdapterFactoryProvider` | EMF's global registry of item providers | The adapter factory the editing domain uses (SPI-06) |
+| `EDocument.OPTION_EDITING_DOMAIN_FACTORY` | New, Open | `EDocumentEditingDomainFactory` | The engine's own `AdapterFactoryEditingDomain` | Creates the editing domain, and optionally its command stack (SPI-06) |
+| `EDocument.OPTION_BRANCH` | New, Open (CDO) | `String`, a branch path such as `MAIN/release` | `MAIN` | Opens the document on that branch (ON-06). A branch the repository doesn't have fails with EDOC-106. Engines without branches ignore it; CDO offline mode fails with EDOC-109 for any branch but `MAIN` |
+| `EDocument.OPTION_COMMIT_COMMENT` | Save, Commit (CDO, EMFStore) | `String` | CDO: no comment. EMFStore: the comment given to Open, else "Committed by Bindery" | The comment the commit records, which `EDocumentCommit.comment()` returns (ON-06). The Vellum engine ignores it and records "Committed by Bindery" |
+| `EDocumentAttachments.OPTION_CONTENT_SOURCE` | New | `EDocumentAttachments` | None | Holds the content of the attachment values in the new document's model; New stores it with the document (FS-04). Save On... sets it to the original document's attachments |
+
+The constants' string values all start with `com.humanfactor.emf.bindery.core.`, for example
+`com.humanfactor.emf.bindery.core.readOnly`.
+
+## XMI engine options
+
+Defined on `XmiDocumentEngine`.
+
+| Constant | Actions | Value | Default | What it does |
+| --- | --- | --- | --- | --- |
+| `OPTION_PARTITIONED` | New, Save As..., Save On... | `Boolean` | `TRUE`: a content type with partition boundaries is written partitioned | `FALSE` writes one XMI file even when the content type has boundaries (FS-03). Save As... of a partitioned document then loads every partition, so it needs memory for the whole model |
+| `OPTION_INLINE_ATTACHMENTS` | Save As..., Save On... to XMI | `Boolean` | `FALSE`: attachments are written as references | `TRUE` writes each attachment value in the `data:` form, with its content, for one self-contained file (FS-04, Export). Applies only when the result is one XMI file; the content is written in memory |
+| `OPTION_EVICTION_BUDGET` | New, Open of a partitioned document | `Integer` | `0`: nothing is unloaded | The number of partitions Tessera keeps in memory (FS-03, Eviction). Partitions with unsaved changes stay until Save. Ignored for a document that is one file |
+| `OPTION_UNDO_PARTITIONS` | New, Open, with `OPTION_EVICTION_BUDGET` | `Integer` | The eviction budget | The most partitions the undo history keeps in memory. Past it, the oldest commands leave the history and execution listeners hear `historyShortened` |
+
+## Vellum engine options
+
+Defined on `VellumDocumentEngine`. Each overrides the engine's setting of the same name for one call.
+
+| Constant | Actions | Value | Default | What it does |
+| --- | --- | --- | --- | --- |
+| `OPTION_CHECKOUT_ON_OPEN` | Open | `Boolean` | `true`, or `setCheckoutOnOpen` | With `false`, Open of a model with no local copy fails with EDOC-108, and `checkout` checks it out |
+| `OPTION_SHARE_ON_NEW` | New | `Boolean` | `true`, or `setShareOnNew` | With `false`, New makes a project in the local workspace only, until `VellumDocument.share` |
+
+## EMFStore engine options
+
+Defined on `EmfStoreDocumentEngine`. Each overrides the engine's setting of the same name for one call.
+
+| Constant | Actions | Value | Default | What it does |
+| --- | --- | --- | --- | --- |
+| `OPTION_CHECKOUT_ON_OPEN` | Open | `Boolean` | `true`, or `setCheckoutOnOpen` | With `false`, Open of a project with no local copy fails with EDOC-108, and `checkout` checks it out |
+| `OPTION_SHARE_ON_NEW` | New, Save As... | `Boolean` | `true`, or `setShareOnNew` | With `false`, New makes a project in the local workspace only, until `EmfStoreDocument.share` |
+
+## CDO engine options
+
+Defined on `CdoDocumentEngine`.
+
+| Constant | Actions | Value | Default | What it does |
+| --- | --- | --- | --- | --- |
+| `OPTION_OFFLINE` | New, Open | `Boolean` | `false`: online | `true` opens the document in offline mode, on a local copy of its repository. Needs the fragment `com.humanfactor.emf.bindery.engine.cdo.offline`; without it, fails with EDOC-109 |
+| `OPTION_CHECKOUT_ON_OPEN` | Open, offline mode | `Boolean` | `true` | With `false`, Open of a repository with no local copy fails with EDOC-108, and `checkout` checks it out |
+
+## Browser options
+
+The browser packages take options objects. Their fields mirror the desktop options above.
+
+### `EDocumentOptions` (`@humanfactor/bindery-web`)
+
+Options every action takes, in the XMI and Vellum engines.
+
+| Field | Actions | Type | Default | What it does |
+| --- | --- | --- | --- | --- |
+| `confirm` | Every action | `(diagnostic) => Promise<boolean>` | None: the action doesn't go ahead and fails with the warning's code | Asks the user whether to go ahead despite a warning, such as EDOC-103 |
+| `readOnly` | Open | `boolean` | Not read-only | Opens the document read-only: Save fails with EDOC-402 |
+| `contentSource` | New | `EDocumentAttachments` | None | Holds the content of the attachment values in the new model (FS-04). Save On... sets it to the original's |
+| `evictionBudget` | Open of a partitioned XMI document | `number` | `0`: the document is loaded whole | How many partitions to keep in memory; Open then loads only the root partition |
+
+### `XmiDocumentEngineOptions` (`@humanfactor/bindery-web`)
+
+Given to the `XmiDocumentEngine` constructor.
+
+| Field | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `opfsRoot` | `() => Promise<FileSystemDirectoryHandle>` | The origin's own Origin Private File System | The root for `opfs:` addresses |
+| `fetch` | `typeof fetch` | The global `fetch` | The fetch function for `http:` and `https:` |
+| `headers` | Headers, or a function returning them | None | Sent with every `http(s)` request, such as an `Authorization` header |
+| `memory` | `URIHandler` | One of the engine's own | The store for `mem:`, so several engines can share one |
+
+### `VellumDocumentEngineOptions` (`@humanfactor/bindery-web-vellum`)
+
+Given to the browser `VellumDocumentEngine`. `workspace` and `metamodel` are required.
+
+| Field | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `workspace(server, project)` | Function | Required | Returns a new, unopened `@emf-vellum/client` workspace for a project |
+| `metamodel(server, project)` | Function | Required | Returns the metamodel namespace URI the server records for a project, or null (EDOC-201) |
+| `policy` | `string` | `AbortOnHardConflict` | The merge policy Update and Sync use |
+| `watch(server, project, onVersion)` | Function | None: no Out of date notices | Watches a project's version events |
+| `branch` | `string` | `trunk` | The branch documents work on |
+| `blobs(server)` | Function | None: attachment values travel without their content | The server's blob store (SH-05) |
+| `content(server, project)` | Function | In memory: content saved but not committed is lost when the page goes | Where attachment content waits on the device |
+| `checkoutOnOpen` | `boolean` | `true` | As the desktop's `OPTION_CHECKOUT_ON_OPEN` |
+| `shareOnNew` | `boolean` | `true` | As the desktop's `OPTION_SHARE_ON_NEW` |
+| `localMetamodels` | `VellumLocalMetamodels` | In memory: a local-only project reopens only until the page reloads | Where the metamodel of each local-only project is kept |
+
+`VellumOptions` extends `EDocumentOptions` with `checkoutOnOpen` and `shareOnNew`, to set either for one Open or New.

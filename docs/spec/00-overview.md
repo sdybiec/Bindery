@@ -139,7 +139,13 @@ Examples live in `examples/` and use the `com.humanfactor.emf.bindery.examples` 
 
 The showcase's tests are in `com.humanfactor.emf.bindery.examples.showcase.tests`.
 
-The browser showcase is `examples/showcase-web`, the npm package `@humanfactor/bindery-showcase-web` (private, never published): a static web app on `web/` and `web-vellum/` (05-browser.md) that edits the same Library model. It keeps libraries in the browser's own storage or a folder the user picks, and reaches Vellum through the Vellum server the desktop showcase runs on localhost, which allows its origins: `http://localhost:5199`, where it runs locally, and `https://sdybiec.github.io`, where GitHub Pages serves it from `main`. Its test runs two browsers that share a library through that server.
+The browser showcase is `examples/showcase-web`, the npm package `@humanfactor/bindery-showcase-web` (private, never published): a static web app on `web/` and `web-vellum/` (05-browser.md) that edits the same Library model. It keeps libraries in the browser's own storage or a folder the user picks, and reaches Vellum through the Vellum server the desktop showcase runs on localhost, which allows its origins: `http://localhost:5199`, where it runs locally, and `https://sdybiec.github.io`, where GitHub Pages serves it from `main` at `https://sdybiec.github.io/Bindery/showcase/`. Its test runs two browsers that share a library through that server.
+
+The showcase's tests also hold `GuideTourTest`, the code the doc site's guides quote (Documentation).
+
+### Documentation
+
+The doc site, for developers building applications on Bindery and operators running them, is `docs-site/`: Markdown pages built with MkDocs and Material for MkDocs. GitHub Pages serves it from `main` at `https://sdybiec.github.io/Bindery/`, with its API reference under `api/` (Javadoc for the bundles applications use, TypeDoc for `web/` and `web-vellum/`) and the browser showcase under `showcase/`. The specification stays the source of truth; the site explains it and links to it. Three things keep the site in step with the code: a code block a page marks with its source must match that section of tested code, between `docs:start` and `docs:end` comments, such as `GuideTourTest`; the error reference is written from `errors.json` on every build; and links into the repository become links to the file on GitHub. CI builds the site strict on every change.
 
 ### Java types
 

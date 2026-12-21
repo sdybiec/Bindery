@@ -1,0 +1,4 @@
+# Built by docs-site/api.sh and docs-site/build.py --site-dir; never committed.
+.api/
+site/
+__pycache__/

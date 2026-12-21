@@ -1,0 +1,137 @@
+# The Bindery doc site: the pages in docs-site/pages/, built with MkDocs and Material for MkDocs, the same setup as
+# Vellum's site. docs-site/hooks.py checks every code block a page takes from tested source, points links out of the
+# pages at the repository, serves the brand files from docs/brand, and writes the error reference from
+# docs/spec/errors.json. docs-site/build.py is the strict build CI runs; docs-site/api.sh adds the API reference.
+#   python3 docs-site/build.py                    # strict build into a temporary folder, as CI runs it
+#   mkdocs serve -f docs-site/mkdocs.yml          # live preview at http://127.0.0.1:8000
+site_name: Bindery
+site_description: One way to open, save and share EMF models, wherever they live.
+site_url: https://sdybiec.github.io/Bindery/
+repo_url: https://github.com/sdybiec/Bindery
+repo_name: sdybiec/Bindery
+edit_uri: edit/main/docs-site/pages/
+copyright: EMF Bindery · Eclipse Public License 2.0 · Eclipse and EMF are trademarks of the Eclipse Foundation.
+
+docs_dir: pages
+strict: true
+hooks:
+  - hooks.py
+
+extra:
+  # The branch links out of the pages point at.
+  repo_branch: main
+  # Files outside pages/ a page may show; each is served at its repository path, and only if a page links it.
+  mount:
+    - docs/brand/svg/*.svg
+    - docs/brand/png/*.png
+    - docs/spec/*.svg
+  # The error reference (reference/errors.md) is written from this file on every build.
+  errors_json: docs/spec/errors.json
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+theme:
+  name: material
+  logo: assets/bindery-mark-on-ink.svg
+  favicon: assets/bindery-mark.svg
+  font:
+    text: IBM Plex Sans
+    code: IBM Plex Mono
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+
+extra_css:
+  - assets/bindery.css
+
+markdown_extensions:
+  - tables
+  - admonition
+  - attr_list
+  - md_in_html
+  - def_list
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.superfences
+
+nav:
+  - Home: index.md
+  - Get started:
+      - getting-started/index.md
+      - Set up Eclipse: getting-started/eclipse.md
+      - Your first document: getting-started/first-document.md
+      - Try the showcase: getting-started/showcase.md
+  - Concepts:
+      - concepts/index.md
+      - Documents and engines: concepts/documents-and-engines.md
+      - Document addresses: concepts/addresses.md
+      - Actions: concepts/actions.md
+      - Errors and warnings: concepts/errors-and-warnings.md
+  - Guides:
+      - guides/index.md
+      - Files (XMI): guides/xmi.md
+      - Vellum: guides/vellum.md
+      - CDO: guides/cdo.md
+      - EMFStore: guides/emfstore.md
+      - Generated editors: guides/generated-editors.md
+      - Attachments: guides/attachments.md
+      - Large models: guides/large-models.md
+      - Sharing and conflicts: guides/sharing-and-conflicts.md
+      - Moving documents between engines: guides/moving-documents.md
+      - Upgrading documents: guides/upgrading.md
+  - Browser:
+      - browser/index.md
+      - XMI in the browser: browser/xmi.md
+      - Vellum in the browser: browser/vellum.md
+  - Operate:
+      - operate/index.md
+      - Install Bindery in an application: operate/install.md
+      - Configure the engines: operate/configuration.md
+      - Run a CDO server: operate/cdo-server.md
+      - Run an EMFStore server: operate/emfstore-server.md
+      - Run a Vellum server: operate/vellum-server.md
+      - Upgrade stored documents: operate/upgrades.md
+      - Troubleshoot with error codes: operate/troubleshooting.md
+  - Reference:
+      - reference/index.md
+      - Error codes: reference/errors.md
+      - Options: reference/options.md
+      - API reference: reference/api.md
+  - Contribute:
+      - contribute/index.md

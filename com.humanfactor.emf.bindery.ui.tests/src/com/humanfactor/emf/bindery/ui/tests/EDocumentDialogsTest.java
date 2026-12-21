@@ -16,10 +16,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import org.eclipse.core.runtime.ILogListener;
 import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.swt.SWT;
@@ -234,6 +237,26 @@ class EDocumentDialogsTest {
 		String details = String.join("\n", java.util.Arrays.stream(status.getChildren()).map(IStatus::getMessage).toList());
 		assertTrue(details.contains("Document: " + uri("Note.xmi")), details);
 		assertTrue(details.contains("Code: EDOC-402"), details);
+	}
+
+	@Test
+	void spi07_errorsShownAreWrittenToTheErrorLogWithTheirCode() {
+		EDocumentException failure = assertThrowsReadOnly();
+		List<IStatus> logged = new ArrayList<>();
+		ILogListener listener = (status, plugin) -> logged.add(status);
+		Platform.addLogListener(listener);
+		try {
+			driver.press(EDocumentError.READ_ONLY.getCatalogName(), IDialogConstants.OK_LABEL);
+			EDocumentDialogs.showError(parent, failure);
+		} finally {
+			Platform.removeLogListener(listener);
+		}
+		IStatus status = logged.stream().filter(each -> each.getMessage().startsWith("EDOC-402 ")).findFirst()
+				.orElseThrow(() -> new AssertionError("nothing about EDOC-402 in the Error Log: " + logged));
+		assertEquals(IStatus.ERROR, status.getSeverity());
+		assertEquals("EDOC-402 " + failure.getMessage(), status.getMessage());
+		String details = String.join("\n", java.util.Arrays.stream(status.getChildren()).map(IStatus::getMessage).toList());
+		assertTrue(details.contains("Document: " + uri("Note.xmi")), details);
 	}
 
 	EDocumentException assertThrowsReadOnly() {

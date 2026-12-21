@@ -39,11 +39,27 @@ public final class EDocumentEngines {
 	private final Map<String, Supplier<EDocumentEngine>> suppliers = new LinkedHashMap<>();
 	private final Map<String, EDocumentEngine> engines = new LinkedHashMap<>();
 	private final EDocumentListeners<EDocumentEnginesListener> listeners = new EDocumentListeners<>();
-	/** Tells this registry's listeners when one of its documents closes (SPI-11). */
+	/** The documents this registry opened or created that are still open, by URI (EDOC-105). */
+	private final Map<URI, EDocument> open = new HashMap<>();
+	/**
+	 * Tells this registry's listeners when one of its documents closes (SPI-11), and keeps {@link #open} up to date:
+	 * Save As... moves a document to its new URI, and Close forgets it.
+	 */
 	private final EDocumentListener closeReporter = new EDocumentListener() {
+		@Override
+		public void saved(EDocument document) {
+			synchronized (open) {
+				open.values().removeIf(each -> each == document);
+				open.put(document.getURI(), document);
+			}
+		}
+
 		@Override
 		public void closed(EDocument document) {
 			document.removeListener(this);
+			synchronized (open) {
+				open.values().removeIf(each -> each == document);
+			}
 			listeners.fire(l -> l.closed(document));
 		}
 	};
@@ -169,18 +185,51 @@ public final class EDocumentEngines {
 		listeners.remove(listener);
 	}
 
-	/** Open From... (SPI-10): opens the document at {@code uri} on whichever engine owns it. */
+	/**
+	 * Open From... (SPI-10): opens the document at {@code uri} on whichever engine owns it. If it is already open,
+	 * the engine returns the open document as it is (EDOC-105).
+	 */
 	public EDocument open(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		return opened(getEngine(uri).open(uri, options, monitor));
 	}
 
+	/**
+	 * @return the document at {@code uri} that this registry opened or created and that is still open, or empty;
+	 *         Open returns it as it is, and New and Save On... refuse its URI (EDOC-105)
+	 */
+	public Optional<EDocument> getOpen(URI uri) {
+		synchronized (open) {
+			EDocument document = open.get(uri);
+			return document != null && document.isOpen() ? Optional.of(document) : Optional.empty();
+		}
+	}
+
+	/** Fails with EDOC-105 if this registry has the document at {@code uri} open, so New and Save On... never replace it. */
+	private void checkNotOpen(URI uri) throws EDocumentException {
+		Optional<EDocument> already = getOpen(uri);
+		if (already.isPresent()) {
+			EDocument document = already.get();
+			throw EDocumentDiagnostic.of(EDocumentError.ALREADY_OPEN).document(uri, document.getDisplayName())
+					.engine(document.getEngine().getId()).toException();
+		}
+	}
+
+	private EDocument track(EDocument document) {
+		synchronized (open) {
+			open.put(document.getURI(), document);
+		}
+		return document;
+	}
+
 	private EDocument opened(EDocument document) {
+		track(document);
 		document.addListener(closeReporter);
 		listeners.fire(l -> l.opened(document));
 		return document;
 	}
 
 	private EDocument created(EDocument document) {
+		track(document);
 		document.addListener(closeReporter);
 		listeners.fire(l -> l.created(document));
 		return document;
@@ -195,7 +244,8 @@ public final class EDocumentEngines {
 	 * asks the warning handler about each of {@code source}'s {@link EDocument#getFeatures() features}, which
 	 * the copy leaves behind (EDOC-801).
 	 *
-	 * @throws EDocumentException EDOC-801 if leaving a feature behind was cancelled; otherwise the target
+	 * @throws EDocumentException EDOC-105 if this registry has a document at {@code target} open; EDOC-801 if
+	 *                            leaving a feature behind was cancelled; otherwise the target
 	 *                            engine's own error, such as EDOC-103 if a document already exists at
 	 *                            {@code target}, EDOC-404 if it cannot store an attachment's content, or
 	 *                            EDOC-802 if the move failed for another reason. {@code source} stays open,
@@ -204,6 +254,7 @@ public final class EDocumentEngines {
 	public EDocument saveOn(EDocument source, URI target, Map<String, ?> options, Monitor monitor)
 			throws EDocumentException {
 		EDocumentEngine engine = getEngine(target);
+		checkNotOpen(target);
 		for (EDocumentFeature feature : source.getFeatures()) {
 			EDocumentWarningHandler.confirm(options, EDocumentDiagnostic.of(EDocumentError.FEATURE_NOT_CARRIED)
 					.document(source.getURI(), source.getDisplayName()).engine(engine.getId())
@@ -230,9 +281,15 @@ public final class EDocumentEngines {
 		return created;
 	}
 
-	/** New (SPI-03) on whichever engine owns {@code uri}. */
+	/**
+	 * New (SPI-03) on whichever engine owns {@code uri}.
+	 *
+	 * @throws EDocumentException EDOC-105 if this registry has a document at {@code uri} open; otherwise the
+	 *                            engine's own error
+	 */
 	public EDocument create(URI uri, EObject root, Map<String, ?> options, Monitor monitor)
 			throws EDocumentException {
+		checkNotOpen(uri);
 		return created(getEngine(uri).create(uri, root, options, monitor));
 	}
 

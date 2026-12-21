@@ -28,7 +28,7 @@ The engine connects over Net4j's TCP transport (`CdoDocumentEngine.TCP`). To con
 | Bundle | What it adds |
 | --- | --- |
 | `com.humanfactor.emf.bindery.engine.cdo` | The engine, registered for `cdo` |
-| `com.humanfactor.emf.bindery.engine.cdo.ui` | The Commit and Rollback commands, the CDO engine icon and the lock overlays |
+| `com.humanfactor.emf.bindery.engine.cdo.ui` | The Commit and Rollback commands, the CDO engine icon, the lock overlays, and the offline overlays |
 | `com.humanfactor.emf.bindery.engine.cdo.offline` | Optional fragment: offline mode, on CDO's workspaces, with an H2 database for the local copy |
 
 The engine and its UI bundle are in `com.humanfactor.emf.bindery.feature`; the offline fragment isn't, so add it yourself if you use offline mode. It requires CDO's workspace, server and DB store bundles and H2, which online-only applications don't need.
@@ -108,7 +108,7 @@ Locks, history, branches and server queries belong to the online mode: `getLocks
 
 ## Commands and overlays
 
-`com.humanfactor.emf.bindery.engine.cdo.ui` adds Commit and Rollback to the File menu, after Save On..., and to the Bindery toolbar, shown while the active editor's document is an open CDO document that isn't read-only. Rollback asks before discarding the changes. A commit refused with EDOC-701 that left elements in conflict offers Resolve.... The editor tab shows the CDO engine icon with the Locked by you and Locked by someone else overlays.
+`com.humanfactor.emf.bindery.engine.cdo.ui` adds Commit and Rollback to the File menu, after Save On..., and to the Bindery toolbar, shown while the active editor's document is an open CDO document that isn't read-only. Rollback asks before discarding the changes. A commit refused with EDOC-701 that left elements in conflict offers Resolve.... The editor tab shows the CDO engine icon with the Locked by you and Locked by someone else overlays. An offline document has no locks; its tab shows Pending commit while the local copy holds changes the server hasn't received, Out of date while the server has commits the local copy hasn't taken, and Conflict until an Update's conflicts are resolved.
 
 The bundle doesn't place Update and Sync for offline documents; an application that uses offline mode adds its own commands that call `CdoDocument.update` and `sync`.
 

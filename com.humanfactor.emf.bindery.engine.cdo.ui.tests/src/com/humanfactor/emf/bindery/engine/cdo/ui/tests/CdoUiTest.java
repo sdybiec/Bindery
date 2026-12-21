@@ -97,6 +97,44 @@ class CdoUiTest {
 	}
 
 	@Test
+	void off01_anOfflineDocumentShowsPendingCommitOutOfDateAndConflict() {
+		// 02-engines.md, CDO engine, Offline mode; 04-icons.md, State overlays.
+		assertEquals(Set.of(), CdoOverlayProvider.overlays(true, false, false, false, false, false));
+		assertEquals(Set.of(DocumentOverlay.PENDING_COMMIT),
+				CdoOverlayProvider.overlays(true, false, false, true, false, false));
+		assertEquals(Set.of(DocumentOverlay.OUT_OF_DATE),
+				CdoOverlayProvider.overlays(true, false, false, false, true, false));
+		assertEquals(Set.of(DocumentOverlay.CONFLICT),
+				CdoOverlayProvider.overlays(true, false, false, false, false, true));
+		assertEquals(Set.of(DocumentOverlay.PENDING_COMMIT, DocumentOverlay.OUT_OF_DATE, DocumentOverlay.CONFLICT),
+				CdoOverlayProvider.overlays(true, false, false, true, true, true));
+		assertEquals(CdoOverlayProvider.offlineOverlays(true, true, false),
+				CdoOverlayProvider.overlays(true, false, false, true, true, false));
+	}
+
+	@Test
+	void anOnlineDocumentShowsOnlyItsLocks() {
+		// Online, Pending commit would repeat Unsaved and hide Locked by you; isOutOfDate() is never true (ON-03).
+		assertEquals(Set.of(), CdoOverlayProvider.overlays(false, false, false, true, true, true));
+		assertEquals(Set.of(DocumentOverlay.LOCKED_BY_YOU),
+				CdoOverlayProvider.overlays(false, true, false, true, false, false));
+		assertEquals(Set.of(DocumentOverlay.LOCKED_BY_OTHERS),
+				CdoOverlayProvider.overlays(false, true, true, true, false, false));
+	}
+
+	@Test
+	void conflictOutranksOutOfDate() {
+		// 04-icons.md, State overlays: of Conflict and Out of date, Conflict is drawn.
+		EDocumentImages images = new EDocumentImages(() -> false);
+		images.registerOverlayProvider("cdo", document -> CdoOverlayProvider.offlineOverlays(false, true, true));
+		ImageDescriptor base = images.get(EDocumentImages.PRODUCT);
+
+		byte[] both = pixels(images.decorate(base, stub("cdo")));
+		assertArrayEquals(pixels(images.decorate(base, DocumentOverlay.CONFLICT)), both);
+		assertFalse(Arrays.equals(pixels(images.decorate(base, DocumentOverlay.OUT_OF_DATE)), both));
+	}
+
+	@Test
 	void theOverlayProviderIgnoresOtherEnginesDocuments() {
 		assertEquals(Set.of(), new CdoOverlayProvider().getOverlays(stub()));
 	}
@@ -156,9 +194,14 @@ class CdoUiTest {
 
 	/** A document of another engine named Orders. */
 	static EDocument stub() {
+		return stub("xmi");
+	}
+
+	/** An open document named Orders, of the engine with short ID {@code engineId}, saved and writable. */
+	static EDocument stub(String engineId) {
 		EDocumentEngine engine = (EDocumentEngine) Proxy.newProxyInstance(CdoUiTest.class.getClassLoader(),
 				new Class<?>[] { EDocumentEngine.class }, (proxy, method, args) -> switch (method.getName()) {
-				case "getId" -> "xmi";
+				case "getId" -> engineId;
 				case "getDisplayName" -> "Orders";
 				default -> null;
 				});

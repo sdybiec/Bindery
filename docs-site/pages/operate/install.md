@@ -45,6 +45,7 @@ need. Add them to your product by bundle ID:
 | --- | --- | --- |
 | `com.humanfactor.emf.bindery.engine.cdo.offline` | Users work on CDO documents offline (`CdoDocumentEngine.OPTION_OFFLINE`) | CDO's workspace, server and DB store bundles, and H2, all in Eclipse 2025-09 |
 | `com.humanfactor.emf.bindery.engine.emfstore` | The application uses EMFStore | EMFStore 1.9.0's client |
+| `com.humanfactor.emf.bindery.engine.emfstore.ui` | The application uses EMFStore in the Eclipse workbench: Commit, Update, Sync, Checkout and Share commands, and EMFStore's overlays | The EMFStore engine bundle |
 | `com.humanfactor.emf.bindery.engine.emfstore.migration` | Stored EMFStore projects must be upgraded to a new metamodel version, on the server and on clients | Cambium and EMFStore's `org.eclipse.emf.emfstore.migration` |
 | `com.humanfactor.emf.bindery.codegen` | Developers generate Bindery editors (a development-time tool, not needed at run time) | EMF's code generator |
 

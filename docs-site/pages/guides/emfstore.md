@@ -4,7 +4,7 @@ The EMFStore engine keeps documents as projects on an [EMFStore](https://eclipse
 
 ## When to choose it
 
-Choose EMFStore when your team already runs an EMFStore server and wants Bindery's editors on it. For a new installation, prefer [Vellum](vellum.md), which does the same job, handles large models, and has a UI bundle. EMFStore keeps a whole project in memory, so documents too large for memory belong on Vellum or [CDO](cdo.md).
+Choose EMFStore when your team already runs an EMFStore server and wants Bindery's editors on it. For a new installation, prefer [Vellum](vellum.md), which does the same job and handles large models. EMFStore keeps a whole project in memory, so documents too large for memory belong on Vellum or [CDO](cdo.md).
 
 Running the server is covered in [EMFStore server](../operate/emfstore-server.md).
 
@@ -27,8 +27,9 @@ After New, the document's URI is the one with the project's global ID, so read i
 | --- | --- |
 | `com.humanfactor.emf.bindery.engine.emfstore` | The engine, registered for `emfstore` |
 | `com.humanfactor.emf.bindery.engine.emfstore.migration` | Optional: a Cambium migrator for EMFStore, for servers and clients ([Upgrading](#upgrading)) |
+| `com.humanfactor.emf.bindery.engine.emfstore.ui` | Commit, Update, Sync, Checkout and Share commands, and the Pending commit, Out of date and Conflict overlays ([Commands and overlays](#commands-and-overlays)) |
 
-Neither is in `com.humanfactor.emf.bindery.feature` yet. The engine requires EMFStore 1.9.0's client bundles, from EMFStore's p2 repository `https://download.eclipse.org/emfstore/releases_19/190`. There is no EMFStore UI bundle: Commit, Update and Sync have no commands, and the engine has no icon or overlays of its own. Call the actions from your own commands.
+None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product by bundle ID. The engine requires EMFStore 1.9.0's client bundles, from EMFStore's p2 repository `https://download.eclipse.org/emfstore/releases_19/190`.
 
 ## Setting up the client
 
@@ -124,6 +125,14 @@ Attachment content is kept as files of the project through EMFStore's file trans
 - **Before the server is upgraded**, Open of an older project asks first (EDOC-202) and shows an upgraded copy, read-only. Save As... to a new project stores it at the current version.
 
 See [Upgrading models](upgrading.md).
+
+## Commands and overlays
+
+`com.humanfactor.emf.bindery.engine.emfstore.ui` adds Commit, Update and Sync to the File menu, after Save On..., and to the Bindery toolbar. They show while the active editor's document is an open EMFStore document that isn't read-only. Commit does nothing when there is nothing to save or send. An Update or Sync that conflicts shows EDOC-702 with Resolve..., which opens Resolve Conflicts, and a Commit from a copy behind the server shows EDOC-703: run Update or Sync first.
+
+The bundle also defines Checkout (`com.humanfactor.emf.bindery.engine.emfstore.ui.checkout`), which asks for a project on an EMFStore server, checks it out and opens it, and Share (`com.humanfactor.emf.bindery.engine.emfstore.ui.share`), enabled for a document that isn't shared. It places neither in a menu: an application that turns off checking out on Open or sharing on New adds them where it wants.
+
+The editor tab shows the Pending commit, Out of date and Conflict overlays, and elements show their SH-08 state. No EMFStore engine icon is drawn yet, so the tab shows the Bindery product mark under the overlays.
 
 ## Errors you may see
 

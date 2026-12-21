@@ -2,7 +2,7 @@
   "name": "@humanfactor/bindery-web-vellum",
   "version": "0.1.0",
   "private": true,
-  "description": "Bindery's Vellum engine for browser apps: the EDocument API of @humanfactor/bindery-web over a Vellum workspace, through @emf-vellum/sapwood. Built against the Vellum commit releng/vellum-web.ref pins; see docs/spec/05-browser.md.",
+  "description": "Bindery's Vellum engine for browser apps: the EDocument API of @humanfactor/bindery-web over a Vellum workspace, through @emf-vellum/sapwood. On Vellum's npm packages; see docs/spec/05-browser.md.",
   "license": "EPL-2.0",
   "type": "module",
   "engines": {
@@ -18,16 +18,17 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@emf-sapwood/core": "0.5.0",
-    "@emf-sapwood/edit": "0.5.0",
-    "@emf-sapwood/storage": "0.5.0",
-    "@emf-sapwood/xmi": "0.5.0",
+    "@emf-sapwood/core": "0.5.1",
+    "@emf-sapwood/edit": "0.5.1",
+    "@emf-sapwood/storage": "0.5.1",
+    "@emf-sapwood/xmi": "0.5.1",
     "@humanfactor/bindery-web": "file:../web",
-    "@emf-vellum/sapwood": "file:../.vellum/vellum-sapwood-web"
+    "@emf-vellum/sapwood": "1.1.2"
   },
   "devDependencies": {
-    "@emf-vellum/client": "file:../.vellum/vellum-client-web",
-    "@emf-vellum/testkit": "file:../.vellum/vellum-testkit-web",
+    "@emf-vellum/client": "1.1.2",
+    "@emf-vellum/engine": "1.1.2",
+    "@emf-vellum/testkit": "1.1.2",
     "vitest": "2.1.9"
   }
 }

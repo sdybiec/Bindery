@@ -10,7 +10,7 @@
 // real engine and an in-memory server. Most tests make a project with three versions: the one New shared, with the
 // library "Interop" and books "Covered" and "Plain"; "Renamed", which renames the library to "Sales"; and "Added Third",
 // which adds a book "Third".
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { create, type EObject } from "@emf-sapwood/core";
 import { AddCommand, RemoveCommand, SetCommand } from "@emf-sapwood/edit";
 import { type EDocument, EDocumentException, type EDocumentHistory } from "@humanfactor/bindery-web";
@@ -192,6 +192,17 @@ describe("Vellum history", () => {
     const source = await engines.open("mem:/Library.library");
     const another = await engines.saveOn(source, `vellum://${SERVER}/another/another`);
     expect(history.getCounterpart(covered, another)).toBeNull();
+    await past.close();
+  });
+
+  it("ON-06 matching every element with a past version reads that version once, elements it lacks included", async () => {
+    const { document, history } = await withThreeVersions(setUp());
+    const past = await history.open((await history.getCommits())[1]);
+    const read = vi.spyOn(past.root, "eContents");
+    const all = [document.root, ...document.root.eAllContents()] as EObject[];
+    const missing = all.filter((each) => history.getCounterpart(each, past) === null);
+    expect(missing).toEqual([bookTitled(document, "Third")]);
+    expect(read).toHaveBeenCalledTimes(1);
     await past.close();
   });
 

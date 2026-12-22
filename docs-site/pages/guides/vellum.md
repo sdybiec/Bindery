@@ -83,7 +83,7 @@ Vellum doesn't offer element locks, branches or server queries through Bindery: 
 
 ## History
 
-`getHistory()` returns an `EDocumentHistory` for a shared document (ON-06, OFF-05), built from the server's versions of the project. It is null for a project that was never shared, for a closed document, and for a document showing an upgraded copy. Each call asks the server; without it, the calls fail with [EDOC-601](../reference/errors.md#edoc-601).
+`getHistory()` returns an `EDocumentHistory` for a shared document (ON-06, OFF-05), built from the server's versions of the project. It is null for a project that was never shared, for a closed document, and for a document Open shows as an upgraded copy ([Upgrading](upgrading.md)). Each call asks the server; without it, the calls fail with [EDOC-601](../reference/errors.md#edoc-601).
 
 - `getCommits(monitor)` lists every version from the one the local copy is based on back to the first, newest first. Run Update to see versions other users committed since. Each `EDocumentCommit` has the Vellum version ID as its ID, and the time, user and comment the version's log message records: the time it was committed, the user name Bindery signed in with, and `OPTION_COMMIT_COMMENT`, "Committed by Bindery" if Commit had none, or "Created by Bindery" for the version New shared.
 - `getCommits(element, monitor)` lists the versions that created the element or changed one of its features, and `getChanged(commit, monitor)` the document's elements a version created or changed, as they are now. Both fetch each version's operations from the server, one request per version.
@@ -105,7 +105,15 @@ if (history != null) {
 }
 ```
 
-The history follows `trunk`, the branch every project Bindery creates is on. A version from before an operator migrated the project to a newer metamodel is read with the newer one, without upgrading, so it may not open as it was.
+The history follows `trunk`, the branch every project Bindery creates is on.
+
+### Versions from before a migration
+
+After an operator migrates a project to a newer version of its metamodel, the versions before the migration stay in the history, stored under the older version. The server records which metamodel each version was stored under (Vellum 1.3.0 on), and `open(commit, options, monitor)` reads each version under its own. A version stored under an older version than the project records now opens upgraded (SPI-05), as Open shows a project not yet migrated: Bindery checks it out under the older version's packages, which your Cambium upgrader supplies, and upgrades it in memory. It doesn't ask first ([EDOC-202](../reference/errors.md#edoc-202)), because a past version is read-only anyway. The document reports `isUpgradeNeeded()`, its elements keep their Vellum element IDs, so `getCounterpart` still pairs them with now, and its own history stops at its version.
+
+- A failed upgrade fails `open` with [EDOC-203](../reference/errors.md#edoc-203), a version newer than your upgraders know with [EDOC-204](../reference/errors.md#edoc-204), and cancelling the upgrade's progress with EDOC-202.
+- With no upgrader for that version, the version opens as stored if its metamodel is installed, and fails with [EDOC-201](../reference/errors.md#edoc-201) if not.
+- A version the server recorded no metamodel for is read with the project's current one. Only versions written before the server ran Vellum 1.3.0 lack the record, and a migration records the metamodel it migrates from on them, so this guess is wrong only for a project migrated before its server ran 1.3.0.
 
 ## Attachments
 

@@ -85,6 +85,11 @@ The migration re-baselines the branch at the new version, under maintenance mode
 Clients at the new version then open and commit the project as usual, and clients still at the old one are refused.
 The migration is refused, with nothing written, if the branch moved while it ran; run it again.
 
+The versions before the migration stay in the project's history, stored under the older version, and Vellum 1.3.0
+records which metamodel each version was stored under. Bindery opens such a version from the history upgraded, so
+users still see it as it was. Migrate on a server that runs Vellum 1.3.0 or later: a migration on an older server
+records nothing, and Bindery then reads that project's older versions with the newer metamodel.
+
 Until you migrate a project, users of the new application see it as an upgraded, read-only copy. See
 [Upgrade stored documents](upgrades.md#vellum).
 

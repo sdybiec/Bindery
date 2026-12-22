@@ -1,0 +1,10 @@
+{
+  "name": "bindery-npm-release",
+  "private": true,
+  "description": "Builds Bindery's browser packages, web/ and web-vellum/, into the form npm publishes (stage.mjs).",
+  "license": "EPL-2.0",
+  "type": "module",
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

@@ -53,6 +53,13 @@ jobs:
         run: npm ci --prefix web
       - name: web tests
         run: npm --prefix web test
+      # The form npm publishes (00-overview.md, npm): both packages compile to JavaScript with declarations, install
+      # from their tarballs, import in Node, and type-check in an app. npm.yml publishes them.
+      - name: The npm packages build
+        run: |
+          npm ci --prefix releng/npm --no-audit --no-fund
+          npm ci --prefix web-vellum --no-audit --no-fund
+          node releng/npm/stage.mjs --smoke
 
   # A pull request that changes only documentation (anything under docs/, and Markdown files) skips the build;
   # the spec job above still checks the error catalog. Pushes to main always build. If this job fails, the

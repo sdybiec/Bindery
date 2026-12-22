@@ -133,6 +133,23 @@ mvn -Pcentral -Dgpg.skip -DskipUpload=true -DskipTests -pl "$(python3 releng/cen
 
 The files are in `com.humanfactor.emf.bindery.core/target/central-deferred`. The "Publish to Maven Central" workflow (`.github/workflows/central.yml`) uploads them for real. It runs only when started from the Actions tab, refuses a `-SNAPSHOT` version, and needs four repository secrets: `CENTRAL_TOKEN_USERNAME` and `CENTRAL_TOKEN_PASSWORD` (a Central Portal user token for the `com.humanfactor` namespace), and `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` (the signing key, whose public half is on a key server Central reads).
 
+### npm
+
+The browser packages, `@humanfactor/bindery-web` and `@humanfactor/bindery-web-vellum`, can be published to npm (`docs/spec/00-overview.md`, npm). To build them as npm would publish them and check them:
+
+```bash
+npm ci --prefix releng/npm
+npm ci --prefix web
+npm ci --prefix web-vellum
+node releng/npm/stage.mjs --smoke
+```
+
+The packages are in `target/npm/web` and `target/npm/web-vellum`. The "Publish to npm" workflow (`.github/workflows/npm.yml`) publishes them, at the version both `package.json` files state, only when started from the Actions tab; tick `dry_run` to see what it would publish. One-time setup:
+
+1. **The organization.** `humanfactor` on npmjs.com, on the free plan for public packages, which owns the `@humanfactor` scope.
+2. **The first publish.** A trusted publisher is set up on a package's settings page, so the packages need to exist first. Create a granular access token with read and write access to the organization's packages, with **Bypass two-factor authentication (2FA)** ticked and a short expiry, and save it in the repository as an Actions secret named `NPM_TOKEN`.
+3. **Trusted publishers.** Once both packages are on npm, open each one's **Settings → Trusted Publisher** and add GitHub Actions with the user `sdybiec`, the repository `Bindery` and the workflow `npm.yml`. Then delete the `NPM_TOKEN` secret and revoke the token.
+
 ## License
 
 Bindery is made available under the [Eclipse Public License 2.0](LICENSE) (`SPDX-License-Identifier: EPL-2.0`).

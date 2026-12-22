@@ -120,6 +120,45 @@ export interface EDocumentListener {
  */
 export type EDocumentFeature = "version history";
 
+/** A commit in a shared document's history (ON-06), as Java's `EDocumentCommit`. */
+export interface EDocumentCommit {
+  /** The engine's identifier for the commit, such as a Vellum version ID. */
+  readonly id: string;
+  /** When it was committed; the epoch when the server doesn't say. */
+  readonly time: Date;
+  /** Who committed it, or "" if unknown. */
+  readonly user: string;
+  /** Its comment, or "" if it has none. */
+  readonly comment: string;
+}
+
+/**
+ * A shared document's version history (ON-06), as Java's `EDocumentHistory`: each call asks the server, so each returns a
+ * promise.
+ */
+export interface EDocumentHistory {
+  /**
+   * The commits of the document, newest first; with `element`, those that added or changed it, not its contents. An
+   * element no commit holds yet, such as one only an uncommitted change created, has none.
+   */
+  getCommits(element?: EObject): Promise<EDocumentCommit[]>;
+  /**
+   * The document's elements that `commit` added or changed, as they are now; elements deleted since are left out.
+   * Rejects with an `Error` for a commit that isn't in the history.
+   */
+  getChanged(commit: EDocumentCommit): Promise<EObject[]>;
+  /**
+   * Opens a second document, read-only, showing the model as `commit` left it. Its history stops at its commit, and
+   * Open of the same URI still gives the document as it is now (EDOC-105). The caller closes it.
+   */
+  open(commit: EDocumentCommit, options?: EDocumentOptions): Promise<EDocument>;
+  /**
+   * The element of `other`, a document open on the same model (this one, or one {@link open} gave), with the same
+   * identity as `element`, or null if it has none there.
+   */
+  getCounterpart(element: EObject, other: EDocument): EObject | null;
+}
+
 /** An open document (SPI-02). */
 export interface EDocument {
   readonly uri: string;
@@ -139,6 +178,11 @@ export interface EDocument {
   readonly partitions?: EDocumentPartitions;
   /** What Save On... would leave behind and asks about first (EDOC-801); none when undefined. */
   readonly features?: readonly EDocumentFeature[];
+  /**
+   * The document's version history (ON-06), or null or undefined for engines without one, for a closed document and for
+   * one never shared.
+   */
+  readonly history?: EDocumentHistory | null;
   /**
    * The element's sharing state (SH-08), or null for engines that don't share, such as XMI, and for an object that isn't
    * in the open document.

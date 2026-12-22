@@ -18,8 +18,10 @@ import {
   type EDocumentAttachmentsRemoved,
   type EDocumentEngine,
   EDocumentError,
+  type EDocumentErrorInfo,
   type EDocumentFeature,
   EDocumentException,
+  type EDocumentHistory,
   type EDocumentListener,
   type EDocumentObjectState,
   type EDocumentOptions,
@@ -37,7 +39,9 @@ import {
 } from "./attachments.ts";
 
 import { conflictFeatures, type VellumConflictFeature } from "./conflict-values.ts";
+import { onModel, VellumHistory, type VellumHistorySource } from "./history.ts";
 export type { VellumConflictFeature } from "./conflict-values.ts";
+export { type VellumHistorySource, type VellumVersionRow, VellumPastDocument } from "./history.ts";
 export { MemoryContentStore, VellumAttachments, type VellumBlobs, type VellumContent, type VellumContentStore } from "./attachments.ts";
 
 /**
@@ -93,6 +97,11 @@ export interface VellumDocumentEngineOptions {
   watch?(server: string, project: string, onVersion: (event: VersionAnnouncement) => void): VellumWatch;
   /** The branch documents work on, whose announcements count: Vellum's default branch, `trunk`, unless set. */
   readonly branch?: string;
+  /**
+   * A server's version history (ON-06), as an app builds it from `@emf-vellum/client`'s `HistoryGateway` and repository
+   * endpoint. With it, shared documents have a `history`; without it, theirs is undefined.
+   */
+  history?(server: string): VellumHistorySource;
   /**
    * A server's blob store, as `@emf-vellum/client`'s `transportBlobs` gives it. With it, documents have attachment content
    * (SH-05); without it, attachment values travel without their content and `attachments` is undefined.
@@ -366,6 +375,16 @@ export class VellumDocumentEngine implements EDocumentEngine {
     return content;
   }
 
+  /** @internal The branch documents work on. */
+  get branch(): string {
+    return this.#options.branch ?? "trunk";
+  }
+
+  /** @internal The history source for `server`, if the app gave one. */
+  historyFor(server: string): VellumHistorySource | undefined {
+    return this.#options.history?.(server);
+  }
+
   get policy(): string {
     return this.#options.policy ?? "AbortOnHardConflict";
   }
@@ -430,6 +449,8 @@ export class VellumDocument implements EDocument {
   /** The elements the last Update or Sync conflicted over, until resolved (SH-09). */
   #conflictIds = new Set<string>();
   #watch: VellumWatch | null = null;
+  /** The history of the project the document is, made when first asked for. */
+  #history: VellumHistory | null = null;
   /** @internal Whether the project exists only in the local workspace, until `share` publishes it. */
   localOnly = false;
   #announced: string | null = null;
@@ -783,6 +804,7 @@ export class VellumDocument implements EDocument {
     old.resource.unload();
     this.#binding = binding;
     this.#domain = this.#domainFor(binding.resource);
+    this.#history = null;
     this.#workspace = workspace;
     this.#uri = uri;
     this.#server = server;
@@ -1066,6 +1088,41 @@ export class VellumDocument implements EDocument {
     }
   }
 
+  /**
+   * History (ON-06): the server's versions of the project, from the one the local copy is based on back to the first
+   * (05-browser.md, Vellum engine, History). Undefined when the engine has no history source; null for a closed
+   * document and for one never shared.
+   */
+  get history(): EDocumentHistory | null | undefined {
+    const source = this.engine.historyFor(this.#server);
+    if (source === undefined) {
+      return undefined;
+    }
+    if (!this.#open || this.localOnly) {
+      return null;
+    }
+    if (this.#history === null) {
+      const document = this;
+      onModel(this, this.#server, this.#project);
+      this.#history = new VellumHistory(
+        {
+          engine: this.engine,
+          uri: this.#uri,
+          displayName: this.displayName,
+          server: this.#server,
+          project: this.#project,
+          branch: this.engine.branch,
+          pkg: this.#pkg,
+          resource: this.#binding.resource,
+          base: () => document.#workspace.baseVersion(),
+        },
+        source,
+        (e) => failure(e, document.#uri, document.#server, EDocumentError.UNREADABLE),
+      );
+    }
+    return this.#history;
+  }
+
   /** The project's version history once it is shared, which Save On... leaves behind (EDOC-801). */
   get features(): readonly EDocumentFeature[] {
     return this.isOpen && !this.localOnly ? ["version history"] : [];
@@ -1190,7 +1247,12 @@ function toArray(value: unknown): unknown[] {
 }
 
 /** The EDOC exception for a failure `@emf-vellum/client` reports, by its error kind (05-browser.md, Vellum engine). */
-function failure(e: unknown, uri: string, server: string): EDocumentException {
+function failure(
+  e: unknown,
+  uri: string,
+  server: string,
+  otherwise: EDocumentErrorInfo = EDocumentError.SAVE_FAILED,
+): EDocumentException {
   if (e instanceof EDocumentException) {
     return e;
   }
@@ -1212,7 +1274,7 @@ function failure(e: unknown, uri: string, server: string): EDocumentException {
   if (/no such project/i.test(detail)) {
     return new EDocumentException(EDocumentError.NOT_FOUND, { uri: name }, { cause: e });
   }
-  return new EDocumentException(EDocumentError.SAVE_FAILED, { uri: name, detail }, { cause: e });
+  return new EDocumentException(otherwise, { uri: name, detail }, { cause: e });
 }
 
 function kindOf(e: unknown): string {

@@ -79,7 +79,33 @@ The local workspace is in the engine bundle's data area by default, one folder p
 - **Conflicts (SH-09).** After an Update or Sync fails with EDOC-702, `getConflicts().getConflicts()` lists each conflicting element with my value and the server's for each feature both changed. `resolve(choices, monitor)` merges the server's versions in, keeping theirs for elements resolved `KEEP_THEIRS` and mine on top of theirs for the rest. Elements that conflict with the same incoming change are decided together (`linked()`). Resolving needs the server and leaves the kept changes pending for the next Commit. See [Sharing and conflicts](sharing-and-conflicts.md).
 - **Different history.** A local copy opened offline is checked against the server's history by the first Commit, Update or Sync. A copy from another history fails with EDOC-705, sends nothing and keeps its changes.
 
-Vellum doesn't offer element locks, branches or server queries through Bindery: `getLocks`, `getBranches` and `getQueries` return null. The server keeps every version, but `getHistory` returns null too; a shared document reports `EDocumentFeature.VERSION_HISTORY` in `getFeatures()`, so Save On... to another engine asks before leaving that history behind (EDOC-801).
+Vellum doesn't offer element locks, branches or server queries through Bindery: `getLocks`, `getBranches` and `getQueries` return null. The server keeps every version, which `getHistory` offers (see History below); a shared document reports `EDocumentFeature.VERSION_HISTORY` in `getFeatures()`, so Save On... to another engine asks before leaving that history behind (EDOC-801).
+
+## History
+
+`getHistory()` returns an `EDocumentHistory` for a shared document (ON-06, OFF-05), built from the server's versions of the project. It is null for a project that was never shared, for a closed document, and for a document showing an upgraded copy. Each call asks the server; without it, the calls fail with [EDOC-601](../reference/errors.md#edoc-601).
+
+- `getCommits(monitor)` lists every version from the one the local copy is based on back to the first, newest first. Run Update to see versions other users committed since. Each `EDocumentCommit` has the Vellum version ID as its ID, and the time, user and comment the version's log message records: the time it was committed, the user name Bindery signed in with, and `OPTION_COMMIT_COMMENT`, "Committed by Bindery" if Commit had none, or "Created by Bindery" for the version New shared.
+- `getCommits(element, monitor)` lists the versions that created the element or changed one of its features, and `getChanged(commit, monitor)` the document's elements a version created or changed, as they are now. Both fetch each version's operations from the server, one request per version.
+- `open(commit, options, monitor)` checks that version out from the server and opens it as a second, read-only document, which you close. It isn't a local copy, and Open of the same URI still returns the document you have. Update leaves it at its version.
+- `getCounterpart(element, other)` finds the same element in another version, by its Vellum element ID, so you can compare a past version with now.
+
+<!-- source: com.humanfactor.emf.bindery.engine.vellum.tests/src/com/humanfactor/emf/bindery/engine/vellum/tests/VellumHistoryTest.java#vellum-history -->
+```java
+EDocumentHistory history = vellumDocument.getHistory();
+if (history != null) {
+    EDocumentCommit previous = history.getCommits(monitor).get(1);
+    EDocument then = history.open(previous, Map.of(), monitor);
+    try {
+        EObject before = history.getCounterpart(element, then); // null if it didn't exist yet
+        compare(before, element);
+    } finally {
+        then.close(EDocument.UnsavedChanges.DISCARD, Map.of(), monitor);
+    }
+}
+```
+
+The history follows `trunk`, the branch every project Bindery creates is on. A version from before an operator migrated the project to a newer metamodel is read with the newer one, without upgrading, so it may not open as it was.
 
 ## Attachments
 

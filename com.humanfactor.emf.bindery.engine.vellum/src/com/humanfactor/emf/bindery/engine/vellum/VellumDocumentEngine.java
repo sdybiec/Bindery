@@ -12,9 +12,11 @@ package com.humanfactor.emf.bindery.engine.vellum;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -49,10 +51,14 @@ import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.KeptHistoryDiffersException;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.Resumed;
+import com.humanfactor.emf.repository.api.CheckoutResult;
+import com.humanfactor.emf.repository.api.RepositoryEndpoint;
+import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
+import com.humanfactor.emf.repository.version.VersionId;
 
 /**
  * The Vellum engine (02-engines.md, Vellum engine): documents are projects on Vellum servers, reached with its
@@ -111,6 +117,8 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	private VellumWorkspace workspace;
 	private final Map<String, Server> servers = new HashMap<>();
 	private final Map<URI, VellumDocument> openDocuments = new HashMap<>();
+	/** Documents showing a past version (ON-06), which Open doesn't return (EDOC-105) until they close. */
+	private final Set<VellumDocument> pastDocuments = new HashSet<>();
 	private final Set<URI> serverRoots = new LinkedHashSet<>();
 	/** The user name last used on each server (SH-07), to offer when it asks again. */
 	private final Map<String, String> lastUsers = new HashMap<>();
@@ -484,7 +492,11 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		for (VellumDocument document : new ArrayList<>(openDocuments.values())) {
 			document.dispose();
 		}
+		for (VellumDocument document : new ArrayList<>(pastDocuments)) {
+			document.dispose();
+		}
 		openDocuments.clear();
+		pastDocuments.clear();
 		servers.clear();
 	}
 
@@ -514,6 +526,84 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 
 	synchronized void closed(VellumDocument document) {
 		openDocuments.remove(document.getURI(), document);
+		pastDocuments.remove(document);
+	}
+
+	/**
+	 * History (ON-06, OFF-05): opens {@code version} of the project at {@code address} read-only, checked out from
+	 * the server into memory only, so it is not a local copy and nothing is written to the workspace folder. The
+	 * document isn't registered as open: Open of the URI still returns the document as it is now (EDOC-105).
+	 *
+	 * @param nsURI the metamodel the project records, which the version is read with
+	 * @throws EDocumentException EDOC-201 if the metamodel isn't installed; EDOC-302 if the version has no root
+	 *                            element; EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603 if the server can't be
+	 *                            used; EDOC-301 otherwise
+	 */
+	VellumDocument openPast(VellumAddress address, VersionId version, String nsURI, Map<String, ?> options,
+			Monitor monitor) throws EDocumentException {
+		Server server = signIn(address, options);
+		EPackage metamodel = metamodel(nsURI, address);
+		EmfWorkspaceProject handle;
+		try {
+			handle = EmfWorkspace.of(new PastVersion(server.client, version)).declaring(nsURI)
+					.checkout(address.project(), metamodel);
+		} catch (RuntimeException e) {
+			throw failure(e, address, EDocumentError.UNREADABLE, "read");
+		}
+		VellumDocument document = new VellumDocument(this, address, handle, nsURI, options, true);
+		document.showPast();
+		if (document.getRoot() == null) {
+			document.dispose();
+			throw diagnostic(EDocumentError.MISSING_ROOT, address.toURI()).toException();
+		}
+		synchronized (this) {
+			pastDocuments.add(document);
+		}
+		return document;
+	}
+
+	/**
+	 * @return the open document, current or past (ON-06), whose model holds {@code element}; or null
+	 */
+	synchronized VellumDocument documentOf(EObject element) {
+		for (VellumDocument document : openDocuments.values()) {
+			if (document.holds(element)) {
+				return document;
+			}
+		}
+		for (VellumDocument document : pastDocuments) {
+			if (document.holds(element)) {
+				return document;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * A connection whose checkout is one past version of a project ({@code checkoutVersion}), so that Vellum's EMF
+	 * client builds the model as that version left it, with the elements' IDs; it shares nothing.
+	 */
+	private record PastVersion(RepositoryHttpClient client, VersionId version) implements ServerConnection {
+
+		@Override
+		public RepositoryEndpoint endpoint() {
+			return client;
+		}
+
+		@Override
+		public CheckoutResult checkout(String projectId) {
+			return client.checkoutVersion(projectId, version);
+		}
+
+		@Override
+		public CheckoutResult checkoutVersion(String projectId, VersionId at) {
+			return client.checkoutVersion(projectId, at);
+		}
+
+		@Override
+		public VersionId share(String projectId, Project initial, LogMessage log) {
+			throw new UnsupportedOperationException("A past version shares nothing");
+		}
 	}
 
 	synchronized boolean isOpen(URI uri) {
@@ -636,7 +726,16 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		 *         metamodel (02-engines.md, Vellum engine, Metamodel)
 		 */
 		EmfWorkspace workspace(String nsURI) {
-			return EmfWorkspace.of(ServerConnection.http(client)).declaring(nsURI);
+			// Vellum records the client ID as each version's author; Bindery's is the user name it signed in with,
+			// which the history then shows as the commit's user (ON-06).
+			String user;
+			synchronized (VellumDocumentEngine.this) {
+				user = lastUsers.get(name);
+			}
+			ServerConnection connection = ServerConnection.http(client);
+			EmfWorkspace workspace = user == null ? EmfWorkspace.of(connection)
+					: EmfWorkspace.of(connection, user, Clock.systemUTC());
+			return workspace.declaring(nsURI);
 		}
 	}
 

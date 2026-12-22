@@ -36,6 +36,8 @@ import {
   type VellumContent,
 } from "./attachments.ts";
 
+import { conflictFeatures, type VellumConflictFeature } from "./conflict-values.ts";
+export type { VellumConflictFeature } from "./conflict-values.ts";
 export { MemoryContentStore, VellumAttachments, type VellumBlobs, type VellumContent, type VellumContentStore } from "./attachments.ts";
 
 /**
@@ -162,12 +164,14 @@ export type Resolution = "KEEP_MINE" | "KEEP_THEIRS";
 /**
  * An element the last Update or Sync conflicted over (SH-09), as the desktop's `EDocumentConflict`: whether another
  * user deleted it, so that only theirs can be kept, and the elements decided together with it, for which keeping
- * theirs for one keeps theirs for all.
+ * theirs for one keeps theirs for all, and each feature both sides changed, with the value the model has and the
+ * server's (empty when another user deleted the element).
  */
 export interface VellumConflict {
   readonly element: EObject;
   readonly deleted: boolean;
   readonly linked: readonly EObject[];
+  readonly features: readonly VellumConflictFeature[];
 }
 
 /** A `vellum://<server>/<project>/<model>` URI's parts (02-engines.md, Vellum engine, URIs). */
@@ -529,6 +533,8 @@ export class VellumDocument implements EDocument {
     }
     const clusters = await this.#workspace.conflicts();
     const resource = this.#binding.resource;
+    const local = [...await this.#workspace.pending(), ...this.#binding.recorder.peek()];
+    const find = (id: string) => resource.getEObject(id) ?? null;
     const result: VellumConflict[] = [];
     const seen = new Set<string>();
     for (const cluster of clusters) {
@@ -540,7 +546,13 @@ export class VellumDocument implements EDocument {
           continue;
         }
         seen.add(id);
-        result.push({ element: objects[i], deleted: deleted.has(id), linked: objects.filter((_, j) => j !== i) });
+        const gone = deleted.has(id);
+        result.push({
+          element: objects[i],
+          deleted: gone,
+          linked: objects.filter((_, j) => j !== i),
+          features: gone ? [] : conflictFeatures(objects[i], id, local, cluster.incoming, find),
+        });
       }
     }
     return result;

@@ -118,3 +118,50 @@ describe("SH-09 choosing element by element", () => {
     expect(mine.conflictCount).toBe(0);
   });
 });
+
+describe("SH-09 the values a conflict is over", () => {
+  it("gives each feature both sides changed, with mine and the server's", async () => {
+    const { ana, bob } = setUp();
+    const { mine, theirs } = await shared(ana, bob);
+    retitle(theirs, 0, "Bob's first");
+    await theirs.commit("Bob");
+    retitle(mine, 0, "Ana's draft");
+    retitle(mine, 0, "Ana's first");
+    await rejects(mine.update(), "EDOC-702");
+
+    const [conflict] = await mine.conflicts();
+    expect(conflict.element).toBe(books(mine)[0]);
+    expect(conflict.features).toHaveLength(1);
+    expect(conflict.features[0].feature).toBe(feature(books(mine)[0], "title"));
+    expect(conflict.features[0].mine).toBe("Ana's first");
+    expect(conflict.features[0].theirs).toBe("Bob's first");
+  });
+
+  it("gives a reference's objects, and the server's choice of one the local copy has", async () => {
+    const { ana, bob } = setUp();
+    const { mine, theirs } = await shared(ana, bob);
+    const favorite = feature(mine.root, "favorite");
+    theirs.commandStack.execute(new SetCommand(theirs.editingDomain, theirs.root, favorite, books(theirs)[0]));
+    await theirs.commit("Bob");
+    mine.commandStack.execute(new SetCommand(mine.editingDomain, mine.root, favorite, null));
+    await rejects(mine.update(), "EDOC-702");
+
+    const [conflict] = await mine.conflicts();
+    expect(conflict.element).toBe(mine.root);
+    expect(conflict.features.map((each) => each.feature)).toEqual([favorite]);
+    expect(conflict.features[0].mine).toBeNull();
+    expect(conflict.features[0].theirs).toBe(books(mine)[0]);
+  });
+
+  it("an element another user deleted has no values to show", async () => {
+    const { ana, bob } = setUp();
+    const { mine, theirs } = await shared(ana, bob);
+    theirs.commandStack.execute(new RemoveCommand(theirs.editingDomain, theirs.root, feature(theirs.root, "books"), [books(theirs)[0]]));
+    await theirs.commit("Bob deletes the first book");
+    retitle(mine, 0, "Ana's first");
+    await rejects(mine.update(), "EDOC-702");
+    const [conflict] = await mine.conflicts();
+    expect(conflict.deleted).toBe(true);
+    expect(conflict.features).toEqual([]);
+  });
+});

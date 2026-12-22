@@ -13,17 +13,17 @@ Neither package is published to npm. Depend on them by path, as the browser show
 
 ```json
 "dependencies": {
-  "@emf-sapwood/core": "0.5.0",
-  "@emf-sapwood/edit": "0.5.0",
-  "@emf-sapwood/storage": "0.5.0",
-  "@emf-sapwood/xmi": "0.5.0",
+  "@emf-sapwood/core": "0.5.1",
+  "@emf-sapwood/edit": "0.5.1",
+  "@emf-sapwood/storage": "0.5.1",
+  "@emf-sapwood/xmi": "0.5.1",
   "@humanfactor/bindery-web": "file:../../web"
 }
 ```
 
 `@humanfactor/bindery-web` depends on Sapwood's `@emf-sapwood/core`, `xmi`, `edit` and `storage`, each at exactly the version its `package.json` names, and on nothing else. Both packages export their TypeScript sources (`src/index.ts`), so build your app with a bundler that compiles TypeScript, such as Vite. They run in browsers and in Node.js 22.18 or later. If your app bundles several copies of Sapwood, deduplicate them: Sapwood tells model objects by class.
 
-The Vellum package also needs Vellum's JavaScript packages, which you build from source: see [Vellum in the browser](vellum.md).
+The Vellum package also needs Vellum's JavaScript packages, which come from npm (`@emf-vellum/sapwood` and what it depends on, at the version `web-vellum/package.json` names): see [Vellum in the browser](vellum.md).
 
 ## Register your metamodel
 

@@ -55,7 +55,7 @@ shared.close(EDocument.UnsavedChanges.SAVE, Map.of(), monitor);
 
 ## Project family
 
-Bindery is one of four related EMF projects:
+Bindery is one of five related EMF projects:
 
 | Project | Role |
 | --- | --- |
@@ -63,6 +63,7 @@ Bindery is one of four related EMF projects:
 | **Vellum** | Offline-first model repository |
 | **Tessera** | Partitioning for large models |
 | **Cambium** | Model migration between metamodel versions |
+| **Sapwood** | EMF-style modeling in TypeScript, under Bindery's browser packages |
 
 ## Status
 

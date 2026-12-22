@@ -1,0 +1,87 @@
+name: Publish to npm
+
+# Publishes Bindery's browser packages, @humanfactor/bindery-web and then @humanfactor/bindery-web-vellum, to npm with
+# provenance, built by releng/npm/stage.mjs (docs/spec/00-overview.md, npm). README.md, "npm", gives the one-time setup.
+#
+# It runs only when started by hand, and publishes the version web/package.json and web-vellum/package.json state.
+# A package already on npm at that version is skipped, so a run that stopped partway can be run again. npm versions
+# are permanent: after 72 hours one can only be deprecated, and a version number can never be used twice. Tick
+# dry_run to see what npm would publish without publishing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build, test and check, and show what npm would publish, without publishing"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  # Trusted publishing: npm exchanges the workflow's OIDC token for a short-lived publish token, and signs the
+  # provenance statement with it.
+  id-token: write
+
+concurrency:
+  group: npm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  npm:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Trusted publishing needs npm 11.5.1 or later.
+      - name: Update npm
+        run: npm install -g npm@^11.5.1 && npm --version
+      - name: Dependencies
+        run: |
+          npm ci --prefix releng/npm --no-audit --no-fund
+          npm ci --prefix web --no-audit --no-fund
+          npm ci --prefix web-vellum --no-audit --no-fund
+      - name: Tests
+        run: |
+          npm --prefix web test
+          npm --prefix web-vellum test
+      # Compiles both packages into target/npm, then installs their tarballs into an empty project, imports them in
+      # Node and type-checks an app against them.
+      - name: Build and check the packages
+        run: node releng/npm/stage.mjs --smoke
+      - name: Publish
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          # Only for a first publish, before the packages have trusted publishers; see README.md, "npm".
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "Publishing with the NPM_TOKEN secret. Delete it once both packages have a trusted publisher."
+            echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "$HOME/.npmrc"
+          else
+            echo "Publishing through trusted publishing."
+          fi
+          PREVIEW=()
+          if [ "$DRY_RUN" = "true" ]; then
+            PREVIEW=(--dry-run)
+          fi
+          for FOLDER in web web-vellum; do
+            NAME=$(node -p "require('./target/npm/${FOLDER}/package.json').name")
+            VERSION=$(node -p "require('./target/npm/${FOLDER}/package.json').version")
+            CODE=$(curl -sS --retry 6 --retry-all-errors --retry-max-time 120 -o /dev/null -w '%{http_code}' \
+              "https://registry.npmjs.org/${NAME/\//%2F}/${VERSION}" || echo "000")
+            case "$CODE" in
+              200) echo "${NAME}@${VERSION} is already on npm; skipping."; continue ;;
+              404) ;;
+              *)   echo "::error::Could not tell whether ${NAME}@${VERSION} is on npm (HTTP ${CODE}); stopping."; exit 1 ;;
+            esac
+            echo "Publishing ${NAME}@${VERSION}${PREVIEW:+ (dry run)}."
+            (cd "target/npm/${FOLDER}" && npm publish --ignore-scripts "${PREVIEW[@]}")
+          done
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "::notice::Dry run: nothing was published."
+          fi

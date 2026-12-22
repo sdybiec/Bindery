@@ -3,8 +3,8 @@
 Bindery's Vellum engine for browser apps: the EDocument API of
 [`@humanfactor/bindery-web`](https://www.npmjs.com/package/@humanfactor/bindery-web) over a Vellum workspace, through
 `@emf-vellum/sapwood`, Vellum's Sapwood binding. Documents are local copies of projects on a Vellum server, kept in the
-browser, with Commit, Update and Sync, out-of-date notices, element states and element-by-element conflict
-resolution.
+browser, with Commit, Update and Sync, out-of-date notices, element states, element-by-element conflict resolution
+and version history.
 
 ```ts
 import { EDocumentEngines } from "@humanfactor/bindery-web";

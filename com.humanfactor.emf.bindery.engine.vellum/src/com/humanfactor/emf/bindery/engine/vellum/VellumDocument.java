@@ -92,8 +92,11 @@ public final class VellumDocument implements EDocument {
 	private final boolean readOnly;
 	/** The upgrade Open found the project needs (SPI-05), or {@code null}; the document is then read-only. */
 	private XmiUpgrading.Upgrade upgrade;
-	/** The upgraded copy shown in place of the checked-out model while {@link #upgrade} is set. */
-	private Resource upgradedCopy;
+	/**
+	 * The upgraded copy shown in place of the checked-out model while {@link #upgrade} is set; it keeps the elements'
+	 * Vellum element IDs.
+	 */
+	private XMIResource upgradedCopy;
 	/** The first handle's resource set; Save As... moves the new handle's resource into it. */
 	private final ResourceSet resourceSet;
 	private final AdapterFactory adapterFactory;
@@ -195,6 +198,11 @@ public final class VellumDocument implements EDocument {
 	 */
 	@Override
 	public Resource getRootResource() {
+		return shown();
+	}
+
+	/** @return the model the document shows: the upgraded copy if there is one (SPI-05), else the checked-out one */
+	private XMIResource shown() {
 		return upgradedCopy != null ? upgradedCopy : handle.resource();
 	}
 
@@ -214,7 +222,9 @@ public final class VellumDocument implements EDocument {
 	}
 
 	/**
-	 * Shows the model upgraded by Cambium in place of the checked-out one, which stays as the server holds it.
+	 * Shows the model upgraded by Cambium in place of the checked-out one, which stays as the server holds it. The
+	 * copy given to Cambium names each element by its Vellum element ID ({@code xmi:id}), and the upgraded copy keeps
+	 * the IDs Cambium keeps, so a past version shown upgraded still pairs its elements by ID (ON-06, getCounterpart).
 	 *
 	 * @throws EDocumentException EDOC-202 if the upgrade's progress was cancelled; EDOC-204 if Cambium finds the
 	 *                            version newer than any it knows; EDOC-203 if the upgrade failed
@@ -222,13 +232,22 @@ public final class VellumDocument implements EDocument {
 	void showUpgraded(XmiUpgrading.Upgrade upgrade, Monitor monitor) throws EDocumentException {
 		URI uri = getURI();
 		try {
+			XMIResource source = handle.resource();
 			XMIResource copy = new XMIResourceImpl(uri);
-			copy.getContents().addAll(EcoreUtil.copyAll(handle.resource().getContents()));
+			EcoreUtil.Copier copier = new EcoreUtil.Copier();
+			copy.getContents().addAll(copier.copyAll(source.getContents()));
+			copier.copyReferences();
+			for (Map.Entry<EObject, EObject> copied : copier.entrySet()) {
+				String id = source.getID(copied.getKey());
+				if (id != null) {
+					copy.setID(copied.getValue(), id);
+				}
+			}
 			ByteArrayOutputStream xmi = new ByteArrayOutputStream();
 			copy.save(xmi, null);
 			InputStream upgradedXmi = upgrade.upgrader().upgradeModel(new ByteArrayInputStream(xmi.toByteArray()), uri,
 					upgrade.from(), upgrade.to(), monitor);
-			Resource upgraded = new XMIResourceImpl(uri);
+			XMIResource upgraded = new XMIResourceImpl(uri);
 			new ResourceSetImpl().getResources().add(upgraded);
 			try (InputStream in = upgradedXmi) {
 				upgraded.load(in, null);
@@ -664,12 +683,12 @@ public final class VellumDocument implements EDocument {
 	/**
 	 * History (ON-06, OFF-05): the server's versions of the project, from the one the local copy is based on back to
 	 * the first (02-engines.md, Vellum engine, History). Null for a closed document, for a document never shared,
-	 * whose project the server doesn't hold yet, and for a read-only document showing an upgraded copy (SPI-05),
-	 * whose elements aren't the project's.
+	 * whose project the server doesn't hold yet, and for a read-only document Open shows as an upgraded copy (SPI-05),
+	 * whose elements aren't the project's. A past version shown upgraded has its history, which stops at it.
 	 */
 	@Override
 	public EDocumentHistory getHistory() {
-		return open && upgradedCopy == null && handle.isShared() ? history : null;
+		return open && (upgradedCopy == null || past) && handle.isShared() ? history : null;
 	}
 
 	@Override
@@ -706,9 +725,9 @@ public final class VellumDocument implements EDocument {
 		past = true;
 	}
 
-	/** @return whether {@code element} is in the model this document's handle holds */
+	/** @return whether {@code element} is in the model this document shows */
 	boolean holds(EObject element) {
-		return open && element != null && element.eResource() == handle.resource();
+		return open && element != null && element.eResource() == shown();
 	}
 
 	/**
@@ -1106,10 +1125,9 @@ public final class VellumDocument implements EDocument {
 						collect(operations(other), later, new HashSet<>());
 					}
 				}
-				for (Iterator<EObject> contents = EcoreUtil.getAllContents(handle.resource(), false); contents
-						.hasNext();) {
+				for (Iterator<EObject> contents = EcoreUtil.getAllContents(shown(), false); contents.hasNext();) {
 					EObject element = contents.next();
-					String id = handle.resource().getID(element);
+					String id = shown().getID(element);
 					if (id != null && !later.contains(id) && getObjectState(element) != EDocumentObjectState.NEW) {
 						ids.add(id);
 					}
@@ -1129,7 +1147,9 @@ public final class VellumDocument implements EDocument {
 
 		/**
 		 * Checks the version out from the server into memory, not into the local workspace, and opens it read-only;
-		 * Open of the same URI still returns this document (EDOC-105).
+		 * Open of the same URI still returns this document (EDOC-105). A version stored under an older version of the
+		 * metamodel, such as one from before an operator migrated the project, opens upgraded (SPI-05), without
+		 * asking.
 		 *
 		 * @throws EDocumentException as {@link VellumDocumentEngine#openPast}
 		 * @throws IllegalArgumentException if {@code commit} isn't one of this document's
@@ -1143,25 +1163,29 @@ public final class VellumDocument implements EDocument {
 			Map<String, Object> pastOptions = new HashMap<>(
 					options == null || options.isEmpty() ? VellumDocument.this.options : options);
 			pastOptions.put(OPTION_READ_ONLY, Boolean.TRUE);
-			return engine.openPast(address, version.id(), nsURI, pastOptions, monitor);
+			// The metamodel the server recorded for the version (Vellum 1.3.0), or null if it recorded none.
+			return engine.openPast(address, version.id(), nsURI, version.metamodel(), pastOptions, monitor);
 		}
 
-		/** Elements keep their Vellum element ID, the resource's XMI ID, in every version of the project. */
+		/**
+		 * Elements keep their Vellum element ID, the resource's XMI ID, in every version of the project, and in a past
+		 * version shown upgraded (SPI-05). A document Open shows as an upgraded copy has no counterparts.
+		 */
 		@Override
 		public EObject getCounterpart(EObject element, EDocument other) {
 			if (!(other instanceof VellumDocument document) || !document.open || element == null
-					|| document.upgradedCopy != null) {
+					|| !document.pairsById()) {
 				return null;
 			}
 			VellumDocument owner = document.holds(element) ? document
 					: holds(element) ? VellumDocument.this : engine.documentOf(element);
-			if (owner == null || owner.upgradedCopy != null || !owner.sameProject(document)) {
+			if (owner == null || !owner.pairsById() || !owner.sameProject(document)) {
 				return null;
 			}
 			if (owner == document) {
 				return element;
 			}
-			String id = owner.handle.resource().getID(element);
+			String id = owner.shown().getID(element);
 			return id == null ? null : element(document, id);
 		}
 
@@ -1170,7 +1194,8 @@ public final class VellumDocument implements EDocument {
 		 *         from the model may keep its ID in the resource, so it must still be in the model
 		 */
 		private EObject element(VellumDocument document, String id) {
-			EObject element = document.handle.eObject(id);
+			EObject element = document.upgradedCopy != null ? document.upgradedCopy.getEObject(id)
+					: document.handle.eObject(id);
 			return document.holds(element) ? element : null;
 		}
 
@@ -1179,7 +1204,7 @@ public final class VellumDocument implements EDocument {
 			if (!holds(element) || getObjectState(element) == EDocumentObjectState.NEW) {
 				return null;
 			}
-			return handle.resource().getID(element);
+			return shown().getID(element);
 		}
 
 		/** @return the versions from the one the local copy is based on back to the first, newest first */
@@ -1255,6 +1280,14 @@ public final class VellumDocument implements EDocument {
 			}
 			throw new IllegalArgumentException("Not a commit of " + getURI() + ": " + commit.id());
 		}
+	}
+
+	/**
+	 * @return whether this document's elements are the project's, by Vellum element ID: false for a document Open
+	 *         shows as an upgraded copy (SPI-05), true for a past version shown upgraded (ON-06)
+	 */
+	private boolean pairsById() {
+		return upgradedCopy == null || past;
 	}
 
 	/** @return whether {@code other} shows a version of this document's project */

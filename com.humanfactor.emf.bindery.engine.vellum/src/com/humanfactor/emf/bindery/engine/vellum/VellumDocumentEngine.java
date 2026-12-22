@@ -533,28 +533,49 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	 * History (ON-06, OFF-05): opens {@code version} of the project at {@code address} read-only, checked out from
 	 * the server into memory only, so it is not a local copy and nothing is written to the workspace folder. The
 	 * document isn't registered as open: Open of the URI still returns the document as it is now (EDOC-105).
+	 * <p>
+	 * A version stored under an older version of the metamodel than the project records now, such as one from before
+	 * an operator migrated the project (SPI-05), is checked out under that older version's packages, which the Cambium
+	 * upgrader supplies, and shown upgraded in memory, as Open shows a project not yet migrated (02-engines.md, Vellum
+	 * engine, History and Upgrading). It doesn't ask first (EDOC-202), since a past version always opens read-only.
+	 * The upgraded copy keeps the elements' Vellum element IDs, so {@code getCounterpart} still pairs them. A version
+	 * whose metamodel the server didn't record is read with the project's current one.
 	 *
-	 * @param nsURI the metamodel the project records, which the version is read with
-	 * @throws EDocumentException EDOC-201 if the metamodel isn't installed; EDOC-302 if the version has no root
-	 *                            element; EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603 if the server can't be
-	 *                            used; EDOC-301 otherwise
+	 * @param nsURI  the metamodel the project records now
+	 * @param stored the metamodel the server recorded for the version ({@code VersionSummary.metamodel()}), or
+	 *               {@code null} if it recorded none
+	 * @throws EDocumentException EDOC-201 if the version's metamodel isn't installed and no upgrader supplies it;
+	 *                            EDOC-204 if it is newer than any the upgraders know; EDOC-202 if the upgrade's
+	 *                            progress was cancelled; EDOC-203 if the upgrade failed; EDOC-302 if the version has
+	 *                            no root element; EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603 if the server
+	 *                            can't be used; EDOC-301 otherwise
 	 */
-	VellumDocument openPast(VellumAddress address, VersionId version, String nsURI, Map<String, ?> options,
-			Monitor monitor) throws EDocumentException {
+	VellumDocument openPast(VellumAddress address, VersionId version, String nsURI, String stored,
+			Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		Server server = signIn(address, options);
-		EPackage metamodel = metamodel(nsURI, address);
+		// Unknown (null): the server recorded no metamodel for the version, so it is read with the current one.
+		String storedURI = stored == null ? nsURI : stored;
+		XmiUpgrading.Upgrade upgrade = storedURI.equals(nsURI) ? null : upgradeFor(storedURI, address, options, true);
+		EPackage metamodel = upgrade == null ? metamodel(storedURI, address) : sourcePackage(upgrade, address);
 		EmfWorkspaceProject handle;
 		try {
-			handle = EmfWorkspace.of(new PastVersion(server.client, version)).declaring(nsURI)
+			handle = EmfWorkspace.of(new PastVersion(server.client, version)).declaring(storedURI)
 					.checkout(address.project(), metamodel);
 		} catch (RuntimeException e) {
 			throw failure(e, address, EDocumentError.UNREADABLE, "read");
 		}
-		VellumDocument document = new VellumDocument(this, address, handle, nsURI, options, true);
+		VellumDocument document = new VellumDocument(this, address, handle, storedURI, options, true);
 		document.showPast();
-		if (document.getRoot() == null) {
+		try {
+			if (document.getRoot() == null) {
+				throw diagnostic(EDocumentError.MISSING_ROOT, address.toURI()).toException();
+			}
+			if (upgrade != null) {
+				document.showUpgraded(upgrade, monitor);
+			}
+		} catch (EDocumentException | RuntimeException e) {
 			document.dispose();
-			throw diagnostic(EDocumentError.MISSING_ROOT, address.toURI()).toException();
+			throw e;
 		}
 		synchronized (this) {
 			pastDocuments.add(document);

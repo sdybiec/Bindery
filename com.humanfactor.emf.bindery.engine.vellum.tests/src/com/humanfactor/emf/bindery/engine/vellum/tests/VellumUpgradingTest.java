@@ -9,12 +9,17 @@
  */
 package com.humanfactor.emf.bindery.engine.vellum.tests;
 
+import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumDocumentEngineTest.TITLE;
+import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumDocumentEngineTest.issues;
+import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumDocumentEngineTest.set;
 import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumDocumentEngineTest.signedIn;
+import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumDocumentEngineTest.titles;
 import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumDocumentEngineTest.tracker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,6 +32,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.eclipse.emf.common.util.Monitor;
@@ -49,14 +55,20 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocument.UnsavedChanges;
+import com.humanfactor.emf.bindery.core.EDocumentCommit;
 import com.humanfactor.emf.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
+import com.humanfactor.emf.bindery.core.EDocumentHistory;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler.Decision;
+import com.humanfactor.emf.bindery.engine.vellum.VellumDocument;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocumentEngine;
 import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
 import com.humanfactor.emf.repository.launch.ServerLauncher;
+import com.humanfactor.emf.repository.migration.AttributeRenameMigration;
+import com.humanfactor.emf.repository.migration.MigrationStrategy;
+import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.upgrade.IModelUpgrader;
 import com.humanfactor.emf.upgrade.ModelEvolutionException;
 import com.humanfactor.emf.upgrade.NewerVersionException;
@@ -102,6 +114,11 @@ class VellumUpgradingTest {
 			issue.getEStructuralFeatures().add(summary);
 			EPackage.Registry.INSTANCE.put(nsUri, pkg);
 			return new Version(tracker, issue, name, issues, summary);
+		}
+
+		@SuppressWarnings("unchecked")
+		List<EObject> issuesOf(EObject root) {
+			return (List<EObject>) root.eGet(issues);
 		}
 
 		@SuppressWarnings("unchecked")
@@ -187,6 +204,23 @@ class VellumUpgradingTest {
 		}
 	}
 
+	/**
+	 * The server-side migration from 1.0.0 to 2.0.0 an operator runs (Vellum's {@code migrate}): renames each issue's
+	 * {@code title} to {@code summary} and records 2.0.0 as the project's metamodel, as a
+	 * {@code CambiumMigrationStrategy} would.
+	 */
+	static final class ToV2 implements MigrationStrategy {
+		@Override
+		public Project migrate(Project state) {
+			return new AttributeRenameMigration("title", "summary").migrate(state);
+		}
+
+		@Override
+		public Optional<String> targetMetamodelId() {
+			return Optional.of(NEW);
+		}
+	}
+
 	static ServerLauncher.Node server;
 
 	@TempDir
@@ -205,6 +239,7 @@ class VellumUpgradingTest {
 		server = ServerLauncher.launch(new ServerLauncher.Config(0, 0, -1, null, null, null, Map.of("admin", "admin"),
 				Set.of("admin"), ServerLauncher.Config.Auth.memory(), null, null, 5, 4, null, null, null, null, null,
 				null, 10, ServerLauncher.Config.Tuning.none()));
+		server.admin().withMigration("tracker-2", new ToV2());
 	}
 
 	@AfterAll
@@ -382,5 +417,125 @@ class VellumUpgradingTest {
 
 		assertEquals(EDocumentError.NEWER_VERSION, e.getError());
 		assertEquals("3.0.0", e.getDiagnostic().getValues().get("version"));
+	}
+
+	// --- History of a migrated project (ON-06, SPI-05) ---
+
+	/** Migrates {@code uri}'s project on the server from 1.0.0 to 2.0.0, as an operator would. */
+	static void migrate(URI uri) {
+		String project = uri.segment(0);
+		var operator = server.sessions().login(new com.humanfactor.emf.repository.security.Credentials("admin", "admin"))
+				.id();
+		server.admin().migrate(operator, project, "trunk", "tracker-2");
+	}
+
+	/**
+	 * A project with four versions: the writer shares a 1.0.0 tracker with an issue "a" ("Created by Bindery") and
+	 * retitles it "b" ("Retitled"); an operator migrates the project to 2.0.0 ("migrate tracker-2"); then this client,
+	 * at 2.0.0, changes its summary to "c" ("Summarized").
+	 *
+	 * @return this client's document, open on the migrated project
+	 */
+	EDocument migratedWithHistory() throws Exception {
+		URI uri = uri(project);
+		EDocument old = writer.create(uri, tracker("Orders", "a"), signedIn(), null);
+		set(old, issues(old.getRoot()).get(0), TITLE, "b");
+		((VellumDocument) old).commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Retitled"), null);
+		old.close(UnsavedChanges.DISCARD, null, null);
+		migrate(uri);
+		EDocument doc = engine.open(uri, signedIn(Decision.CANCEL, new ArrayList<>()), null);
+		assertFalse(doc.isUpgradeNeeded(), "the project is at 2.0.0 now");
+		set(doc, V2.issuesOf(doc.getRoot()).get(0), V2.summary(), "c");
+		((VellumDocument) doc).commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Summarized"), null);
+		return doc;
+	}
+
+	static EDocumentCommit commented(EDocumentHistory history, String comment) throws EDocumentException {
+		return history.getCommits(null).stream().filter(c -> c.comment().equals(comment)).findFirst().orElseThrow();
+	}
+
+	@Test
+	void on06_spi05_aVersionFromBeforeAMigrationOpensUpgradedReadOnlyWithoutAsking() throws Exception {
+		EDocument doc = migratedWithHistory();
+		EDocumentHistory history = doc.getHistory();
+		assertEquals(List.of("Summarized", "migrate tracker-2", "Retitled", "Created by Bindery"),
+				history.getCommits(null).stream().map(EDocumentCommit::comment).toList());
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+
+		EDocument past = history.open(commented(history, "Retitled"), signedIn(Decision.CANCEL, asked), null);
+
+		assertTrue(asked.isEmpty(), "EDOC-202: a past version opens read-only, so it doesn't ask");
+		assertEquals(1, upgrader.upgrades);
+		assertTrue(past.isReadOnly());
+		assertTrue(past.isUpgradeNeeded(), "SPI-05: the version is stored at 1.0.0 and shown upgraded");
+		assertEquals(NEW, past.getContentType());
+		assertEquals("Orders", past.getRoot().eGet(V2.name()));
+		assertEquals(List.of("b"), V2.summaries(past.getRoot()), "the version as it was, upgraded");
+		assertEquals(List.of("c"), V2.summaries(doc.getRoot()), "the document is as it is now");
+		EDocumentException e = assertThrows(EDocumentException.class, () -> past.save(null, null));
+		assertEquals(EDocumentError.READ_ONLY, e.getError());
+		// Elements pair by Vellum element ID, which the upgraded copy keeps.
+		EObject then = V2.issuesOf(past.getRoot()).get(0);
+		EObject now = V2.issuesOf(doc.getRoot()).get(0);
+		assertSame(now, history.getCounterpart(then, doc));
+		assertSame(then, history.getCounterpart(now, past));
+		assertSame(past.getRoot(), history.getCounterpart(doc.getRoot(), past));
+		// Its history stops at it.
+		assertEquals(List.of("Retitled", "Created by Bindery"),
+				past.getHistory().getCommits(null).stream().map(EDocumentCommit::comment).toList());
+		past.close(UnsavedChanges.DISCARD, null, null);
+	}
+
+	@Test
+	void on06_spi05_versionsFromTheMigrationOnOpenWithoutUpgrading() throws Exception {
+		EDocument doc = migratedWithHistory();
+		EDocumentHistory history = doc.getHistory();
+
+		EDocument migrated = history.open(commented(history, "migrate tracker-2"), null, null);
+
+		assertEquals(0, upgrader.upgrades);
+		assertFalse(migrated.isUpgradeNeeded());
+		assertTrue(migrated.isReadOnly());
+		assertEquals(NEW, migrated.getContentType());
+		assertEquals(List.of("b"), V2.summaries(migrated.getRoot()));
+		EObject issue = V2.issuesOf(migrated.getRoot()).get(0);
+		assertSame(V2.issuesOf(doc.getRoot()).get(0), history.getCounterpart(issue, doc));
+	}
+
+	@Test
+	void edoc203_aFailedUpgradeFailsOpeningAVersionFromBeforeAMigration() throws Exception {
+		EDocument doc = migratedWithHistory();
+		EDocumentHistory history = doc.getHistory();
+		EDocumentCommit retitled = commented(history, "Retitled");
+		upgrader.failure = new ModelEvolutionException("step 1 of 1 (rename title) failed");
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> history.open(retitled, null, null));
+
+		assertEquals(EDocumentError.UPGRADE_FAILED, e.getError());
+		assertEquals("step 1 of 1 (rename title) failed", e.getDiagnostic().getValues().get("detail"));
+		upgrader.failure = null;
+		assertEquals(List.of("b"), V2.summaries(history.open(retitled, null, null).getRoot()));
+	}
+
+	@Test
+	void on06_withoutAnUpgraderAVersionFromBeforeAMigrationOpensAsStored() throws Exception {
+		EDocument doc = migratedWithHistory();
+		doc.close(UnsavedChanges.DISCARD, null, null);
+		// A client with no upgrader for the tracker, but with both versions of its metamodel installed.
+		VellumDocumentEngine plain = new VellumDocumentEngine(() -> engines, VellumDocumentEngine.HTTP,
+				() -> dir.resolve("plain"), XmiUpgrading::new);
+		try {
+			EDocument now = plain.open(uri(project), signedIn(), null);
+			EDocumentHistory history = now.getHistory();
+
+			EDocument past = history.open(commented(history, "Retitled"), null, null);
+
+			assertFalse(past.isUpgradeNeeded());
+			assertEquals(OLD, past.getContentType(), "read under the metamodel the server recorded for it");
+			assertEquals(List.of("b"), titles(past));
+			assertSame(V2.issuesOf(now.getRoot()).get(0), history.getCounterpart(issues(past.getRoot()).get(0), now));
+		} finally {
+			plain.dispose();
+		}
 	}
 }

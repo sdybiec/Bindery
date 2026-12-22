@@ -209,7 +209,7 @@ Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore en
 
 **Commands.** `com.humanfactor.emf.bindery.engine.vellum.ui` adds Commit, Update and Sync to the File menu, after Save On..., and to the Bindery toolbar, shown while the active editor's document is an open Vellum document that isn't read-only. Each runs the action of the same name; Commit does nothing when there is nothing to save or send. A failure shows the error dialog (SPI-07): an Update or Sync that conflicts shows EDOC-702 with Resolve..., which opens Resolve Conflicts ([01-base-spi.md](01-base-spi.md), Resolving conflicts), and until the conflicts are resolved its editor marks the elements in conflict (SH-08) and the document with the Conflict overlay. It also defines Checkout, which asks for a model on a Vellum server and checks it out, and Share, enabled for an open document that isn't shared, each with its icon; it places neither in a menu or toolbar, and an application that turns off checking out on Open or sharing on New adds them where it wants. The bundle also contributes the Vellum engine icon and the Pending commit and Conflict overlays ([04-icons.md](04-icons.md)).
 
-**Client library.** The engine requires Vellum's client bundles, from Vellum 1.2.0 on Maven Central (00-overview.md, Platform). Its tests start Vellum's server in process (`ServerLauncher`) and connect to it over HTTP.
+**Client library.** The engine requires Vellum's client bundles, from Vellum 1.3.0 on Maven Central (00-overview.md, Platform). Its tests start Vellum's server in process (`ServerLauncher`) and connect to it over HTTP.
 
 ### EMFStore engine
 

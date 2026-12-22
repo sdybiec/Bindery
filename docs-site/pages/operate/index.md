@@ -9,7 +9,7 @@ application uses:
 | Engine | URI scheme | What you run | Page |
 | --- | --- | --- | --- |
 | XMI | `file:`, `platform:/resource` | Nothing: documents are files on the user's disk | [Install](install.md) |
-| Vellum | `vellum:` | A Vellum server (Vellum 1.2.0 client) | [Run a Vellum server](vellum-server.md) |
+| Vellum | `vellum:` | A Vellum server (Vellum 1.3.0 client) | [Run a Vellum server](vellum-server.md) |
 | EMFStore | `emfstore:` | An EMFStore 1.9.0 server | [Run an EMFStore server](emfstore-server.md) |
 | CDO | `cdo:` | A CDO 4.28 server (Eclipse 2025-09) with one or more repositories | [Run a CDO server](cdo-server.md) |
 

@@ -169,7 +169,10 @@ export class VellumHistory implements EDocumentHistory {
       return null;
     }
     const id = idOf(element);
-    return elementsOf(other.rootResource).find((object) => idOf(object) === id) ?? null;
+    const found = isPastOf(other.rootResource, mine)
+      ? pastElementsById(other.rootResource).get(id) ?? null
+      : other.rootResource.getEObject(id);
+    return found !== null && found.eResource() === other.rootResource ? found : null;
   }
 
   /** The versions from the one the document shows back to the first, newest first (EDOC-705 if it isn't there). */
@@ -350,6 +353,23 @@ function idsOf(project: unknown): Set<string> {
   return new Set(
     elements.map((element) => element.id).filter((id): id is string => typeof id === "string" && !isFileNode(id)),
   );
+}
+
+/** The elements of each past version, by ID. */
+const PAST_ELEMENTS = new WeakMap<Resource, ReadonlyMap<string, EObject>>();
+
+/**
+ * A past version's elements by ID, indexed once, since it is read-only. The resource's own index finds an element that
+ * is there just as fast, but searches the whole model for one that isn't, which comparing versions asks for every
+ * element added since.
+ */
+function pastElementsById(resource: Resource): ReadonlyMap<string, EObject> {
+  let elements = PAST_ELEMENTS.get(resource);
+  if (elements === undefined) {
+    elements = new Map(elementsOf(resource).map((object) => [idOf(object), object]));
+    PAST_ELEMENTS.set(resource, elements);
+  }
+  return elements;
 }
 
 /** Every object of a resource, in model order. */

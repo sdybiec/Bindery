@@ -38,8 +38,8 @@ import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
  * One EMFStore server for every test in this bundle, started in this JVM on a free port, and the client
  * workspace in a temporary folder. EMFStore has one client workspace per runtime, so the tests share it.
  *
- * <p>The server's own keystore holds a certificate that expired in 2011, so this makes a fresh one with the JDK's
- * keytool and gives the client its certificate through {@link EmfStoreDocumentEngine#addServer}.</p>
+ * <p>This makes the server's keystore with the JDK's keytool, and gives the client its certificate through
+ * {@link EmfStoreDocumentEngine#addServer}.</p>
  */
 final class TestServer {
 
@@ -95,7 +95,7 @@ final class TestServer {
 		properties.setProperty(ServerConfiguration.PORT, Integer.toString(port));
 		properties.setProperty(ServerConfiguration.KEYSTORE_ALIAS, ALIAS);
 		properties.setProperty(ServerConfiguration.KEYSTORE_PASSWORD, PASSWORD);
-		// Without a super user password the server asks for one on the console.
+		// Without a super user password the server makes one up.
 		properties.setProperty(ServerConfiguration.SUPER_USER_PASSWORD, SUPER_PASSWORD);
 		Path conf = Path.of(ServerConfiguration.getConfFile());
 		Files.createDirectories(conf.getParent());

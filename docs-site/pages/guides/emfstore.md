@@ -33,7 +33,7 @@ None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product b
 
 ## Setting up the client
 
-EMFStore's client trusts a server only by a certificate it holds, and the certificate EMFStore ships doesn't match a server with its own keystore. Add each server before its first document opens:
+EMFStore's client trusts a server only by a certificate it holds, and a new client holds none. Add each server before its first document opens:
 
 ```java
 EmfStoreDocumentEngine engine = (EmfStoreDocumentEngine) EDocumentEngines.getDefault()

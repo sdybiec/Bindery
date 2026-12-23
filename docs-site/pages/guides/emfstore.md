@@ -1,10 +1,10 @@
 # EMFStore
 
-The EMFStore engine keeps documents as projects on an [EMFStore](https://eclipse.dev/emfstore/) server, using the client of EMFStore 1.9.0, its last release, which runs on Java 21 and Eclipse 2025-09. Like Vellum, it is offline-first: each project has a local copy, Save works without the server, and Commit, Update and Sync exchange changes with it (OFF-01).
+The EMFStore engine keeps documents as projects on an [EMFStore](https://eclipse.dev/emfstore/) server, using the client of a [fork of EMFStore](https://github.com/sdybiec/org.eclipse.emf.emfstore.core) that runs on Java 21 and Eclipse 2025-09. It needs the fork's server, not EMFStore 1.9.0's. Like Vellum, it is offline-first: each project has a local copy, Save works without the server, and Commit, Update and Sync exchange changes with it (OFF-01).
 
 ## When to choose it
 
-Choose EMFStore when your team already runs an EMFStore server and wants Bindery's editors on it. For a new installation, prefer [Vellum](vellum.md), which does the same job and handles large models. EMFStore keeps a whole project in memory, so documents too large for memory belong on Vellum or [CDO](cdo.md).
+Choose EMFStore when your team already has its models there and wants Bindery's editors on them. For a new installation, prefer [Vellum](vellum.md), which does the same job and handles large models. EMFStore keeps a whole project in memory, so documents too large for memory belong on Vellum or [CDO](cdo.md).
 
 Running the server is covered in [EMFStore server](../operate/emfstore-server.md).
 
@@ -29,7 +29,7 @@ After New, the document's URI is the one with the project's global ID, so read i
 | `com.humanfactor.emf.bindery.engine.emfstore.migration` | Optional: a Cambium migrator for EMFStore, for servers and clients ([Upgrading](#upgrading)) |
 | `com.humanfactor.emf.bindery.engine.emfstore.ui` | Commit, Update, Sync, Checkout and Share commands, and the Pending commit, Out of date and Conflict overlays ([Commands and overlays](#commands-and-overlays)) |
 
-None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product by bundle ID. The engine requires EMFStore 1.9.0's client bundles, from EMFStore's p2 repository `https://download.eclipse.org/emfstore/releases_19/190`.
+None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product by bundle ID. The engine requires the fork's client bundles, from `releng/emfstore/site` in Bindery's repository.
 
 ## Setting up the client
 
@@ -60,7 +60,7 @@ EMFStore records every change as an operation. Save writes the local copy with i
 | Close | Save writes the local copy; Discard undoes the operations since the last Save. Close never commits |
 | Commit | `EmfStoreDocument.commit`: saves, then sends the pending changes, with `EDocument.OPTION_COMMIT_COMMENT`. A copy behind the server fails with EDOC-703 |
 | Update | `EmfStoreDocument.update`: brings in the server's newer versions and saves the local copy. A conflict leaves the copy untouched and fails with EDOC-702 |
-| Sync | `EmfStoreDocument.sync`: Update, then Commit |
+| Sync | `EmfStoreDocument.sync`: Update, then Commit, with no other user's commit in between |
 | Checkout | `EmfStoreDocumentEngine.checkout(uri, options, monitor)`: checks the project out and opens it; a local copy already there is replaced after asking (EDOC-103) |
 | Share | `EmfStoreDocument.share`: publishes a local-only document as a new project; its URI then names the project by global ID |
 
@@ -84,6 +84,7 @@ EMFStore's server always asks for a sign-in. The first call to a server asks the
 
 - **Element states (SH-08).** Elements created or changed by pending operations, saved or not, are `NEW` or `CHANGED`, and clear on Commit. An element the last Update or Sync conflicted over is `CONFLICT`. The whole project is loaded, so nothing is `NOT_LOADED`.
 - **Out of date.** EMFStore never pushes changes, so the engine polls. When the server has a newer version, or refuses a Commit with EDOC-703, `EmfStoreDocument.isOutOfDate()` is true and listeners hear `serverChanged` (SPI-11). The document doesn't change until Update or Sync.
+- **Several users at once.** Users who sync at the same moment wait in line on the server, so your application needs no retry loop. After `EDocument.OPTION_SYNC_TIMEOUT`, 30 seconds by default, Sync fails with EDOC-707 or EDOC-703 and your changes stay pending. Sync blocks the calling thread while it waits: pass a monitor your user can cancel. A Commit during another user's Sync waits on the server for up to two minutes, and can't be canceled.
 - **Conflicts (SH-09).** After EDOC-702, `EmfStoreDocument.hasConflicts()` is true and `getConflicts().getConflicts()` lists each conflicting element with my value and the server's. EMFStore decides conflicting operations in groups, so `linked()` names the elements decided together. `resolve(choices, monitor)` runs Update again with your choices; it needs the server and leaves the kept changes pending for the next Commit. See [Sharing and conflicts](sharing-and-conflicts.md).
 
 ## History
@@ -128,7 +129,7 @@ See [Upgrading models](upgrading.md).
 
 ## Commands and overlays
 
-`com.humanfactor.emf.bindery.engine.emfstore.ui` adds Commit, Update and Sync to the File menu, after Save On..., and to the Bindery toolbar. They show while the active editor's document is an open EMFStore document that isn't read-only. Commit does nothing when there is nothing to save or send. An Update or Sync that conflicts shows EDOC-702 with Resolve..., which opens Resolve Conflicts, and a Commit from a copy behind the server shows EDOC-703: run Update or Sync first.
+`com.humanfactor.emf.bindery.engine.emfstore.ui` adds Commit, Update and Sync to the File menu, after Save On..., and to the Bindery toolbar. They show while the active editor's document is an open EMFStore document that isn't read-only. Commit does nothing when there is nothing to save or send. An Update or Sync that conflicts shows EDOC-702 with Resolve..., which opens Resolve Conflicts, and a Commit from a copy behind the server shows EDOC-703: run Update or Sync first. While another user is syncing, Sync shows a dialog with Cancel.
 
 The bundle also defines Checkout (`com.humanfactor.emf.bindery.engine.emfstore.ui.checkout`), which asks for a project on an EMFStore server, checks it out and opens it, and Share (`com.humanfactor.emf.bindery.engine.emfstore.ui.share`), enabled for a document that isn't shared. It places neither in a menu: an application that turns off checking out on Open or sharing on New adds them where it wants.
 
@@ -146,6 +147,7 @@ The editor tab shows the Pending commit, Out of date and Conflict overlays, and 
 | [EDOC-601](../reference/errors.md#edoc-601) | The server can't be reached |
 | [EDOC-702](../reference/errors.md#edoc-702) | Update or Sync found conflicts to resolve |
 | [EDOC-703](../reference/errors.md#edoc-703) | Commit from a copy behind the server |
+| [EDOC-707](../reference/errors.md#edoc-707) | Another user was syncing the whole time Sync or Commit could wait |
 | [EDOC-706](../reference/errors.md#edoc-706) | Commit, Update or Sync of a document that isn't shared yet |
 
 ## See also

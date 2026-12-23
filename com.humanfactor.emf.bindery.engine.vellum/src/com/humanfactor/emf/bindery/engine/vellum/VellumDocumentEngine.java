@@ -44,6 +44,8 @@ import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentNamespace;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
+import com.humanfactor.emf.repository.api.LockUnavailableException;
+import com.humanfactor.emf.repository.client.SyncLeaseExpiredException;
 import com.humanfactor.emf.repository.client.health.TransportFailures;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
@@ -820,8 +822,8 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 
 	/**
 	 * Maps a failure to reach or use a server: a local copy from another history (EDOC-705), an expired session
-	 * (EDOC-503), refused access (EDOC-502), a server that doesn't answer (EDOC-603) or can't be reached (EDOC-601),
-	 * or, failing those, {@code otherwise} with the failure as its detail.
+	 * (EDOC-503), refused access (EDOC-502), a project another user is syncing (EDOC-707), a
+	 * server that doesn't answer (EDOC-603) or can't be reached (EDOC-601), or, failing those, {@code otherwise} with the failure as its detail.
 	 *
 	 * @param permission the access the call needed, for EDOC-502: {@code read} or {@code write}
 	 */
@@ -839,6 +841,9 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			if (t instanceof AccessDeniedException) {
 				return diagnostic(EDocumentError.ACCESS_DENIED, uri).value("permission", permission).cause(e)
 						.toException();
+			}
+			if (t instanceof LockUnavailableException || t instanceof SyncLeaseExpiredException) {
+				return diagnostic(EDocumentError.BUSY, uri).cause(e).toException();
 			}
 			if (t instanceof HttpTimeoutException) {
 				return diagnostic(EDocumentError.TIMED_OUT, uri).value("server", address.server())

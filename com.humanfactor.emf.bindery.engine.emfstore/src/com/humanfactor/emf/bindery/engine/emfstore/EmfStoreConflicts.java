@@ -67,15 +67,19 @@ final class EmfStoreConflicts {
 		Map<String, Set<String>> theirFeatures = new HashMap<>();
 		Set<String> theirDeletes = new LinkedHashSet<>();
 		Map<String, String> group = new HashMap<>();
+		Set<String> changed = new LinkedHashSet<>();
 		for (ConflictBucket bucket : conflicts.getConflictBuckets()) {
-			Set<String> ids = new LinkedHashSet<>();
 			for (AbstractOperation operation : bucket.getMyOperations()) {
-				collect(operation, ids, myFeatures, null);
+				collect(operation, changed, myFeatures, null);
 			}
+		}
+		changed.removeIf(id -> project.getModelElement(id(id)) == null);
+		for (ConflictBucket bucket : conflicts.getConflictBuckets()) {
+			Set<String> ids = linked(bucket);
+			ids.retainAll(changed);
 			for (AbstractOperation operation : bucket.getTheirOperations()) {
 				collect(operation, new LinkedHashSet<>(), theirFeatures, theirDeletes);
 			}
-			ids.removeIf(id -> project.getModelElement(id(id)) == null);
 			String first = null;
 			for (String id : ids) {
 				if (first == null) {
@@ -97,9 +101,9 @@ final class EmfStoreConflicts {
 			EObject other = theirs == null ? null : theirs.getModelElement(id(id));
 			boolean deleted = theirDeletes.contains(id);
 			List<EDocumentConflict.FeatureConflict> features = new ArrayList<>();
-			Set<String> changed = new LinkedHashSet<>(myFeatures.getOrDefault(id, Set.of()));
-			changed.retainAll(theirFeatures.getOrDefault(id, Set.of()));
-			for (String name : changed) {
+			Set<String> both = new LinkedHashSet<>(myFeatures.getOrDefault(id, Set.of()));
+			both.retainAll(theirFeatures.getOrDefault(id, Set.of()));
+			for (String name : both) {
 				EStructuralFeature feature = element.eClass().getEStructuralFeature(name);
 				if (feature == null) {
 					continue;
@@ -130,7 +134,7 @@ final class EmfStoreConflicts {
 				collect(operation, new LinkedHashSet<>(), new HashMap<>(), deletes);
 			}
 			deletes.retainAll(ids);
-			boolean theirs = !deletes.isEmpty() || ids.stream().anyMatch(keepTheirs::contains);
+			boolean theirs = !deletes.isEmpty() || linked(bucket).stream().anyMatch(keepTheirs::contains);
 			if (theirs) {
 				bucket.resolveConflict(new LinkedHashSet<>(), new LinkedHashSet<>());
 			} else {
@@ -141,6 +145,15 @@ final class EmfStoreConflicts {
 	}
 
 	// --- Internals ---
+
+	/** @return the elements EMFStore decides together in {@code bucket}, other users' among them */
+	private static Set<String> linked(ConflictBucket bucket) {
+		Set<String> ids = new LinkedHashSet<>();
+		for (ModelElementId id : bucket.getLinkedElements()) {
+			ids.add(id.getId());
+		}
+		return ids;
+	}
 
 	/** Collects the elements {@code operation} changes, the features it changes on each, and the ones it deletes. */
 	private static void collect(AbstractOperation operation, Set<String> ids, Map<String, Set<String>> features,

@@ -124,6 +124,11 @@ final class CdoTestServer implements AutoCloseable {
 		return URI.createURI("cdo://" + name + "/" + repositoryAndPath);
 	}
 
+	/** @return the time of the repository's last commit */
+	long lastCommit(String repository) {
+		return ((InternalRepository) CDOServerUtil.getRepository(container, repository)).getLastCommitTimeStamp();
+	}
+
 	/** @return a new engine, as another client would have, registered for cdo: in {@code engines} */
 	static CdoDocumentEngine engine(EDocumentEngines engines) {
 		CdoDocumentEngine engine = new CdoDocumentEngine(() -> engines, JVM);

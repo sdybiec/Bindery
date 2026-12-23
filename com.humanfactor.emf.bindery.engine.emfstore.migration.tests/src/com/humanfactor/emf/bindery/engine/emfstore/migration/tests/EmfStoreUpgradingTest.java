@@ -71,7 +71,7 @@ import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
 
 /**
  * Upgrading EMFStore projects with Cambium (02-engines.md, EMFStore engine, Upgrading; SPI-05), against the EMFStore
- * 1.9.0 server in this JVM: the server upgrades its projects and their history when run in its migration mode, and
+ * server in this JVM: the server upgrades its projects and their history when run in its migration mode, and
  * the migrator upgrades a client's local copy with its uncommitted changes.
  */
 class EmfStoreUpgradingTest {

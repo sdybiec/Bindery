@@ -13,6 +13,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -61,9 +62,13 @@ import com.humanfactor.emf.bindery.core.EDocumentStackOperation;
 import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
 import com.humanfactor.emf.upgrade.MigrationCancelledException;
 import com.humanfactor.emf.upgrade.NewerVersionException;
+import com.humanfactor.emf.repository.api.LockUnavailableException;
+import com.humanfactor.emf.repository.client.SyncLeaseExpiredException;
+import com.humanfactor.emf.repository.client.SyncOutcomeException;
 import com.humanfactor.emf.repository.client.SyncResults.CommitResult;
 import com.humanfactor.emf.repository.client.SyncResults.SyncResult;
 import com.humanfactor.emf.repository.client.SyncResults.UpdateResult;
+import com.humanfactor.emf.repository.client.workspace.SyncRetry;
 import com.humanfactor.emf.repository.clientkit.emf.EmfConflict;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
 import com.humanfactor.emf.repository.event.VersionEvent;
@@ -83,6 +88,10 @@ import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
  * {@link #commit}, {@link #update} and {@link #sync} are the actions beyond NOSSC (OFF-01).
  */
 public final class VellumDocument implements EDocument {
+
+	/** The waits between Sync's tries start short, since a lock is held for milliseconds, and double up to a limit. */
+	private static final Duration SYNC_MIN_WAIT = Duration.ofMillis(5);
+	private static final Duration SYNC_MAX_WAIT = Duration.ofMillis(200);
 
 	private final VellumDocumentEngine engine;
 	private VellumAddress address;
@@ -516,6 +525,9 @@ public final class VellumDocument implements EDocument {
 			if (result.isStaleBase()) {
 				throw engine.diagnostic(EDocumentError.OUT_OF_DATE, getURI()).toException();
 			}
+			if (result.isLockedByOther()) {
+				throw engine.diagnostic(EDocumentError.BUSY, getURI()).toException();
+			}
 			throw engine.diagnostic(EDocumentError.SAVE_FAILED, getURI())
 					.value("detail", "the server refused the commit (" + result.rejectionReason() + ")").toException();
 		}
@@ -579,9 +591,13 @@ public final class VellumDocument implements EDocument {
 	}
 
 	/**
-	 * Sync (OFF-01): Update, then Commit, while the server holds the project.
+	 * Sync (OFF-01): Update, then Commit, while the server holds the project. When another user is syncing or commits
+	 * first, it tries again until {@link EDocument#OPTION_SYNC_TIMEOUT}, or until {@code monitor} is canceled, which
+	 * fails with the error Sync was waiting on. After a failure, other users' changes may already be in the document,
+	 * and listeners have then heard {@code updated}; the document's own changes stay pending.
 	 *
-	 * @throws EDocumentException EDOC-702 on conflicts, with nothing committed; otherwise as {@link #commit}
+	 * @throws EDocumentException EDOC-702 on conflicts, with nothing committed; EDOC-707 if another user still held
+	 *                            the project, or EDOC-703 if others kept committing first; otherwise as {@link #commit}
 	 */
 	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
@@ -589,27 +605,87 @@ public final class VellumDocument implements EDocument {
 		keep();
 		connect(options);
 		upload();
+		VersionId before = handle.baseVersion();
+		boolean pending = isCommitNeeded();
+		String comment = comment(options);
+		Duration timeout = syncTimeout(options);
 		SyncResult result;
 		try {
-			// The policy-taking sync merges changes that don't conflict; the plain one reports any divergence as one.
-			String comment = comment(options);
-			result = onServer(() -> handle.sync(comment, EmfWorkspaceProject.DEFAULT_MERGE_POLICY));
+			result = onServer(() -> syncWhenFree(comment, timeout, VellumDocumentEngine.monitor(monitor)));
 		} catch (MergeAbortedException e) {
+			updatedBeforeFailing(before);
 			throw mergeNeeded(e);
 		} catch (RuntimeException e) {
+			updatedBeforeFailing(before);
+			if (committedFirst(e)) {
+				throw engine.diagnostic(EDocumentError.OUT_OF_DATE, getURI()).cause(e).toException();
+			}
 			throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
 		}
-		forgetSharing();
 		if (result.status() == SyncResult.Status.CONFLICT) {
+			updatedBeforeFailing(before);
+			forgetSharing();
 			throw mergeNeeded(null);
 		}
+		forgetSharing();
 		sent();
 		stack().flush();
 		keep();
-		if (result.status() == SyncResult.Status.MERGED) {
+		if (result.status() == SyncResult.Status.MERGED || !pending && !Objects.equals(before, handle.baseVersion())) {
 			listeners.fire(l -> l.updated(this));
 		}
 		listeners.fire(l -> l.committed(this));
+	}
+
+	/** Syncs, trying again while other users get in the way; past the time limit, throws what they last did. */
+	private SyncResult syncWhenFree(String comment, Duration timeout, Monitor monitor) {
+		SyncRetry.Budget budget = SyncRetry.defaults().withDeadline(timeout).withBackoff(SYNC_MIN_WAIT, SYNC_MAX_WAIT)
+				.begin();
+		VersionId before = handle.baseVersion();
+		boolean merged = false;
+		while (true) {
+			try {
+				// The policy-taking sync merges changes that don't conflict; the plain one reports any divergence as one.
+				SyncResult result = handle.sync(comment, EmfWorkspaceProject.DEFAULT_MERGE_POLICY);
+				// A failed try may have merged the others' changes in already.
+				return result.status() == SyncResult.Status.SYNCED && merged
+						? new SyncResult(SyncResult.Status.MERGED, result.version())
+						: result;
+			} catch (LockUnavailableException | SyncLeaseExpiredException | SyncOutcomeException e) {
+				merged = !Objects.equals(before, handle.baseVersion());
+				boolean othersInTheWay = !(e instanceof SyncOutcomeException) || committedFirst(e);
+				if (!othersInTheWay || !budget.mayAttempt() || monitor.isCanceled() || !budget.pause()
+						|| monitor.isCanceled()) {
+					throw e;
+				}
+			}
+		}
+	}
+
+	/** @return whether Sync failed because another client committed between its Update and its Commit */
+	private static boolean committedFirst(RuntimeException e) {
+		// Vellum has no type for it: the other outcome that throws this is an invalid model, which has violations.
+		return e instanceof SyncOutcomeException outcome && outcome.violations().isEmpty();
+	}
+
+	/** Keeps and announces what a failed Sync had already brought in, if anything. */
+	private void updatedBeforeFailing(VersionId before) throws EDocumentException {
+		if (Objects.equals(before, handle.baseVersion())) {
+			return;
+		}
+		forgetSharing();
+		stack().flush();
+		keep();
+		listeners.fire(l -> l.updated(this));
+	}
+
+	/** @return how long Sync may wait: from the action's options, else the document's, else the default */
+	private Duration syncTimeout(Map<String, ?> options) {
+		Object timeout = options == null ? null : options.get(OPTION_SYNC_TIMEOUT);
+		if (timeout == null) {
+			timeout = this.options.get(OPTION_SYNC_TIMEOUT);
+		}
+		return timeout instanceof Duration duration ? duration : DEFAULT_SYNC_TIMEOUT;
 	}
 
 	/**

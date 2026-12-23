@@ -1,6 +1,6 @@
 # Error catalog (SPI-07)
 
-Every engine reports persistence failures with the 40 codes below, so applications handle the same situation the same way on any engine. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
+Every engine reports persistence failures with the 41 codes below, so applications handle the same situation the same way on any engine. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
 
 ## Rules for every error
 
@@ -85,6 +85,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-704 | Locked | Error | CDO | {element} in {uri} is locked by {user}. | Wait, or ask {user} to release it |
 | EDOC-705 | Different history | Error | Offline | Your local copy of {uri} isn't a copy of what {server} holds. Nothing was sent. | Save On... a local file to keep your changes, then open the document from {server} again |
 | EDOC-706 | Not shared | Error | Offline | {uri} isn't on {server} yet. Nothing was sent. | Share it, then commit |
+| EDOC-707 | Busy | Error | Offline | {uri} is being synced by another user. Your changes were not sent. | Retry |
 
 ## Moving between engines (8xx)
 

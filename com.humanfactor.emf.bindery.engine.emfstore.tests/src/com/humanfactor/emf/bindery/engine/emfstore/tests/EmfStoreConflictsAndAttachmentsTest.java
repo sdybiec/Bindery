@@ -64,7 +64,7 @@ import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
 
 /**
  * The EMFStore engine's conflict resolution (SH-09) and attachments (SH-05), 02-engines.md, EMFStore engine, against
- * the EMFStore 1.9.0 server in this JVM. Another user's changes are made through EMFStore's own client, on a second
+ * the EMFStore server in this JVM. Another user's changes are made through EMFStore's own client, on a second
  * local copy of the project.
  */
 class EmfStoreConflictsAndAttachmentsTest {

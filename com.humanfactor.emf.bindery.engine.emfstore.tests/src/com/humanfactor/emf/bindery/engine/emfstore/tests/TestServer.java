@@ -35,7 +35,7 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
 
 /**
- * One EMFStore 1.9.0 server for every test in this bundle, started in this JVM on a free port, and the client
+ * One EMFStore server for every test in this bundle, started in this JVM on a free port, and the client
  * workspace in a temporary folder. EMFStore has one client workspace per runtime, so the tests share it.
  *
  * <p>The server's own keystore holds a certificate that expired in 2011, so this makes a fresh one with the JDK's
@@ -87,7 +87,9 @@ final class TestServer {
 		try (InputStream in = ServerConfiguration.class.getResourceAsStream(ServerConfiguration.ES_PROPERTIES)) {
 			properties.load(in);
 		}
-		properties.setProperty(ServerConfiguration.XML_RPC_PORT, Integer.toString(port));
+		properties.setProperty(ServerConfiguration.PORT, Integer.toString(port));
+		// Accounts, whose passwords the server then keeps itself.
+		properties.setProperty(ServerConfiguration.AUTHENTICATION_POLICY, "model");
 		properties.setProperty(ServerConfiguration.KEYSTORE_ALIAS, ALIAS);
 		properties.setProperty(ServerConfiguration.KEYSTORE_PASSWORD, PASSWORD);
 		// Without a super user password the server asks for one on the console.

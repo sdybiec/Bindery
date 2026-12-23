@@ -58,7 +58,7 @@ import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
 
 /**
  * The EMFStore engine's core (02-engines.md, EMFStore engine): URIs and the namespace, NOSSC on the local copy,
- * Checkout, Share, Commit, Update and Sync against an EMFStore 1.9.0 server in this JVM, element state, polling and
+ * Checkout, Share, Commit, Update and Sync against an EMFStore server in this JVM, element state, polling and
  * sign-in. Another user's changes are made through EMFStore's own client, on a second local copy of the project.
  */
 class EmfStoreDocumentEngineTest {

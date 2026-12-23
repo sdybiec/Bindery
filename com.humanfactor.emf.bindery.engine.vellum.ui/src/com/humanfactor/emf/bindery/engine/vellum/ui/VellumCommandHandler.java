@@ -22,6 +22,7 @@ import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocument;
 import com.humanfactor.emf.bindery.ui.EDocumentEditor;
 import com.humanfactor.emf.bindery.ui.dialogs.EDocumentDialogs;
+import com.humanfactor.emf.bindery.ui.dialogs.EDocumentWaitMonitor;
 
 /**
  * Commit, Update and Sync (OFF-01) for the active {@link EDocumentEditor}'s document, enabled while it is an open
@@ -33,7 +34,7 @@ public abstract class VellumCommandHandler extends AbstractHandler {
 	/** Commit: saves, then sends the pending changes to the server as a new version. */
 	public static final class Commit extends VellumCommandHandler {
 		@Override
-		void run(VellumDocument document) throws EDocumentException {
+		void run(VellumDocument document, Shell shell) throws EDocumentException {
 			if (document.isSaveNeeded() || document.isCommitNeeded()) {
 				document.commit(null, null);
 			}
@@ -43,16 +44,25 @@ public abstract class VellumCommandHandler extends AbstractHandler {
 	/** Update: brings in the server's newer versions. */
 	public static final class Update extends VellumCommandHandler {
 		@Override
-		void run(VellumDocument document) throws EDocumentException {
+		void run(VellumDocument document, Shell shell) throws EDocumentException {
 			document.update(null, null);
 		}
 	}
 
-	/** Sync: Update, then Commit. */
+	/** Sync: Update, then Commit. While another user is syncing, a dialog says so and offers Cancel. */
 	public static final class Sync extends VellumCommandHandler {
 		@Override
-		void run(VellumDocument document) throws EDocumentException {
-			document.sync(null, null);
+		void run(VellumDocument document, Shell shell) throws EDocumentException {
+			try (EDocumentWaitMonitor monitor = new EDocumentWaitMonitor(shell,
+					"Waiting for another user to finish syncing...")) {
+				try {
+					document.sync(null, monitor);
+				} catch (EDocumentException e) {
+					if (!monitor.wasCanceled()) {
+						throw e;
+					}
+				}
+			}
 		}
 	}
 
@@ -63,7 +73,7 @@ public abstract class VellumCommandHandler extends AbstractHandler {
 	 */
 	public static final class Share extends VellumCommandHandler {
 		@Override
-		void run(VellumDocument document) throws EDocumentException {
+		void run(VellumDocument document, Shell shell) throws EDocumentException {
 			document.share(null, null);
 		}
 
@@ -73,7 +83,7 @@ public abstract class VellumCommandHandler extends AbstractHandler {
 		}
 	}
 
-	abstract void run(VellumDocument document) throws EDocumentException;
+	abstract void run(VellumDocument document, Shell shell) throws EDocumentException;
 
 	/** @return whether the command applies to {@code document}, an open, writable Vellum document */
 	boolean applies(VellumDocument document) {
@@ -86,7 +96,7 @@ public abstract class VellumCommandHandler extends AbstractHandler {
 		Shell shell = HandlerUtil.getActiveShell(event);
 		if (document != null) {
 			try {
-				run(document);
+				run(document, shell);
 			} catch (EDocumentException e) {
 				EDocumentDialogs.showError(shell, e, document);
 			}

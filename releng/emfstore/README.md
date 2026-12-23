@@ -10,8 +10,8 @@ needs another bundle, add it to the location after it in the target.
 | | |
 | --- | --- |
 | Branch | `claude/gifted-rubin-fyqevj` |
-| Commit | `e4df3ec` |
-| Version | 1.10.0.v20261223-1435 |
+| Commit | `975f66d` |
+| Version | 2.0.0.v20261223-2021 |
 
 EMFStore is licensed under the Eclipse Public License 1.0 (each bundle's `about.html`).
 

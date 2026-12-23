@@ -20,7 +20,7 @@ application's upgraders (see [Upgrades](#upgrades)).
 ## Configure the server
 
 The server reads `conf/es.properties` in its folder, but fills in no missing setting, so start from the
-`es.properties` that EMFStore ships and change what you need. The settings Bindery's tests and showcase set:
+`es.properties` that EMFStore writes when it first starts and change what you need. The settings Bindery's tests and showcase set:
 
 | Property | What to set |
 | --- | --- |
@@ -28,25 +28,24 @@ The server reads `conf/es.properties` in its folder, but fills in no missing set
 | `emfstore.serialization.allow` | `com.humanfactor.emf.bindery.core.EDocumentAttachment;com.humanfactor.emf.bindery.core.EDocumentAttachment$SerializedForm`, if documents hold attachments. The server refuses other serialized values, so a Commit that sets an attachment fails without it |
 | `emfstore.keystore.alias`, `emfstore.keystore.password` | The key in the server's own keystore (below) |
 | `emfstore.accesscontrol.authentication.superuser` | The super user's name |
-| `emfstore.accesscontrol.authentication.superuser.password` | The super user's password. Without one, the server asks on the console and stops if there is none |
+| `emfstore.accesscontrol.authentication.superuser.password` | The super user's password. The server replaces it with a salted hash. Without one, it makes one and writes it to `conf/initial-super-user-password.txt` |
 
 The server keeps its files in the folder its location provider gives (extension point
 `org.eclipse.emf.emfstore.server.locationProvider`).
 
 ## Certificates
 
-EMFStore's client trusts a server only by a certificate it holds. The keystore EMFStore ships holds a certificate
-that expired in 2011, signed with SHA-1 and a 1024-bit RSA key, so:
+EMFStore's client trusts a server only by a certificate it holds, and a new client holds none, so:
 
-1. Give the server its own keystore, `emfstoreServer.keystore` in the server's folder. The tests and showcase make
-   one with the JDK's `keytool -genkeypair` (RSA, 2048 bits, with `localhost` in the subject alternative names for a
-   local server), and export its certificate with `keytool -exportcert -rfc`.
+1. Start the server. It makes its own keystore, `emfstoreServer.keystore` in its folder, and writes its certificate
+   next to it, `emfstoreServer.crt`. To use a key of your own, put your keystore there first and set its alias and
+   password. The tests and showcase do that with the JDK's `keytool`.
 2. Give the certificate to the application, which installs it on each client with
    `EmfStoreDocumentEngine.addServer(host, port, certificate)`. It takes PEM or DER, and calling it again replaces the
    certificate, for example after you renew the key.
 
-A client that was never given the certificate tries the one EMFStore ships, which doesn't match your server, so
-every call to the server fails.
+Every call to the server fails on a client that was never given the certificate. A server that still uses the keystore
+EMFStore 1.x shipped needs a new one, because everybody has that key.
 
 ## Users and sign-in
 

@@ -106,7 +106,25 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+      # An exact hit holds everything this job resolved when it last passed, so every Maven step then runs offline
+      # (MAVEN_ARGS). Online, Maven rechecks version ranges daily, and Maven Central's 429s on those checks cost 3
+      # minutes each: 8 tries, each waiting 5 seconds longer than the last. Without an exact hit the wait grows by 1
+      # second instead. This workflow and Pages have their own caches, since they need different plugins. The key has
+      # everything that decides what is downloaded: the POMs, the target definitions and Maven's own settings.
+      - name: Cache what Maven and Tycho download
+        id: maven-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-ci-${{ hashFiles('**/pom.xml', '**/*.target', '.mvn/*') }}
+          restore-keys: maven-${{ runner.os }}-ci-
+      - name: Run Maven offline after an exact cache hit
+        run: |
+          if [ "${{ steps.maven-cache.outputs.cache-hit }}" = true ]; then
+            echo "MAVEN_ARGS=-o" >> "$GITHUB_ENV"
+          else
+            echo "MAVEN_ARGS=-Daether.connector.http.retryHandler.interval=1000" >> "$GITHUB_ENV"
+          fi
       # The UI tests open dialogs (com.humanfactor.emf.bindery.ui.tests): on Linux they need a virtual display.
       - name: Build and test
         run: |

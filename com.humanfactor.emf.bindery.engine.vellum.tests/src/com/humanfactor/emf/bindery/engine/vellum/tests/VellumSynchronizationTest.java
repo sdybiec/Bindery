@@ -9,6 +9,14 @@
  */
 package com.humanfactor.emf.bindery.engine.vellum.tests;
 
+import static com.humanfactor.emf.bindery.core.tests.contract.ContractModel.addIssue;
+import static com.humanfactor.emf.bindery.core.tests.contract.ContractModel.rename;
+import static com.humanfactor.emf.bindery.core.tests.contract.ContractModel.titles;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import java.io.IOException;
 import java.net.Authenticator;
 import java.net.CookieHandler;
@@ -37,13 +45,16 @@ import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
 import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
+import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
+import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.tests.contract.SynchronizationContract;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocument;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocumentEngine;
@@ -90,16 +101,79 @@ class VellumSynchronizationTest extends SynchronizationContract {
 
 	@Override
 	protected Map<String, String> knownGaps() {
-		String noWait = "Sync fails with EDOC-401 at once when another user holds the project's lock";
-		return Map.of("off01_twoUsersSyncDifferentChangesAtOnce", noWait, //
-				"off01_tenUsersSyncAtOnce", noWait, //
-				"off01_syncWaitsForAnotherUsersSync", noWait, //
-				"off01_cancelingEndsTheWaitForAnotherUsersSync", noWait, //
-				"edoc707_syncGivesUpOnABusyProjectAndTheChangesStayPending", noWait, //
-				"off01_oneAccountSyncsFromTwoClientsAtOnce",
-				"the lock doesn't keep one account's clients apart, so Sync fails with EDOC-401 when the head moves",
-				"off01_aNewCopyAfterManyVersionsKeepsTheOrderOfTwoWayReferences",
+		return Map.of("off01_aNewCopyAfterManyVersionsKeepsTheOrderOfTwoWayReferences",
 				"a new copy returns a two-way reference's lists in another order than the copies that made the changes");
+	}
+
+	/**
+	 * Two clients of one account share its lock, so one can commit between the Update and the Commit of the other's
+	 * Sync. {@code theirs} does so once; the change it made before is then in {@code mine} already.
+	 */
+	private List<Client> raceOfOneAccount() throws Exception {
+		List<Client> clients = share(new String[] { "One", "Two" }, "u1", "u1");
+		Client theirs = clients.get(1);
+		rename(theirs.document, 1, "Theirs");
+		theirs.actions.commit(null, null);
+		rename(clients.get(0).document, 0, "Mine");
+		connections.get(clients.get(0).engine).beforeCommit = () -> {
+			addIssue(theirs.document, "Three");
+			try {
+				theirs.actions.commit(null, null);
+			} catch (EDocumentException e) {
+				throw new AssertionError(e);
+			}
+		};
+		return clients;
+	}
+
+	private static AtomicInteger countUpdated(EDocument document) {
+		AtomicInteger updated = new AtomicInteger();
+		document.addListener(new EDocumentListener() {
+			@Override
+			public void updated(EDocument changed) {
+				updated.incrementAndGet();
+			}
+		});
+		return updated;
+	}
+
+	@Test
+	void off01_syncTriesAgainWhenTheHeadMovesBeforeItsCommit() throws Exception {
+		Client mine = raceOfOneAccount().get(0);
+		AtomicInteger updated = countUpdated(mine.document);
+
+		mine.actions.sync(null, null);
+
+		assertEquals(List.of("Mine", "Theirs", "Three"), titles(mine.document));
+		assertFalse(mine.actions.isCommitNeeded());
+		assertEquals(1, updated.get(), "SPI-11: updated");
+	}
+
+	@Test
+	void edoc703_syncOutOfTimeKeepsAndAnnouncesWhatItBroughtIn() throws Exception {
+		Client mine = raceOfOneAccount().get(0);
+		AtomicInteger updated = countUpdated(mine.document);
+
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> mine.actions.sync(Map.of(EDocument.OPTION_SYNC_TIMEOUT, Duration.ZERO), null));
+
+		assertEquals(EDocumentError.OUT_OF_DATE, e.getError());
+		assertEquals(List.of("Mine", "Theirs"), titles(mine.document));
+		assertTrue(mine.actions.isCommitNeeded(), "my change stays pending");
+		assertEquals(1, updated.get(), "SPI-11: updated");
+	}
+
+	@Test
+	void edoc707_commitWhileAnotherUserHoldsTheProjectIsRefused() throws Exception {
+		Client mine = share(new String[] { "One" }, "u1").get(0);
+		rename(mine.document, 0, "Mine");
+		try (AutoCloseable held = hold(mine.document)) {
+			EDocumentException e = assertThrows(EDocumentException.class, () -> mine.actions.commit(null, null));
+			assertEquals(EDocumentError.BUSY, e.getError());
+			assertTrue(mine.actions.isCommitNeeded());
+		}
+		mine.actions.commit(null, null);
+		assertFalse(mine.actions.isCommitNeeded());
 	}
 
 	private static String host() {
@@ -203,11 +277,15 @@ class VellumSynchronizationTest extends SynchronizationContract {
 		};
 	}
 
-	/** An HTTP client that fails the next request to a path, before it is sent or once it is answered. */
+	/**
+	 * An HTTP client that fails the next request to a path, before it is sent or once it is answered, or runs something
+	 * before the next commit.
+	 */
 	private static final class FaultyClient extends HttpClient {
 		private final HttpClient http = HttpClient.newHttpClient();
 		volatile String refuse;
 		volatile String loseAnswer;
+		volatile Runnable beforeCommit;
 
 		@Override
 		public <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> handler)
@@ -216,6 +294,11 @@ class VellumSynchronizationTest extends SynchronizationContract {
 			if (refuse != null && path.contains(refuse)) {
 				refuse = null;
 				throw new IOException("connection broken by the test");
+			}
+			Runnable first = beforeCommit;
+			if (first != null && path.contains("/commit")) {
+				beforeCommit = null;
+				first.run();
 			}
 			HttpResponse<T> response = http.send(request, handler);
 			if (loseAnswer != null && path.contains(loseAnswer)) {

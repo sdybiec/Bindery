@@ -9,6 +9,7 @@
  */
 package com.humanfactor.emf.bindery.core;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 
@@ -72,6 +73,16 @@ public interface EDocument {
 	 * {@link EDocumentCommit#comment()} returns. Engines without history ignore it.
 	 */
 	String OPTION_COMMIT_COMMENT = "com.humanfactor.emf.bindery.core.commitComment";
+
+	/**
+	 * Sync and Open option (OFF-01): how long Sync waits for other users who are syncing or commit first, a
+	 * {@link Duration}, rather than {@link #DEFAULT_SYNC_TIMEOUT}. Given to Open, it is the document's default. With
+	 * {@link Duration#ZERO}, Sync tries once. Canceling the action's monitor ends the wait sooner.
+	 */
+	String OPTION_SYNC_TIMEOUT = "com.humanfactor.emf.bindery.core.syncTimeout";
+
+	/** How long Sync waits for other users unless {@link #OPTION_SYNC_TIMEOUT} says otherwise. */
+	Duration DEFAULT_SYNC_TIMEOUT = Duration.ofSeconds(30);
 
 	/** @return the document's URI (SPI-02); its scheme names the owning engine */
 	URI getURI();

@@ -98,6 +98,8 @@ public enum EDocumentError {
 	DIFFERENT_HISTORY(705, Severity.ERROR, "Different history", new String[] { "vellum", "emfstore", "cdo" }),
 	/** EDOC-706 Not shared (Conflicts and locks): {uri} isn't on {server} yet. Nothing was sent. */
 	NOT_SHARED(706, Severity.ERROR, "Not shared", new String[] { "vellum", "emfstore", "cdo" }),
+	/** EDOC-707 Busy (Conflicts and locks): {uri} is being synced by another user. Your changes were not sent. */
+	BUSY(707, Severity.ERROR, "Busy", new String[] { "vellum", "emfstore", "cdo" }),
 	/** EDOC-801 Feature not carried (Moving between engines): {target} can't keep the {feature} of {uri}. */
 	FEATURE_NOT_CARRIED(801, Severity.WARNING, "Feature not carried", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-802 Move failed (Moving between engines): {uri} could not be moved to {target}: {detail}. */

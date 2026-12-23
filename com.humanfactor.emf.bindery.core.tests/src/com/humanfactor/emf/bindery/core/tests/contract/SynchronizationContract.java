@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -79,10 +80,10 @@ public abstract class SynchronizationContract {
 
 	/** One user's application: an engine with local copies of its own, and the document it has open. */
 	protected static final class Client {
-		final EDocumentEngine engine;
+		public final EDocumentEngine engine;
 		final String account;
-		EDocument document;
-		Synchronization actions;
+		public EDocument document;
+		public Synchronization actions;
 
 		Client(EDocumentEngine engine, String account) {
 			this.engine = engine;
@@ -277,10 +278,6 @@ public abstract class SynchronizationContract {
 		}
 	}
 
-	/**
-	 * Sync gives up after 30 seconds by default with EDOC-707, a code the catalog doesn't have yet, so this compares
-	 * its text. Once an option sets the time limit, this test should use a short one.
-	 */
 	@Test
 	void edoc707_syncGivesUpOnABusyProjectAndTheChangesStayPending() throws Exception {
 		Client mine = share(new String[] { "One" }, "u1").get(0);
@@ -289,10 +286,11 @@ public abstract class SynchronizationContract {
 		rename(mine.document, 0, "Mine");
 		try {
 			long start = System.nanoTime();
-			EDocumentException e = assertThrows(EDocumentException.class, () -> mine.actions.sync(null, null));
-			assertEquals("EDOC-707", e.getError().getCode());
-			long seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start);
-			assertTrue(seconds >= 29 && seconds <= 45, "gave up after " + seconds + " seconds");
+			EDocumentException e = assertThrows(EDocumentException.class,
+					() -> mine.actions.sync(Map.of(EDocument.OPTION_SYNC_TIMEOUT, Duration.ofSeconds(1)), null));
+			assertEquals(EDocumentError.BUSY, e.getError());
+			long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+			assertTrue(millis >= 900 && millis < 10_000, "gave up after " + millis + " ms");
 			assertTrue(mine.actions.isCommitNeeded());
 		} finally {
 			held.close();
@@ -328,6 +326,27 @@ public abstract class SynchronizationContract {
 		}
 		mine.actions.sync(null, null);
 		assertFalse(mine.actions.isCommitNeeded(), "the canceled Sync holds nothing");
+	}
+
+	@Test
+	void off01_syncWithNothingToSendBringsInChangesAndTellsListeners() throws Exception {
+		List<Client> users = share(new String[] { "One" }, "u1", "u2");
+		Client mine = users.get(0);
+		Client theirs = users.get(1);
+		rename(theirs.document, 0, "Theirs");
+		theirs.actions.sync(null, null);
+		AtomicBoolean heard = new AtomicBoolean();
+		mine.document.addListener(new EDocumentListener() {
+			@Override
+			public void updated(EDocument document) {
+				heard.set(true);
+			}
+		});
+
+		mine.actions.sync(null, null);
+
+		assertEquals(List.of("Theirs"), titles(mine.document));
+		assertTrue(heard.get(), "SPI-11: the document's listeners heard updated");
 	}
 
 	// --- Refused commits and conflicts ---
@@ -476,7 +495,7 @@ public abstract class SynchronizationContract {
 	// --- Helpers ---
 
 	/** @return a client for each account, all with the same new document open, which the first created */
-	private List<Client> share(String[] titles, String... accounts) throws Exception {
+	protected final List<Client> share(String[] titles, String... accounts) throws Exception {
 		Client first = client(accounts[0]);
 		use(first, first.engine.create(newUri(), ContractModel.tracker(titles), options(first.account), null));
 		if (first.actions.isCommitNeeded()) {

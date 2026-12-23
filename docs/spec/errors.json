@@ -676,6 +676,23 @@
       "recovery": "Share it, then commit"
     },
     {
+      "code": "EDOC-707",
+      "constant": "BUSY",
+      "name": "Busy",
+      "category": "Conflicts and locks",
+      "severity": "error",
+      "engines": [
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} is being synced by another user. Your changes were not sent.",
+      "placeholders": [
+        "uri"
+      ],
+      "recovery": "Retry"
+    },
+    {
       "code": "EDOC-801",
       "constant": "FEATURE_NOT_CARRIED",
       "name": "Feature not carried",

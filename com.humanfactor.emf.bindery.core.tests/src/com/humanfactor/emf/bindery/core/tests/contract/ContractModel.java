@@ -106,7 +106,7 @@ public final class ContractModel {
 		return list(document.getRoot(), ISSUES).get(index);
 	}
 
-	static List<String> titles(EDocument document) {
+	public static List<String> titles(EDocument document) {
 		return titles(list(document.getRoot(), ISSUES));
 	}
 
@@ -119,11 +119,11 @@ public final class ContractModel {
 				.execute(SetCommand.create(document.getEditingDomain(), object, feature, value));
 	}
 
-	static void rename(EDocument document, int index, String title) {
+	public static void rename(EDocument document, int index, String title) {
 		set(document, issue(document, index), TITLE, title);
 	}
 
-	static void addIssue(EDocument document, String title) {
+	public static void addIssue(EDocument document, String title) {
 		add(document, document.getRoot(), ISSUES, issue(title));
 	}
 

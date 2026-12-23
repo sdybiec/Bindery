@@ -52,6 +52,7 @@ export type EDocumentCode =
   | "EDOC-704"
   | "EDOC-705"
   | "EDOC-706"
+  | "EDOC-707"
   | "EDOC-801"
   | "EDOC-802";
 
@@ -495,6 +496,17 @@ export const EDocumentError = {
     message: "{uri} isn't on {server} yet. Nothing was sent.",
     recovery: "Share it, then commit",
     placeholders: ["server", "uri"],
+  },
+  BUSY: {
+    code: "EDOC-707",
+    constant: "BUSY",
+    name: "Busy",
+    category: "Conflicts and locks",
+    severity: "error",
+    engines: ["vellum", "emfstore", "cdo"],
+    message: "{uri} is being synced by another user. Your changes were not sent.",
+    recovery: "Retry",
+    placeholders: ["uri"],
   },
   FEATURE_NOT_CARRIED: {
     code: "EDOC-801",

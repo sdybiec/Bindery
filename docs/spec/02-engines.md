@@ -164,14 +164,14 @@ An offline sharable engine lets users keep working while disconnected and reconc
 
 **Several users at once.** These rules hold on every engine with these actions, so an application needs no retry loop of its own and can change engines:
 
-- **Waiting.** When another user is syncing or commits first, Sync waits or tries again until a time limit, 30 seconds by default.
+- **Waiting.** When another user is syncing or commits first, Sync waits or tries again until a time limit, 30 seconds by default, which `EDocument.OPTION_SYNC_TIMEOUT` sets for one Sync or, given to Open, for the document.
 - **Time limit.** Sync then fails with EDOC-703 if others kept committing, or with EDOC-707, Busy, if another user still holds the project.
-- **Canceling.** Canceling the monitor ends the wait, and nothing stays held on the server.
+- **Canceling.** Canceling the monitor ends the wait: Sync fails with the error it was waiting on, and nothing stays held on the server.
 - **Conflicts.** Sync fails with EDOC-702, commits nothing, and holds nothing on the server while the user decides.
 - **Failure.** The user's own changes stay pending. Other users' changes may already be in the document. Running Sync again after a lost answer commits nothing twice.
 - **List order.** A new local copy returns the lists at both ends of a two-way reference in the order the other copies have. An option turns this off.
 
-Not every engine meets these rules yet, and EDOC-707 and the two options are still to be added. `SynchronizationContract` in `com.humanfactor.emf.bindery.core.tests` tests the rules on each engine, and each engine's subclass lists the tests it doesn't pass yet. The tests with several users syncing at the same moment run on Vellum only: one Java process holds one EMFStore workspace, and one CDO offline copy of a repository.
+Not every engine meets these rules yet, and the list order option is still to be added. Vellum meets all but the list order. `SynchronizationContract` in `com.humanfactor.emf.bindery.core.tests` tests the rules on each engine, and each engine's subclass lists the tests it doesn't pass yet. The tests with several users syncing at the same moment run on Vellum only: one Java process holds one EMFStore workspace, and one CDO offline copy of a repository.
 
 Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore engine, and the CDO engine's offline mode's in CDO engine, Offline mode.
 
@@ -198,7 +198,7 @@ Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore en
 | Share | Publishes a document that exists only locally to the server as its project's first version (`share`), with its attachment content. If the server already has the project, asks (EDOC-103), then commits the document as that project's next version. Commit, Update and Sync of a document that isn't shared fail with EDOC-706 |
 | Commit | Saves, then sends the pending changes as a new version (`commit`), with the comment `EDocument.OPTION_COMMIT_COMMENT` gives, from the action's options or else the document's, or "Committed by Bindery"; a stale base is rejected, and the user runs Update first |
 | Update | Brings in the server's newer versions (`update`); a conflict leaves the copy untouched and lists the conflicts to resolve (SH-09) |
-| Sync | Update, then Commit, while the server holds the project (`sync`), with Commit's comment |
+| Sync | Update, then Commit, while the server holds the project (`sync`), with Commit's comment. When another user holds it, or commits first, Sync tries again until `EDocument.OPTION_SYNC_TIMEOUT` (Several users at once). A Commit while another user holds the project fails with EDOC-707 |
 
 **Element state (SH-08).** The engine works out each element's state from the operations the server hasn't received, saved or not: an element a pending operation created is `NEW`, one a pending operation changed is `CHANGED`, and the rest are `CLEAN`, so states survive Save, Close and Open and clear on Commit. An element the last Update or Sync conflicted over is `CONFLICT` until the conflicts are resolved or the copy moves on (Commit, Update, Sync); this isn't kept with the local copy, so after Close and Open the next Update finds the conflicts again. An element is never `NOT_LOADED`, because the engine loads the whole model.
 

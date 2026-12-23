@@ -223,6 +223,7 @@ public abstract class SynchronizationContract {
 	 * engine whose Sync is an Update and then a Commit.
 	 */
 	@Test
+	@KnownGaps.TimingDependent
 	void off01_syncSucceedsWhenAnotherUserCommitsMeanwhile() throws Exception {
 		List<Client> users = share(new String[] { "One", "Two" }, "u1", "u2");
 		Client mine = users.get(0);
@@ -470,6 +471,7 @@ public abstract class SynchronizationContract {
 		assertEquals(13, titles(mine.document).size());
 		assertEquals(content(mine.document, ordered), content(theirs.document, ordered), "the other user's copy");
 		assertEquals(content(mine.document, ordered), content(late.document, ordered), "a new copy");
+		assertFalse(late.actions.isCommitNeeded(), "a new copy has no changes");
 	}
 
 	@Test

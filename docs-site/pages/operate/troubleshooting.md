@@ -70,7 +70,7 @@ failures without Bindery's dialogs logs them with `EDocumentDialogs.log`. A few 
 | --- | --- | --- |
 | [EDOC-601](../reference/errors.md#edoc-601) Server unreachable | The server is down, or the host, port or network is wrong | The server runs; the port (Vellum and EMFStore 8080, CDO 2036 by default); firewalls. On EMFStore, also that the client was given the server's certificate: without it, calls to the server fail |
 | [EDOC-602](../reference/errors.md#edoc-602) Connection lost | A CDO connection dropped and reconnecting once failed | The CDO server and network. Users' uncommitted changes stay open: they Retry, or Save On... a local file |
-| [EDOC-603](../reference/errors.md#edoc-603) Timed out | The server didn't answer in time: 30 seconds for Vellum, 60 for EMFStore | Server load and health |
+| [EDOC-603](../reference/errors.md#edoc-603) Timed out | The server didn't answer in time: 30 seconds for Vellum, 10 minutes for EMFStore | Server load and health |
 
 On the offline engines (Vellum, EMFStore, CDO offline mode), users can keep working on their local copies while the
 server is unreachable, and commit later.
@@ -92,4 +92,4 @@ server is unreachable, and commit later.
 | [EDOC-704](../reference/errors.md#edoc-704) Locked | Another CDO user holds a lock on an element | Who holds it; locks are released on that user's Commit, Rollback or Close, or when their session ends |
 | [EDOC-705](../reference/errors.md#edoc-705) Different history | The local copy's history isn't the server's | The user saves a local file with Save On..., then opens the document from the server again |
 | [EDOC-706](../reference/errors.md#edoc-706) Not shared | The document exists only locally | The user runs Share |
-| [EDOC-707](../reference/errors.md#edoc-707) Busy | Another user was syncing the same document the whole time | Usually nothing: the user tries again. If it lasts, a client that holds the project; Vellum frees it when its lease ends, after 30 seconds |
+| [EDOC-707](../reference/errors.md#edoc-707) Busy | Another user was syncing the same document the whole time | Usually nothing: the user tries again. If it lasts, a client that holds the project; the server frees it when its lease ends, after 30 seconds |

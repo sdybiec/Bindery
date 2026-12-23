@@ -1,19 +1,18 @@
 # Run an EMFStore server
 
-The EMFStore engine keeps each document as a project on an EMFStore server. It uses the client of EMFStore 1.9.0,
-the last EMFStore release (May 2017), which runs on Java 21 and Eclipse 2025-09. Run an EMFStore 1.9.0 server for it.
+The EMFStore engine keeps each document as a project on an EMFStore server. It uses the client of a
+[fork of EMFStore](https://github.com/sdybiec/org.eclipse.emf.emfstore.core), which runs on Java 21 and Eclipse
+2025-09. Run the fork's server for it: an EMFStore 1.9.0 server doesn't understand this client.
 
-## Get EMFStore 1.9.0
+## Get the server
 
-EMFStore's client and server bundles are in EMFStore's p2 repository:
-
-```text
-https://download.eclipse.org/emfstore/releases_19/190
-```
+The fork's client and server bundles are in the p2 repository
+[`releng/emfstore/site`](../../../releng/emfstore/README.md) in Bindery's repository. Use the client and server of the
+same version.
 
 Their own dependencies come from the Eclipse 2025-09 release, `https://download.eclipse.org/releases/2025-09/`.
 Bindery's prototype found that the client and server resolve against Eclipse 2025-09 with nothing else. The server
-serves XML-RPC through its own embedded web server, so it doesn't need a servlet container or `javax.servlet`.
+answers over HTTPS through the Jetty it embeds, so it doesn't need a servlet container.
 
 To upgrade stored projects when the metamodel changes, you also install Bindery's migrator on the server, with the
 application's upgraders (see [Upgrades](#upgrades)).
@@ -25,7 +24,8 @@ The server reads `conf/es.properties` in its folder, but fills in no missing set
 
 | Property | What to set |
 | --- | --- |
-| `emfstore.connection.xmlrpc.port` | The port clients connect to. Bindery addresses omit it when it is 8080 |
+| `emfstore.connection.port` | The port clients connect to. Bindery addresses omit it when it is 8080 |
+| `emfstore.serialization.allow` | `com.humanfactor.emf.bindery.core.EDocumentAttachment;com.humanfactor.emf.bindery.core.EDocumentAttachment$SerializedForm`, if documents hold attachments. The server refuses other serialized values, so a Commit that sets an attachment fails without it |
 | `emfstore.keystore.alias`, `emfstore.keystore.password` | The key in the server's own keystore (below) |
 | `emfstore.accesscontrol.authentication.superuser` | The super user's name |
 | `emfstore.accesscontrol.authentication.superuser.password` | The super user's password. Without one, the server asks on the console and stops if there is none |
@@ -61,7 +61,8 @@ own; Bindery adds none.
 | Session timed out or unknown | [EDOC-503](../reference/errors.md#edoc-503); the next call signs in again |
 | Access control refused the call | [EDOC-502](../reference/errors.md#edoc-502), naming read or write access |
 | Unknown project ID | [EDOC-101](../reference/errors.md#edoc-101) |
-| No answer within 60 seconds | [EDOC-603](../reference/errors.md#edoc-603) |
+| No answer within 10 minutes | [EDOC-603](../reference/errors.md#edoc-603) |
+| Another user holds the project while they sync | [EDOC-707](../reference/errors.md#edoc-707), once a Sync's time limit or, for Commit, two minutes (`emfstore.lease.commitWait`) are up |
 | Can't connect | [EDOC-601](../reference/errors.md#edoc-601); users keep working on their local copies |
 
 ## Projects and addresses

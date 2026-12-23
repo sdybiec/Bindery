@@ -54,7 +54,7 @@ An engine (`EDocumentEngine`) stores documents in one kind of storage. Bindery h
 | --- | --- | --- | --- |
 | [XMI](../guides/xmi.md) | `xmi` | Filesystem | XMI files on disk or in the Eclipse workspace, partitioned with Tessera when large |
 | [Vellum](../guides/vellum.md) | `vellum` | Offline sharable | A project on a Vellum server, with a local copy to work on disconnected |
-| [EMFStore](../guides/emfstore.md) | `emfstore` | Offline sharable | A project on an EMFStore 1.9 server, with a local copy |
+| [EMFStore](../guides/emfstore.md) | `emfstore` | Offline sharable | A project on an EMFStore server, with a local copy |
 | [CDO](../guides/cdo.md) | `cdo` | Online sharable, or offline with its offline mode | A resource in a CDO repository |
 
 Every engine implements the same base SPI (SPI-01 to SPI-11), so code that uses only `EDocument` and `EDocumentEngines` runs on any of them. The sharable engines add a shared layer: sharing with other users, element states, conflicts, change notification, and actions beyond the base, such as Commit. You reach those through the document's own type (`VellumDocument`, `EmfStoreDocument`, `CdoDocument`) or the optional parts of `EDocument` that return null on engines without them, such as `getConflicts()`, `getLocks()` and `getHistory()`.

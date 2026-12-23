@@ -44,7 +44,7 @@ need. Add them to your product by bundle ID:
 | Bundle | Add it when | It needs |
 | --- | --- | --- |
 | `com.humanfactor.emf.bindery.engine.cdo.offline` | Users work on CDO documents offline (`CdoDocumentEngine.OPTION_OFFLINE`) | CDO's workspace, server and DB store bundles, and H2, all in Eclipse 2025-09 |
-| `com.humanfactor.emf.bindery.engine.emfstore` | The application uses EMFStore | EMFStore 1.9.0's client |
+| `com.humanfactor.emf.bindery.engine.emfstore` | The application uses EMFStore | The EMFStore fork's client |
 | `com.humanfactor.emf.bindery.engine.emfstore.ui` | The application uses EMFStore in the Eclipse workbench: Commit, Update, Sync, Checkout and Share commands, and EMFStore's overlays | The EMFStore engine bundle |
 | `com.humanfactor.emf.bindery.engine.emfstore.migration` | Stored EMFStore projects must be upgraded to a new metamodel version, on the server and on clients | Cambium and EMFStore's `org.eclipse.emf.emfstore.migration` |
 | `com.humanfactor.emf.bindery.codegen` | Developers generate Bindery editors (a development-time tool, not needed at run time) | EMF's code generator |
@@ -63,7 +63,7 @@ out of a runtime that ships its own EMFStore migrator.
 | Cambium (`com.humanfactor.emf:emodel`, `emodel-partitioning`) | 2.1.1, bundles require `[2.1.1,3.0.0)` | Maven Central |
 | Tessera (`com.humanfactor.emf:partitioning`) | 2.6.0, the XMI engine requires `[2.6.0,3.0.0)` | Maven Central |
 | Vellum client (`repository-core`, `repository-client`, `repository-clientkit`, `repository-clientkit-emf`) | 1.3.0 | Maven Central, group `com.humanfactor.emf` |
-| EMFStore client (and server, for the server you run) | 1.9.0 | `https://download.eclipse.org/emfstore/releases_19/190` |
+| EMFStore client (and server, for the server you run) | The fork's 1.10.0 build | `releng/emfstore/site` in Bindery's repository |
 
 The XMI engine requires Cambium and Tessera, and the CDO, Vellum and EMFStore engines all require the XMI engine
 (they upgrade an XMI copy of a document, SPI-05), so every installation needs Cambium and Tessera.

@@ -167,10 +167,12 @@ public final class DemoServers {
 		source.setPassword("");
 		// Vellum routes /blobs only with a blob store, which attachments need (SH-05), and sends change events only
 		// when they're on, which the browser showcase's Out of date notice needs.
+		// The JDK's web server: Vellum would pick Jetty because EMFStore's server brings parts of it, but not the
+		// servlet API Vellum's Jetty server needs.
 		ServerLauncher.Config.Tuning none = ServerLauncher.Config.Tuning.none();
 		ServerLauncher.Config.Tuning tuning = new ServerLauncher.Config.Tuning(none.rateLimitMax(),
 				none.rateLimitWindowMillis(), none.admissionMaxConcurrent(), none.logLevel(), none.tracingSampleRate(),
-				none.httpProvider(), none.requestTimeoutMillis(), true, none.presenceEnabled(),
+				"jdk", none.requestTimeoutMillis(), true, none.presenceEnabled(),
 				none.presenceRelay(), none.speculationEnabled(), BROWSER_ORIGINS, none.uiDir(), blobs.toString(),
 				none.region(), none.tenantRegions(), none.projectTenants(), none.operations());
 		ServerLauncher.Config config = new ServerLauncher.Config(DemoServer.VELLUM.port(), 0, -1, jdbc, "sa", "",
@@ -220,7 +222,7 @@ public final class DemoServers {
 		try (InputStream in = ServerConfiguration.class.getResourceAsStream(ServerConfiguration.ES_PROPERTIES)) {
 			properties.load(in);
 		}
-		properties.setProperty(ServerConfiguration.XML_RPC_PORT, Integer.toString(DemoServer.EMFSTORE.port()));
+		properties.setProperty(ServerConfiguration.PORT, Integer.toString(DemoServer.EMFSTORE.port()));
 		properties.setProperty(ServerConfiguration.KEYSTORE_ALIAS, KEY_ALIAS);
 		properties.setProperty(ServerConfiguration.KEYSTORE_PASSWORD, KEY_PASSWORD);
 		properties.setProperty(ServerConfiguration.SUPER_USER, DemoServer.USER);

@@ -20,7 +20,7 @@ Defined in `com.humanfactor.emf.bindery.core`, read by every engine where they a
 | `EDocument.OPTION_EDITING_DOMAIN_FACTORY` | New, Open | `EDocumentEditingDomainFactory` | The engine's own `AdapterFactoryEditingDomain` | Creates the editing domain, and optionally its command stack (SPI-06) |
 | `EDocument.OPTION_BRANCH` | New, Open (CDO) | `String`, a branch path such as `MAIN/release` | `MAIN` | Opens the document on that branch (ON-06). A branch the repository doesn't have fails with EDOC-106. Engines without branches ignore it; CDO offline mode fails with EDOC-109 for any branch but `MAIN` |
 | `EDocument.OPTION_COMMIT_COMMENT` | Save, Commit (CDO); Commit, Sync (Vellum, EMFStore) | `String` | CDO: no comment. Vellum and EMFStore: the comment given to Open, else "Committed by Bindery" | The comment the commit records, which `EDocumentCommit.comment()` returns (ON-06) |
-| `EDocument.OPTION_SYNC_TIMEOUT` | Sync, Open (Vellum) | `Duration` | The one given to Open, else 30 seconds | How long Sync waits while other users are syncing or commit first (OFF-01). Then it fails with EDOC-707 or EDOC-703. `Duration.ZERO` tries once |
+| `EDocument.OPTION_SYNC_TIMEOUT` | Sync, Open (Vellum, EMFStore) | `Duration` | The one given to Open, else 30 seconds | How long Sync waits while other users are syncing or commit first (OFF-01). Then it fails with EDOC-707 or EDOC-703. `Duration.ZERO` tries once |
 | `EDocumentAttachments.OPTION_CONTENT_SOURCE` | New | `EDocumentAttachments` | None | Holds the content of the attachment values in the new document's model; New stores it with the document (FS-04). Save On... sets it to the original document's attachments |
 
 The constants' string values all start with `com.humanfactor.emf.bindery.core.`, for example

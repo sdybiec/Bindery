@@ -102,7 +102,7 @@ class VellumSynchronizationTest extends SynchronizationContract {
 	@Override
 	protected Map<String, String> knownGaps() {
 		return Map.of("off01_aNewCopyAfterManyVersionsKeepsTheOrderOfTwoWayReferences",
-				"a new copy returns a two-way reference's lists in another order than the copies that made the changes");
+				"Vellum 1.3.0 builds a new copy's two-way references in another order; the next release has the fix");
 	}
 
 	/**

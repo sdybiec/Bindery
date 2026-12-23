@@ -54,7 +54,7 @@ import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
 
 /**
  * Version history of EMFStore documents (ON-06, OFF-05; 02-engines.md, EMFStore engine, History), against an
- * EMFStore 1.9.0 server in this JVM. Each test makes a project with three versions: the one New shared, with a class
+ * EMFStore server in this JVM. Each test makes a project with three versions: the one New shared, with a class
  * Book; "Renamed", which renames Book to Volume; and "Added Author", which adds a class Author.
  */
 class EmfStoreHistoryTest {

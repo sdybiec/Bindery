@@ -22,6 +22,7 @@ import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocument;
 import com.humanfactor.emf.bindery.ui.EDocumentEditor;
 import com.humanfactor.emf.bindery.ui.dialogs.EDocumentDialogs;
+import com.humanfactor.emf.bindery.ui.dialogs.EDocumentWaitMonitor;
 
 /**
  * Commit, Update and Sync (OFF-01) for the active {@link EDocumentEditor}'s document, enabled while it is an open
@@ -52,7 +53,8 @@ public abstract class VellumCommandHandler extends AbstractHandler {
 	public static final class Sync extends VellumCommandHandler {
 		@Override
 		void run(VellumDocument document, Shell shell) throws EDocumentException {
-			try (WaitMonitor monitor = new WaitMonitor(shell, "Waiting for another user to finish syncing...")) {
+			try (EDocumentWaitMonitor monitor = new EDocumentWaitMonitor(shell,
+					"Waiting for another user to finish syncing...")) {
 				try {
 					document.sync(null, monitor);
 				} catch (EDocumentException e) {

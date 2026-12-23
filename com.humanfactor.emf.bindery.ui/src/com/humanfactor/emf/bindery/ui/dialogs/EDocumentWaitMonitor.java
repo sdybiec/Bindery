@@ -7,7 +7,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package com.humanfactor.emf.bindery.engine.vellum.ui;
+package com.humanfactor.emf.bindery.ui.dialogs;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.emf.common.util.BasicMonitor;
@@ -20,7 +20,7 @@ import org.eclipse.swt.widgets.Shell;
  * users. The action asks whether it was canceled only while it has to wait. Once that has taken half a second, a
  * dialog opens that says so and offers Cancel. The dialog keeps the window painted and the document from being edited.
  */
-public final class WaitMonitor extends BasicMonitor implements AutoCloseable {
+public final class EDocumentWaitMonitor extends BasicMonitor implements AutoCloseable {
 
 	private static final long QUIET_NANOS = 500_000_000;
 
@@ -29,7 +29,7 @@ public final class WaitMonitor extends BasicMonitor implements AutoCloseable {
 	private final String message;
 	private boolean shown;
 
-	public WaitMonitor(Shell shell, String message) {
+	public EDocumentWaitMonitor(Shell shell, String message) {
 		this.message = message;
 		dialog = new ProgressMonitorDialog(shell) {
 			{

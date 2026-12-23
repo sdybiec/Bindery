@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
@@ -54,10 +55,14 @@ import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidProjectIdExcep
 import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.UnknownSessionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.exceptions.ESLockExpiredException;
+import org.eclipse.emf.emfstore.server.exceptions.ESLockTimeoutException;
+import org.eclipse.emf.emfstore.server.exceptions.ESNotLockOwnerException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 
 import com.humanfactor.emf.bindery.core.EDocument;
+import com.humanfactor.emf.bindery.core.EDocumentAttachment;
 import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
 import com.humanfactor.emf.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.emf.bindery.core.EDocumentEngine;
@@ -71,7 +76,7 @@ import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
 import org.eclipse.emf.common.util.Monitor;
 
 /**
- * The EMFStore engine (02-engines.md, EMFStore engine): documents are projects on EMFStore 1.9.0 servers, reached
+ * The EMFStore engine (02-engines.md, EMFStore engine): documents are projects on EMFStore servers, reached
  * with EMFStore's client. A shared document's URI is {@code emfstore://<host>[:port]/<projectId>}, naming the
  * project by its global ID (SPI-02).
  * <p>
@@ -104,10 +109,21 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	public static final Duration DEFAULT_POLL_INTERVAL = Duration.ofMinutes(5);
 
 	/** The seconds EDOC-603 names: EMFStore's client gives up on a call after this long. */
-	static final int TIMEOUT_SECONDS = 60;
+	static final int TIMEOUT_SECONDS = 600;
+
+	/** EMFStore's setting that names the classes it may read as serialized values, besides Java's value types. */
+	private static final String ALLOWED_CLASSES = "emfstore.serialization.allow";
 
 	private static Path folder;
 	private static boolean started;
+
+	static {
+		// EMFStore's operations carry attachment values serialized (FS-04, The value).
+		String attachments = EDocumentAttachment.class.getName() + ';' + EDocumentAttachment.class.getName() + "$*";
+		String allowed = System.getProperty(ALLOWED_CLASSES);
+		System.setProperty(ALLOWED_CLASSES,
+				allowed == null || allowed.isBlank() ? attachments : attachments + ';' + allowed);
+	}
 
 	private final Supplier<EDocumentEngines> engines;
 	private final Supplier<XmiUpgrading> upgrading;
@@ -187,7 +203,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	/**
 	 * Runs the installed EMFStore migrator, if there is one, over the local copies in {@code folder}, each a
 	 * {@code ps-*} folder holding the model ({@code project.ecp}) and its uncommitted operations
-	 * ({@code operations.eoc}). EMFStore 1.9.0's client doesn't do this itself. A local copy the migrator fails on
+	 * ({@code operations.eoc}). EMFStore's client doesn't do this itself. A local copy the migrator fails on
 	 * stays as it was, and opens upgraded read-only (EDOC-202).
 	 */
 	static void upgradeLocalCopies(Path folder) {
@@ -931,8 +947,8 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	}
 
 	/**
-	 * Maps a failure to reach or use a server: a copy behind the server (EDOC-703), an expired session (EDOC-503),
-	 * refused access (EDOC-502), an unknown project (EDOC-101), a server that doesn't answer (EDOC-603) or can't be
+	 * Maps a failure to reach or use a server: a copy behind the server (EDOC-703), a project another user holds
+	 * (EDOC-707), an expired session (EDOC-503), refused access (EDOC-502), an unknown project (EDOC-101), a server that doesn't answer (EDOC-603) or can't be
 	 * reached (EDOC-601), or, failing those, {@code otherwise} with the failure as its detail.
 	 *
 	 * @param permission the access the call needed, for EDOC-502: {@code read} or {@code write}
@@ -945,6 +961,11 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof ESUpdateRequiredException) {
 				return diagnostic(EDocumentError.OUT_OF_DATE, uri).cause(e).toException();
+			}
+			// OperationCanceledException: canceled while waiting in line for a project another user holds
+			if (t instanceof ESLockTimeoutException || t instanceof ESLockExpiredException
+					|| t instanceof ESNotLockOwnerException || t instanceof OperationCanceledException) {
+				return diagnostic(EDocumentError.BUSY, uri).cause(e).toException();
 			}
 			if (t instanceof SessionTimedOutException || t instanceof UnknownSessionException) {
 				sessionExpired(address);

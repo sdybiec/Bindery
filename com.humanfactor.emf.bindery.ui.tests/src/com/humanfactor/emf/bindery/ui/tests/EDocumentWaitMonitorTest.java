@@ -7,7 +7,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package com.humanfactor.emf.bindery.engine.vellum.ui.tests;
+package com.humanfactor.emf.bindery.ui.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -22,17 +22,17 @@ import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.junit.jupiter.api.Test;
 
-import com.humanfactor.emf.bindery.engine.vellum.ui.WaitMonitor;
+import com.humanfactor.emf.bindery.ui.dialogs.EDocumentWaitMonitor;
 
 /** The dialog of a Sync that waits for another user (02-engines.md, Several users at once, Canceling). */
-class WaitMonitorTest {
+class EDocumentWaitMonitorTest {
 
 	@Test
 	void off01_aLongWaitShowsADialogWhoseCancelEndsIt() {
 		Display.getDefault().syncExec(() -> {
 			Display display = Display.getCurrent();
 			int before = display.getShells().length;
-			WaitMonitor monitor = new WaitMonitor(null, "Waiting for another user");
+			EDocumentWaitMonitor monitor = new EDocumentWaitMonitor(null, "Waiting for another user");
 			try {
 				assertFalse(monitor.isCanceled());
 				assertEquals(before, display.getShells().length, "a short wait shows nothing");

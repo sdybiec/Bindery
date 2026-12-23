@@ -59,7 +59,7 @@ Install the CDO offline fragment and set `CdoDocumentEngine.OPTION_OFFLINE` to `
 
 ### EMFStore: compatibility with an existing server
 
-Install the optional EMFStore 1.9.0 engine and its dependencies. Configure the server certificate; for a new project in the showcase use `emfstore://localhost:47803/new/classics-es` (`demo` / `demo`). Open uses the server-issued project ID. The project lives in a single local EMFStore workspace, is loaded whole, and follows Save locally / Update / Commit semantics. It polls rather than receiving pushed updates; the default is five minutes.
+Install the optional EMFStore engine and its dependencies. Configure the server certificate; for a new project in the showcase use `emfstore://localhost:47803/new/classics-es` (`demo` / `demo`). Open uses the server-issued project ID. The project lives in a single local EMFStore workspace, is loaded whole, and follows Save locally / Update / Commit semantics. It polls rather than receiving pushed updates; the default is five minutes.
 
 The EMFStore UI bundle, `com.humanfactor.emf.bindery.engine.emfstore.ui`, gives EMFStore documents what the Vellum UI bundle gives Vellum documents: Commit, Update and Sync in the File menu and the Bindery toolbar, Checkout and Share commands for the application to place, and the Pending commit, Out of date and Conflict overlays. No EMFStore engine icon is drawn yet, so EMFStore documents show the Bindery product mark. The bundle is in the p2 repository, not in Bindery's feature; the desktop showcase includes it.
 

@@ -13,6 +13,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
@@ -22,6 +23,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
@@ -42,6 +45,8 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
+import org.eclipse.emf.emfstore.client.ESSyncOptions;
+import org.eclipse.emf.emfstore.client.ESSyncResult;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
@@ -66,6 +71,8 @@ import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflict
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.ESConflictSet;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.exceptions.ESLockExpiredException;
+import org.eclipse.emf.emfstore.server.exceptions.ESNotLockOwnerException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 import org.eclipse.emf.emfstore.server.model.ESChangePackage;
 import org.eclipse.emf.emfstore.server.model.ESHistoryInfo;
@@ -539,11 +546,7 @@ public final class EmfStoreDocument implements EDocument {
 			}
 			throw failure;
 		}
-		synchronized (this) {
-			outOfDate = false;
-			reportedOutOfDate = false;
-			conflicts = List.of();
-		}
+		upToDate();
 		keep();
 		forgetSharing();
 		if (pending) {
@@ -593,34 +596,44 @@ public final class EmfStoreDocument implements EDocument {
 			incoming.end();
 			throw mergeNeeded(incoming, null);
 		}
-		synchronized (this) {
-			outOfDate = false;
-			reportedOutOfDate = false;
-			conflicts = List.of();
-		}
-		if (incoming.started) {
-			stack().flush();
-			if (!readOnly) {
-				try {
-					keep();
-				} finally {
-					incoming.end();
-				}
-			} else {
-				incoming.end();
-			}
-		}
+		upToDate();
+		received(incoming);
 		forgetSharing();
 		if (upgrade != null && incoming.started) {
 			showUpgraded(upgrade, temporaryCopy, monitor);
 		}
 	}
 
+	/** Update, Commit or Sync has brought the copy to the server's newest version, without a conflict. */
+	private synchronized void upToDate() {
+		outOfDate = false;
+		reportedOutOfDate = false;
+		conflicts = List.of();
+	}
+
+	/** Keeps what an update brought in, if anything, and tells listeners it ended. */
+	private void received(Incoming incoming) throws EDocumentException {
+		if (!incoming.started) {
+			return;
+		}
+		try {
+			stack().flush();
+			if (!readOnly) {
+				keep();
+			}
+		} finally {
+			incoming.end();
+		}
+	}
+
 	/**
-	 * Sync (OFF-01): Update, then Commit, while the server holds the project. EMFStore refuses a commit from a copy
-	 * that is behind the server, so Update always runs first.
+	 * Sync (OFF-01): Update, then Commit, while the server holds the project for this user, so no other user's commit
+	 * comes in between. While another user holds it, Sync waits in line until {@link EDocument#OPTION_SYNC_TIMEOUT}, or
+	 * until {@code monitor} is canceled, which it asks in the calling thread. Listeners hear {@code updated} once, when
+	 * Sync ends.
 	 *
-	 * @throws EDocumentException EDOC-702 on conflicts, with nothing committed; otherwise as {@link #commit}
+	 * @throws EDocumentException EDOC-702 on conflicts, with nothing committed; EDOC-707 if another user still holds the
+	 *                            project when the wait ends; otherwise as {@link #commit}
 	 */
 	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
@@ -628,8 +641,76 @@ public final class EmfStoreDocument implements EDocument {
 		attachments.store(getRoot());
 		keep();
 		connect(options);
-		receive(monitor, null);
-		send(options, monitor);
+		attachments.upload();
+		Incoming incoming = new Incoming(null);
+		ESSyncResult result;
+		ESWorkspaceProviderImpl.getObserverBus().register(incoming, ESMergeObserver.class);
+		try {
+			String comment = comment(options);
+			Duration timeout = syncTimeout(options);
+			result = onServer(() -> syncInTime(comment, timeout, incoming, EmfStoreDocumentEngine.progress(monitor)));
+		} catch (ChangeConflictException e) {
+			incoming.end();
+			throw mergeNeeded(incoming, e);
+		} catch (ESException | RuntimeException e) {
+			EDocumentException failure = engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
+			try {
+				received(incoming);
+			} catch (EDocumentException notKept) {
+				failure.addSuppressed(notKept);
+			}
+			if (failure.getError() == EDocumentError.OUT_OF_DATE) {
+				becameOutOfDate();
+			}
+			forgetSharing();
+			throw failure;
+		} finally {
+			ESWorkspaceProviderImpl.getObserverBus().unregister(incoming, ESMergeObserver.class);
+		}
+		upToDate();
+		received(incoming);
+		keep();
+		forgetSharing();
+		if (result.isCommitted()) {
+			listeners.fire(l -> l.committed(this));
+		}
+	}
+
+	/**
+	 * Runs EMFStore's sync, which waits in line for the project. It starts again if it lost its hold on the project
+	 * before the commit, as when the same account syncs from another client, while there is time.
+	 */
+	private ESSyncResult syncInTime(String comment, Duration timeout, Incoming incoming, IProgressMonitor monitor)
+			throws ESException {
+		long deadline = System.nanoTime() + timeout.toNanos();
+		long pause = SYNC_PAUSE_MILLIS;
+		while (true) {
+			long left = Math.max(0, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()));
+			try {
+				return project.sync(new ESSyncOptions().setLogMessage(comment).setUpdateCallback(incoming)
+						.setMaxLeaseWaitMs(left).setMaxAttempts(1), monitor);
+			} catch (ESLockExpiredException | ESNotLockOwnerException | ESUpdateRequiredException e) {
+				if (System.nanoTime() - deadline >= 0 || monitor.isCanceled()) {
+					throw e;
+				}
+				try {
+					// at random, so that two clients in each other's way don't stay in step
+					Thread.sleep(ThreadLocalRandom.current().nextLong(pause) + 1);
+				} catch (InterruptedException interrupted) {
+					Thread.currentThread().interrupt();
+					throw e;
+				}
+				pause = Math.min(2 * pause, SYNC_LONGEST_PAUSE_MILLIS);
+			}
+		}
+	}
+
+	private Duration syncTimeout(Map<String, ?> options) {
+		Object timeout = options == null ? null : options.get(OPTION_SYNC_TIMEOUT);
+		if (timeout == null) {
+			timeout = this.options.get(OPTION_SYNC_TIMEOUT);
+		}
+		return timeout instanceof Duration duration ? duration : DEFAULT_SYNC_TIMEOUT;
 	}
 
 	/**
@@ -944,6 +1025,10 @@ public final class EmfStoreDocument implements EDocument {
 			throw engine.diagnostic(EDocumentError.READ_ONLY, getURI()).toException();
 		}
 	}
+
+	/** The longest first and later pauses before Sync starts again. */
+	private static final long SYNC_PAUSE_MILLIS = 50;
+	private static final long SYNC_LONGEST_PAUSE_MILLIS = 1000;
 
 	/** Commit refuses a copy behind the server (EDOC-703) rather than updating it. */
 	private static final ESCommitCallback COMMIT = new ESCommitCallback() {

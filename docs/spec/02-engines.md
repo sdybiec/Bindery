@@ -171,7 +171,7 @@ An offline sharable engine lets users keep working while disconnected and reconc
 - **Failure.** The user's own changes stay pending. Other users' changes may already be in the document. Running Sync again after a lost answer commits nothing twice.
 - **List order.** A new local copy returns the lists at both ends of a two-way reference in the order the other copies have, unless the metamodel says the reference's order means nothing (`ordered="false"`).
 
-Not every engine meets these rules yet. EMFStore meets them all. Vellum meets all but the list order, which Vellum 1.3.0 gets wrong; the fix is made in Vellum, and the target moves to the release that has it. CDO's offline mode doesn't wait for other users yet. `SynchronizationContract` in `com.humanfactor.emf.bindery.core.tests` tests the rules on each engine, and each engine's subclass lists the tests it doesn't pass yet. The tests with several users syncing at the same moment run on Vellum only: one Java process holds one EMFStore workspace, and one CDO offline copy of a repository.
+Not every engine meets these rules yet. EMFStore and Vellum meet them all; the list order needs Vellum 1.3.1 or later. CDO's offline mode doesn't wait for other users yet. `SynchronizationContract` in `com.humanfactor.emf.bindery.core.tests` tests the rules on each engine, and each engine's subclass lists the tests it doesn't pass yet. The tests with several users syncing at the same moment run on Vellum only: one Java process holds one EMFStore workspace, and one CDO offline copy of a repository.
 
 Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore engine, and the CDO engine's offline mode's in CDO engine, Offline mode.
 
@@ -220,7 +220,7 @@ Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore en
 
 **Commands.** `com.humanfactor.emf.bindery.engine.vellum.ui` adds Commit, Update and Sync to the File menu, after Save On..., and to the Bindery toolbar, shown while the active editor's document is an open Vellum document that isn't read-only. Each runs the action of the same name; Commit does nothing when there is nothing to save or send. A failure shows the error dialog (SPI-07): an Update or Sync that conflicts shows EDOC-702 with Resolve..., which opens Resolve Conflicts ([01-base-spi.md](01-base-spi.md), Resolving conflicts), and until the conflicts are resolved its editor marks the elements in conflict (SH-08) and the document with the Conflict overlay. It also defines Checkout, which asks for a model on a Vellum server and checks it out, and Share, enabled for an open document that isn't shared, each with its icon; it places neither in a menu or toolbar, and an application that turns off checking out on Open or sharing on New adds them where it wants. The bundle also contributes the Vellum engine icon and the Pending commit and Conflict overlays ([04-icons.md](04-icons.md)).
 
-**Client library.** The engine requires Vellum's client bundles, from Vellum 1.3.0 on Maven Central (00-overview.md, Platform). Its tests start Vellum's server in process (`ServerLauncher`) and connect to it over HTTP.
+**Client library.** The engine requires Vellum's client bundles, from Vellum 1.3.1 on Maven Central (00-overview.md, Platform). Its tests start Vellum's server in process (`ServerLauncher`) and connect to it over HTTP.
 
 ### EMFStore engine
 

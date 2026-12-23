@@ -99,12 +99,6 @@ class VellumSynchronizationTest extends SynchronizationContract {
 		}
 	}
 
-	@Override
-	protected Map<String, String> knownGaps() {
-		return Map.of("off01_aNewCopyAfterManyVersionsKeepsTheOrderOfTwoWayReferences",
-				"Vellum 1.3.0 builds a new copy's two-way references in another order; the next release has the fix");
-	}
-
 	/**
 	 * Two clients of one account share its lock, so one can commit between the Update and the Commit of the other's
 	 * Sync. {@code theirs} does so once; the change it made before is then in {@code mine} already.

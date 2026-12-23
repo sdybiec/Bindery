@@ -35,7 +35,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+      # As in ci.yml: a cache of this workflow's own, and Maven offline after an exact hit.
+      - name: Cache what Maven and Tycho download
+        id: maven-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-pages-${{ hashFiles('**/pom.xml', '**/*.target', '.mvn/*') }}
+          restore-keys: maven-${{ runner.os }}-pages-
+      - name: Run Maven offline after an exact cache hit
+        run: |
+          if [ "${{ steps.maven-cache.outputs.cache-hit }}" = true ]; then
+            echo "MAVEN_ARGS=-o" >> "$GITHUB_ENV"
+          else
+            echo "MAVEN_ARGS=-Daether.connector.http.retryHandler.interval=1000" >> "$GITHUB_ENV"
+          fi
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
@@ -61,6 +75,12 @@ jobs:
           cp -r dist "$GITHUB_WORKSPACE/_site/showcase"
       - name: Put the p2 repository in the site
         run: cp -r releng/com.humanfactor.emf.bindery.repository/target/repository _site/p2
+      - name: Leave Bindery's own bundles out of the Maven cache
+        # The install above put them there, and Tycho would offer old ones to a later build. The other file in .meta
+        # lists the Eclipse bundles that Tycho downloaded, so it stays.
+        run: |
+          rm -rf ~/.m2/repository/com/humanfactor/emf/com.humanfactor.emf.bindery*
+          rm -f ~/.m2/repository/.meta/p2-local-metadata.properties
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

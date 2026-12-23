@@ -4,6 +4,9 @@
 [EMFStore fork](https://github.com/sdybiec/org.eclipse.emf.emfstore.core), and their source bundles. Bindery's target
 platform, `releng/bindery.target`, takes EMFStore from here because the fork publishes no p2 repository.
 
+The target reads `site/plugins` as a folder of bundles, so it doesn't look for what they need. If a new build of the fork
+needs another bundle, add it to the location after it in the target.
+
 | | |
 | --- | --- |
 | Branch | `claude/gifted-rubin-fyqevj` |

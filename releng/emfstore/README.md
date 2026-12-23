@@ -7,8 +7,8 @@ platform, `releng/bindery.target`, takes EMFStore from here because the fork pub
 | | |
 | --- | --- |
 | Branch | `claude/gifted-rubin-fyqevj` |
-| Commit | `cd86dbd` |
-| Version | 1.10.0.v20261223-1259 |
+| Commit | `e4df3ec` |
+| Version | 1.10.0.v20261223-1435 |
 
 EMFStore is licensed under the Eclipse Public License 1.0 (each bundle's `about.html`).
 

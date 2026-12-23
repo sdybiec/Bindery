@@ -7,12 +7,14 @@ Bundle-SymbolicName: com.humanfactor.emf.bindery.engine.emfstore.tests;singleton
 Bundle-Version: 0.1.0.qualifier
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Require-Bundle: com.humanfactor.emf.bindery.engine.emfstore,
+ com.humanfactor.emf.bindery.core.tests,
  org.eclipse.core.runtime,
  org.eclipse.emf.edit,
  org.eclipse.emf.ecore,
  org.eclipse.emf.emfstore.client,
  org.eclipse.emf.emfstore.server
 Import-Package: org.junit.jupiter.api;version="5.10.0",
+ org.junit.jupiter.api.extension;version="5.10.0",
  org.junit.jupiter.api.function;version="5.10.0",
  org.junit.jupiter.api.io;version="5.10.0"
 Automatic-Module-Name: com.humanfactor.emf.bindery.engine.emfstore.tests

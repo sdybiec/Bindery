@@ -162,6 +162,17 @@ An offline sharable engine lets users keep working while disconnected and reconc
 | Update | Brings the server's newer changes into the local copy |
 | Sync | Runs Update, then Commit |
 
+**Several users at once.** These rules hold on every engine with these actions, so an application needs no retry loop of its own and can change engines:
+
+- **Waiting.** When another user is syncing or commits first, Sync waits or tries again until a time limit, 30 seconds by default.
+- **Time limit.** Sync then fails with EDOC-703 if others kept committing, or with EDOC-707, Busy, if another user still holds the project.
+- **Canceling.** Canceling the monitor ends the wait, and nothing stays held on the server.
+- **Conflicts.** Sync fails with EDOC-702, commits nothing, and holds nothing on the server while the user decides.
+- **Failure.** The user's own changes stay pending. Other users' changes may already be in the document. Running Sync again after a lost answer commits nothing twice.
+- **List order.** A new local copy returns the lists at both ends of a two-way reference in the order the other copies have. An option turns this off.
+
+Not every engine meets these rules yet, and EDOC-707 and the two options are still to be added. `SynchronizationContract` in `com.humanfactor.emf.bindery.core.tests` tests the rules on each engine, and each engine's subclass lists the tests it doesn't pass yet. The tests with several users syncing at the same moment run on Vellum only: one Java process holds one EMFStore workspace, and one CDO offline copy of a repository.
+
 Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore engine, and the CDO engine's offline mode's in CDO engine, Offline mode.
 
 ### Vellum engine

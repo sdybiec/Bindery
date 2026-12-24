@@ -49,6 +49,8 @@ The engine keeps one session per server, repository and user, and each open docu
 
 A commit that conflicts with one another user made first is refused with EDOC-701, and the transaction keeps its changes. If the connection drops, the document keeps its changes; Save fails with EDOC-602 until the server can be reached again, and Save On... a local file keeps the edits.
 
+If another user deletes a document you have open, CDO empties it, and changes that weren't committed are lost. Listeners hear `deleted`, `CdoDocument.isDeleted()` is true, and the document stays open until you close it. Save, Save As... and Save On... fail with [EDOC-101](../reference/errors.md#edoc-101). Generated editors say so on the status line.
+
 ## Options
 
 | Option | Type | Used by | What it does |

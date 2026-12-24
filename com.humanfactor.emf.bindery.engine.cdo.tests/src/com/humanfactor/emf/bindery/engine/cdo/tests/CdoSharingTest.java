@@ -42,6 +42,7 @@ import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.EDocumentLocks;
 import com.humanfactor.emf.bindery.core.EDocumentLocks.LockState;
 import com.humanfactor.emf.bindery.core.EDocumentObjectState;
+import com.humanfactor.emf.bindery.engine.cdo.CdoDocument;
 import com.humanfactor.emf.bindery.engine.cdo.CdoDocumentEngine;
 
 /**
@@ -94,6 +95,96 @@ class CdoSharingTest {
 			}
 		});
 		return latch;
+	}
+
+	// --- Deleted by another user (SPI-11) ---
+
+	/** Deletes Orders.tracker from Dana's client, as CDO tools can. */
+	static void deleteAsDana(EDocument theirs) throws Exception {
+		var resource = (org.eclipse.emf.cdo.eresource.CDOResource) theirs.getRootResource();
+		var transaction = (org.eclipse.emf.cdo.transaction.CDOTransaction) resource.cdoView();
+		resource.delete(null);
+		transaction.commit();
+	}
+
+	static List<String> events(EDocument doc, CountDownLatch deleted) {
+		List<String> heard = new CopyOnWriteArrayList<>();
+		doc.addListener(new EDocumentListener() {
+			@Override
+			public void updated(EDocument document) {
+				heard.add("updated");
+			}
+
+			@Override
+			public void deleted(EDocument document) {
+				heard.add("deleted " + ((CdoDocument) document).isDeleted());
+				deleted.countDown();
+			}
+
+			@Override
+			public void closed(EDocument document) {
+				heard.add("closed");
+			}
+		});
+		return heard;
+	}
+
+	@Test
+	void spi11_edoc101_aDocumentAnotherUserDeletedSaysSoAndStaysOpen() throws Exception {
+		EDocument[] docs = shared();
+		CdoDocument mine = (CdoDocument) docs[0];
+		set(mine, issue(mine, 0), Tracker.TITLE, "Mine");
+		CountDownLatch deleted = new CountDownLatch(1);
+		List<String> heard = events(mine, deleted);
+		assertFalse(mine.isDeleted());
+
+		deleteAsDana(docs[1]);
+
+		assertTrue(deleted.await(10, TimeUnit.SECONDS));
+		assertEquals(List.of("updated", "deleted true"), heard);
+		assertTrue(mine.isOpen());
+		assertEquals(null, mine.getRoot());
+		org.junit.jupiter.api.Assertions.assertSame(mine, engine.open(mine.getURI(), as("sam"), null),
+				"Open gives the open document until it is closed");
+		mine.hasConflicts(); // an editor asks for these whenever it redraws
+		mine.isSaveNeeded();
+		URI file = server.uri("repo/Copy.tracker");
+		for (org.junit.jupiter.api.function.Executable action : List.<org.junit.jupiter.api.function.Executable>of(
+				() -> mine.save(null, null), () -> mine.commit(null, null), () -> mine.saveAs(file, null, null),
+				() -> mine.saveOn(file, null, null))) {
+			assertEquals(EDocumentError.NOT_FOUND, assertThrows(EDocumentException.class, action).getError());
+		}
+		mine.rollback();
+		assertTrue(mine.isDeleted(), "Rollback doesn't bring it back");
+
+		mine.close(EDocument.UnsavedChanges.DISCARD, null, null);
+		assertFalse(mine.isOpen());
+		assertEquals(List.of("updated", "deleted true", "closed"), heard);
+		assertEquals(EDocumentError.NOT_FOUND, assertThrows(EDocumentException.class,
+				() -> engine.open(server.uri("repo/Orders.tracker"), as("sam"), null)).getError());
+	}
+
+	@Test
+	void spi11_deletedIsToldToADocumentWithNoChangesAndToAReadOnlyOne() throws Exception {
+		EDocument[] docs = shared();
+		CountDownLatch deleted = new CountDownLatch(1);
+		events(docs[0], deleted);
+		CdoDocumentEngine third = new CdoDocumentEngine(() -> engines, CdoTestServer.JVM);
+		try {
+			Map<String, Object> readOnly = new java.util.HashMap<>(as("sam"));
+			readOnly.put(EDocument.OPTION_READ_ONLY, true);
+			CountDownLatch viewed = new CountDownLatch(1);
+			events(third.open(server.uri("repo/Orders.tracker"), readOnly, null), viewed);
+
+			deleteAsDana(docs[1]);
+
+			assertTrue(deleted.await(10, TimeUnit.SECONDS));
+			assertTrue(viewed.await(10, TimeUnit.SECONDS));
+			assertEquals(EDocumentError.NOT_FOUND,
+					assertThrows(EDocumentException.class, () -> docs[0].save(null, null)).getError());
+		} finally {
+			third.dispose();
+		}
 	}
 
 	// --- Changes from other users (SPI-11, ON-03) ---

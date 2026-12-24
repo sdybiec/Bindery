@@ -240,6 +240,18 @@ class EDocumentEditorOverlaysTest {
 		assertTrue(samePixels(images.decorate(engine, DocumentOverlay.OUT_OF_DATE), titles.get(1)));
 	}
 
+	@Test
+	void spi11_theStatusLineSaysThatAnotherUserDeletedTheDocument() throws Exception {
+		EDocument document = sharedDocument("Hello");
+		List<String> notices = new java.util.ArrayList<>();
+		support.setStatusLine(notices::add);
+		support.setDocument(document);
+
+		listeners.forEach(listener -> listener.deleted(document));
+
+		assertEquals(List.of(EDocumentEditorSupport.deletedMessage(document.getDisplayName())), notices);
+	}
+
 	/** Whether {@code image} shows what {@code descriptor} draws. */
 	static boolean samePixels(ImageDescriptor descriptor, Image image) {
 		Image drawn = descriptor.createImage();

@@ -124,7 +124,8 @@ document.addListener(new EDocumentListener() {
 | `committed` | After a shared engine committed the document |
 | `locksChanged` | After a lock on one of the document's elements was taken or released, by anyone (CDO) |
 | `serverChanged` | When the document becomes, or stops being, Out of date |
+| `deleted` | After another user deleted the document and that emptied it (CDO) |
 
-Listeners run on the thread that did the work, which for `updating`, `updated`, `locksChanged` and `serverChanged` may not be the UI thread. A listener that throws is logged, and the others are still called.
+Listeners run on the thread that did the work, which for `updating`, `updated`, `locksChanged`, `serverChanged` and `deleted` may not be the UI thread. A listener that throws is logged, and the others are still called.
 
 The rules for each engine are in [02-engines.md](../../../docs/spec/02-engines.md): Shared engine features, and each engine's Conflict resolution and Change notification sections. The browser's Vellum engine is covered in [Vellum in the browser](../browser/vellum.md).

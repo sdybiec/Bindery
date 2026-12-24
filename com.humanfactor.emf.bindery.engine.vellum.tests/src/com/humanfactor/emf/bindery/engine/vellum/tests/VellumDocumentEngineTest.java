@@ -1233,6 +1233,17 @@ class VellumDocumentEngineTest {
 					null, null, Map.of("admin", "admin"), Set.of("admin"), ServerLauncher.Config.Auth.memory(), null,
 					null, 5, 4, null, null, null, null, null, null, 10, ServerLauncher.Config.Tuning.none()))) {
 
+				assertEquals(EDocumentError.NOT_FOUND,
+						error(assertThrows(EDocumentException.class, () -> kept.update(null, null))),
+						"it holds no such project yet (EDOC-101)");
+				VellumDocumentEngine another = new VellumDocumentEngine(() -> engines, moved,
+						() -> dir.resolve("another"));
+				try {
+					another.create(uri(), tracker("Another", "Two"), signedIn(), null);
+				} finally {
+					another.dispose();
+				}
+
 				EDocumentException e = assertThrows(EDocumentException.class, () -> kept.update(null, null));
 
 				assertEquals(EDocumentError.DIFFERENT_HISTORY, error(e));
@@ -1342,7 +1353,7 @@ class VellumDocumentEngineTest {
 	}
 
 	@Test
-	void edoc101_openOfADeletedProjectKeepsTheLocalCopy() throws Exception {
+	void off01_aCopyWithSavedChangesOpensWhenItsProjectWasDeleted() throws Exception {
 		EDocument document = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
 		add(document, issue("Saved"));
 		document.save(null, null);
@@ -1350,9 +1361,58 @@ class VellumDocumentEngineTest {
 		deleteProjectOnServer();
 		Map<String, String> before = localFiles();
 
+		EDocument viewed = engine.open(uri(), readOnly(), null);
+		assertEquals(List.of("One", "Saved"), titles(viewed));
+		viewed.close(UnsavedChanges.DISCARD, null, null);
+		assertEquals(before, localFiles(), "opening changes nothing");
+
+		VellumDocument again = (VellumDocument) engine.open(uri(), signedIn(), null);
+		assertEquals(List.of("One", "Saved"), titles(again));
+		assertTrue(again.isCommitNeeded());
+		for (org.junit.jupiter.api.function.Executable action : List.<org.junit.jupiter.api.function.Executable>of(
+				() -> again.commit(signedIn(), null), () -> again.update(signedIn(), null),
+				() -> again.sync(signedIn(), null))) {
+			assertEquals(EDocumentError.NOT_FOUND, error(assertThrows(EDocumentException.class, action)));
+		}
+		assertFalse(engine.getNamespace().exists(uri()), "nothing was sent");
+
+		add(again, issue("More"));
+		again.save(null, null);
+		again.close(UnsavedChanges.DISCARD, null, null);
+		EDocument third = engine.open(uri(), signedIn(), null);
+		assertEquals(List.of("One", "Saved", "More"), titles(third), "Save still keeps the work");
+		URI copy = URI.createFileURI(dir.resolve("rescued.tracker").toString());
+		EDocument rescued = third.saveOn(copy, signedIn(Decision.CONTINUE, new ArrayList<>()), null);
+		assertEquals(List.of("One", "Saved", "More"), titles(rescued));
+	}
+
+	@Test
+	void edoc101_openOfADeletedProjectWithNothingToLoseFails() throws Exception {
+		engine.create(uri(), tracker("Orders", "One"), signedIn(), null).close(UnsavedChanges.DISCARD, null, null);
+		deleteProjectOnServer();
+		Map<String, String> before = localFiles();
+
 		EDocumentException e = assertThrows(EDocumentException.class, () -> engine.open(uri(), signedIn(), null));
 
 		assertEquals(EDocumentError.NOT_FOUND, error(e));
+		assertEquals(before, localFiles());
+	}
+
+	@Test
+	void edoc301_anUnreadableCopyOfADeletedProjectFailsAndStays() throws Exception {
+		EDocument document = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		add(document, issue("Saved"));
+		document.save(null, null);
+		document.close(UnsavedChanges.DISCARD, null, null);
+		deleteProjectOnServer();
+		try (var files = java.nio.file.Files.walk(dir.resolve("mine"))) {
+			java.nio.file.Files.writeString(
+					files.filter(file -> file.endsWith("model.xmi")).findFirst().orElseThrow(), "not XMI");
+		}
+		Map<String, String> before = localFiles();
+
+		assertEquals(EDocumentError.UNREADABLE,
+				error(assertThrows(EDocumentException.class, () -> engine.open(uri(), signedIn(), null))));
 		assertEquals(before, localFiles());
 	}
 

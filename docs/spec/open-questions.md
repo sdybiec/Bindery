@@ -8,7 +8,6 @@ Resolve each in a pull request that updates the affected spec file and removes t
 
 Found while writing the doc site (pull request 96). The doc site describes what the code does. For each, either the code changes to match the spec or the spec changes to match the code.
 
-- **CDO: a document deleted by another user (SPI-11).** The open document loses its root and any unsaved changes, `EDocumentListener` has no event that says it was deleted, and Save reports EDOC-701 if there were changes. The spec doesn't say what should happen.
 
 Still to design:
 

@@ -152,6 +152,8 @@ public final class CdoDocument implements EDocument {
 	private final Map<CDOID, CDOLockState> lockStates = new ConcurrentHashMap<>();
 	/** Between CDO's invalidation of the view and its adapters-notified event: listeners heard updating (SPI-11). */
 	private volatile boolean incoming;
+	/** Listeners heard that another user deleted the document (SPI-11). */
+	private volatile boolean toldDeleted;
 	private final Locks locks = new Locks();
 	private final Conflicts conflicts = new Conflicts();
 	/** The document shows a past commit (ON-06): read-only, with no branches. */
@@ -407,6 +409,9 @@ public final class CdoDocument implements EDocument {
 
 	@Override
 	public EObject getRoot() {
+		if (upgradedCopy == null && isDeleted()) {
+			return null; // CDO can leave a stale reference in the resource's contents
+		}
 		Resource resource = getRootResource();
 		return resource == null || resource.getContents().isEmpty() ? null : resource.getContents().get(0);
 	}
@@ -419,6 +424,22 @@ public final class CdoDocument implements EDocument {
 	@Override
 	public boolean isOpen() {
 		return open;
+	}
+
+	/**
+	 * Whether another user deleted the open document from the repository, or, in offline mode, whether Update brought
+	 * the deletion in. CDO then empties the document: {@link #getRoot} is null, uncommitted changes can't be reached,
+	 * and {@link #save} fails with EDOC-101 (02-engines.md, CDO engine, Deleted by another user).
+	 */
+	public boolean isDeleted() {
+		return open && rootResource != null && rootResource.cdoInvalid();
+	}
+
+	/** EDOC-101 if the document was deleted; a read-only upgraded copy (SPI-05) still has its content to copy. */
+	private void checkHasContent() throws EDocumentException {
+		if (isDeleted() && upgradedCopy == null) {
+			throw engine.diagnostic(EDocumentError.NOT_FOUND, uri).toException();
+		}
 	}
 
 	/** True while the transaction holds uncommitted changes. Never true for a read-only document. */
@@ -447,7 +468,8 @@ public final class CdoDocument implements EDocument {
 	 * Save (SPI-03, ON-09): commits the transaction, first storing the content of the model's attachment values
 	 * that the repository doesn't have (SH-05).
 	 *
-	 * @throws EDocumentException EDOC-402 if the document was opened read-only; EDOC-701 if the commit conflicts
+	 * @throws EDocumentException EDOC-402 if the document was opened read-only; EDOC-101 if another user deleted the
+	 *                            document; EDOC-701 if the commit conflicts
 	 *                            with changes another user committed first, in which case the transaction keeps
 	 *                            its changes; EDOC-704 if another user holds a lock; EDOC-404 if attachment content
 	 *                            is not at hand; EDOC-401 otherwise
@@ -458,6 +480,7 @@ public final class CdoDocument implements EDocument {
 		if (readOnly) {
 			throw engine.diagnostic(EDocumentError.READ_ONLY, uri).toException();
 		}
+		checkHasContent();
 		CDOTransaction transaction = transaction();
 		// The commit's comment, which the history shows (ON-06).
 		Object comment = options == null ? null : options.get(OPTION_COMMIT_COMMENT);
@@ -574,6 +597,7 @@ public final class CdoDocument implements EDocument {
 	@Override
 	public void saveAs(URI newUri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkOpen();
+		checkHasContent();
 		CdoAddress target = engine.checkAddress(newUri);
 		if (!target.sessionKey().equals(address.sessionKey())) {
 			throw engine.diagnostic(EDocumentError.INVALID_URI, newUri).value("engine", engine.getName()).toException();
@@ -608,6 +632,7 @@ public final class CdoDocument implements EDocument {
 		rootResource = (CDOResource) view.getResource(target.path());
 		upgradedCopy = null;
 		upgradeNeeded = false;
+		toldDeleted = false;
 		address = target;
 		uri = target.toURI();
 		stack().flush();
@@ -627,6 +652,7 @@ public final class CdoDocument implements EDocument {
 	@Override
 	public EDocument saveOn(URI target, Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkOpen();
+		checkHasContent();
 		return engine.getEngines().saveOn(this, target, options, monitor);
 	}
 
@@ -923,6 +949,10 @@ public final class CdoDocument implements EDocument {
 	private EDocumentException commitFailure(Exception e, CDOTransaction transaction) {
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof CommitConflictException) {
+				if (transaction == view && isDeleted()) {
+					// The deletion arrived after Save looked for it.
+					return engine.diagnostic(EDocumentError.NOT_FOUND, uri).cause(e).toException();
+				}
 				String user = lastCommitter;
 				return engine.diagnostic(EDocumentError.COMMIT_REFUSED, uri)
 						.value("user", user == null || user.isEmpty() ? "another user" : user).cause(e).toException();
@@ -966,6 +996,10 @@ public final class CdoDocument implements EDocument {
 			incoming = false;
 			if (open) {
 				listeners.fire(l -> l.updated(this));
+				if (isDeleted() && !toldDeleted) {
+					toldDeleted = true;
+					listeners.fire(l -> l.deleted(this));
+				}
 			}
 		}
 		if (event instanceof CDOViewLocksChangedEvent locks) {

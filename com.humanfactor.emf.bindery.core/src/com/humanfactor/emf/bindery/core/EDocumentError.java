@@ -40,6 +40,10 @@ public enum EDocumentError {
 	NO_LOCAL_COPY(108, Severity.ERROR, "No local copy", new String[] { "vellum", "emfstore", "cdo" }),
 	/** EDOC-109 Offline unavailable (Location and identity): {uri} can't be opened offline. */
 	OFFLINE_UNAVAILABLE(109, Severity.ERROR, "Offline unavailable", new String[] { "cdo" }),
+	/** EDOC-110 Delete document (Location and identity): {uri} will be deleted from {server} for everyone. This can't be undone. */
+	DELETE_DOCUMENT(110, Severity.WARNING, "Delete document", new String[] { "vellum", "emfstore", "cdo" }),
+	/** EDOC-111 Not deleted (Location and identity): {uri} could not be deleted: {detail}. */
+	NOT_DELETED(111, Severity.ERROR, "Not deleted", new String[] { "vellum", "emfstore", "cdo" }),
 	/** EDOC-201 Unknown content type (Content type and migration): {uri} uses metamodel {nsUri}, which is not installed. */
 	UNKNOWN_CONTENT_TYPE(201, Severity.ERROR, "Unknown content type", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-202 Upgrade needed (Content type and migration): {uri} uses version {from} of its metamodel. The current version is {to}. */
@@ -74,7 +78,7 @@ public enum EDocumentError {
 	INVALID_MODEL(405, Severity.ERROR, "Invalid model", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-406 Content not removed (Saving): {count} unused {count:attachment/attachments} of {uri} could not be removed. */
 	CONTENT_NOT_REMOVED(406, Severity.ERROR, "Content not removed", new String[] { "xmi" }),
-	/** EDOC-501 Sign-in needed (Access): Sign in to {server} to open {uri}. */
+	/** EDOC-501 Sign-in needed (Access): Sign in to {server} to use {uri}. */
 	SIGN_IN_NEEDED(501, Severity.ERROR, "Sign-in needed", new String[] { "vellum", "emfstore", "cdo" }),
 	/** EDOC-502 Access denied (Access): You don't have {permission} access to {uri}. */
 	ACCESS_DENIED(502, Severity.ERROR, "Access denied", new String[] { "xmi", "vellum", "emfstore", "cdo" }),

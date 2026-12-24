@@ -38,6 +38,11 @@ public interface EDocumentEngine {
 	/** @return the hierarchical namespace of the documents this engine stores (SPI-01) */
 	EDocumentNamespace getNamespace();
 
+	/** @return administration of the documents this engine stores on a server (ADM-01, ADM-02), or null if it offers none */
+	default EDocumentAdministration getAdministration() {
+		return null;
+	}
+
 	/** @return the name of the document at {@code uri} for messages and titles */
 	default String getDisplayName(URI uri) {
 		return EDocumentNames.displayName(uri);

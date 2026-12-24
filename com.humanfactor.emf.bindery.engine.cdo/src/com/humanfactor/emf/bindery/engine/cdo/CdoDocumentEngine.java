@@ -43,6 +43,7 @@ import org.eclipse.net4j.util.security.IPasswordCredentials;
 import org.eclipse.net4j.util.security.IPasswordCredentialsProvider;
 import org.eclipse.net4j.util.security.PasswordCredentials;
 
+import com.humanfactor.emf.bindery.core.EDocumentAdministration;
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentBranches;
 import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
@@ -114,6 +115,7 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	/** The credential provider New or Open last gave, for the namespace, whose calls take no options. */
 	private EDocumentCredentialProvider lastProvider;
 	private final CdoNamespace namespace = new CdoNamespace(this);
+	private final CdoAdministration administration = new CdoAdministration(this);
 	/** The folder for local copies (offline mode), or {@code null} for the offline fragment's data area. */
 	private File offlineFolder;
 	/** The offline mode, once asked for, if its fragment is installed. */
@@ -164,6 +166,12 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	@Override
 	public EDocumentNamespace getNamespace() {
 		return namespace;
+	}
+
+	/** Details and deletion of the documents in repositories, always on the server (ADM-01, ADM-02). */
+	@Override
+	public EDocumentAdministration getAdministration() {
+		return administration;
 	}
 
 	/**
@@ -498,6 +506,10 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 
 	XmiUpgrading upgrading() {
 		return upgrading.get();
+	}
+
+	synchronized boolean isOpen(URI uri) {
+		return openDocuments.containsKey(uri);
 	}
 
 	synchronized void moved(URI from, URI to, CdoDocument document) {

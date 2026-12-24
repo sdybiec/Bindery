@@ -1,6 +1,6 @@
 # Error catalog (SPI-07)
 
-Every engine reports persistence failures with the 41 codes below, so applications handle the same situation the same way on any engine. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
+Every engine reports persistence failures with the 43 codes below, so applications handle the same situation the same way on any engine. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
 
 ## Rules for every error
 
@@ -26,6 +26,8 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-107 | Branch exists | Error | CDO | {uri} already has a branch named {branch}. | Choose another name |
 | EDOC-108 | No local copy | Error | Offline | There's no local copy of {uri}. | Check it out from {server} |
 | EDOC-109 | Offline unavailable | Error | CDO | {uri} can't be opened offline. | Open it online, or ask {server}'s administrator to set it up for offline work |
+| EDOC-110 | Delete document | Warning | Shared | {uri} will be deleted from {server} for everyone. This can't be undone. | Delete it, or cancel |
+| EDOC-111 | Not deleted | Error | Shared | {uri} could not be deleted: {detail}. | Fix the cause, then delete it again |
 
 ## Content type and migration (2xx)
 
@@ -63,7 +65,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 
 | Code | Name | Severity | Engines | Message | Recovery |
 | --- | --- | --- | --- | --- | --- |
-| EDOC-501 | Sign-in needed | Error | Shared | Sign in to {server} to open {uri}. | Sign in |
+| EDOC-501 | Sign-in needed | Error | Shared | Sign in to {server} to use {uri}. | Sign in |
 | EDOC-502 | Access denied | Error | All | You don't have {permission} access to {uri}. | Request access |
 | EDOC-503 | Session expired | Error | Shared | Your session on {server} has expired. | Sign in again |
 

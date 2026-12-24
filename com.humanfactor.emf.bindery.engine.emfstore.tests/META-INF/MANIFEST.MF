@@ -8,6 +8,7 @@ Bundle-Version: 0.1.0.qualifier
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Require-Bundle: com.humanfactor.emf.bindery.engine.emfstore,
  com.humanfactor.emf.bindery.core.tests,
+ com.humanfactor.emf.bindery.engine.xmi,
  org.eclipse.core.runtime,
  org.eclipse.emf.edit,
  org.eclipse.emf.ecore,

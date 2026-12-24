@@ -879,7 +879,7 @@ public final class CdoDocument implements EDocument {
 			if (object.cdoWriteLock().isLockedByOthers() || object.cdoWriteOption().isLockedByOthers()
 					|| object.cdoReadLock().isLockedByOthers()) {
 				return engine.diagnostic(EDocumentError.LOCKED, uri).value("element", label(object))
-						.value("user", lockOwner(object.cdoLockState())).toException();
+						.value("user", lockOwner(session, object.cdoLockState())).toException();
 			}
 		}
 		return null;
@@ -894,12 +894,21 @@ public final class CdoDocument implements EDocument {
 		if (!(provider instanceof IItemLabelProvider)) {
 			provider = REFLECTIVE.adapt(object, IItemLabelProvider.class);
 		}
+		return text(provider, object);
+	}
+
+	/** @return {@link #label} for an element of a document that isn't open, as EMF's reflective editor shows it */
+	static String reflectiveLabel(EObject object) {
+		return text(REFLECTIVE.adapt(object, IItemLabelProvider.class), object);
+	}
+
+	private static String text(Object provider, EObject object) {
 		String text = provider instanceof IItemLabelProvider p ? p.getText(object) : null;
 		return text == null || text.isBlank() ? "An element" : text;
 	}
 
 	/** @return the user ID of the session that holds a lock in {@code state}, or "another user" */
-	private String lockOwner(CDOLockState state) {
+	static String lockOwner(CDONet4jSession session, CDOLockState state) {
 		List<CDOLockOwner> owners = new ArrayList<>();
 		if (state != null) {
 			if (state.getWriteLockOwner() != null) {
@@ -1093,7 +1102,7 @@ public final class CdoDocument implements EDocument {
 			if (getLockState(element) != LockState.OTHERS) {
 				return null;
 			}
-			return lockOwner(lockStates.get(inView(element).cdoID()));
+			return lockOwner(session, lockStates.get(inView(element).cdoID()));
 		}
 
 		@Override
@@ -1152,12 +1161,12 @@ public final class CdoDocument implements EDocument {
 
 		private EDocumentException locked(CDOObject cdo) {
 			return engine.diagnostic(EDocumentError.LOCKED, uri).value("element", label(cdo))
-					.value("user", lockOwner(cdo.cdoLockState())).toException();
+					.value("user", lockOwner(session, cdo.cdoLockState())).toException();
 		}
 	}
 
 	/** @return everyone who holds a lock in {@code state} */
-	private static List<CDOLockOwner> owners(CDOLockState state) {
+	static List<CDOLockOwner> owners(CDOLockState state) {
 		List<CDOLockOwner> owners = new ArrayList<>(state.getReadLockOwners());
 		if (state.getWriteLockOwner() != null) {
 			owners.add(state.getWriteLockOwner());

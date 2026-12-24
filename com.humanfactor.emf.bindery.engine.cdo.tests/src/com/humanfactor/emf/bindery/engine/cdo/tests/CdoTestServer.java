@@ -18,7 +18,12 @@ import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.emf.cdo.server.CDOServerUtil;
+import org.eclipse.emf.cdo.common.branch.CDOBranchPoint;
+import org.eclipse.emf.cdo.common.revision.CDORevision;
+import org.eclipse.emf.cdo.common.security.CDOPermission;
+import org.eclipse.emf.cdo.server.IPermissionManager;
 import org.eclipse.emf.cdo.server.IRepository;
+import org.eclipse.emf.cdo.server.ISession;
 import org.eclipse.emf.cdo.server.mem.MEMStoreUtil;
 import org.eclipse.emf.cdo.server.net4j.CDONet4jServerUtil;
 import org.eclipse.emf.cdo.spi.server.InternalSessionManager;
@@ -84,6 +89,16 @@ final class CdoTestServer implements AutoCloseable {
 	 */
 	CdoTestServer(Map<String, String> users, boolean history, boolean queries, boolean workspaces,
 			String... repositories) {
+		this(users, history, queries, workspaces, false, repositories);
+	}
+
+	/** @return a server whose repositories refuse to delete what other elements refer to */
+	static CdoTestServer keepingReferences(Map<String, String> users, String... repositories) {
+		return new CdoTestServer(users, false, true, false, true, repositories);
+	}
+
+	private CdoTestServer(Map<String, String> users, boolean history, boolean queries, boolean workspaces,
+			boolean keepingReferences, String... repositories) {
 		Net4jUtil.prepareContainer(container);
 		JVMUtil.prepareContainer(container);
 		CDONet4jServerUtil.prepareContainer(container);
@@ -95,6 +110,9 @@ final class CdoTestServer implements AutoCloseable {
 			Map<String, String> props = new java.util.HashMap<>(Map.of(IRepository.Props.OVERRIDE_UUID, repository,
 					IRepository.Props.SUPPORTING_AUDITS, String.valueOf(history || workspaces),
 					IRepository.Props.SUPPORTING_BRANCHES, String.valueOf(history || workspaces)));
+			if (keepingReferences) {
+				props.put(IRepository.Props.ENSURE_REFERENTIAL_INTEGRITY, "true");
+			}
 			if (workspaces) {
 				props.put(IRepository.Props.ID_GENERATION_LOCATION, "CLIENT");
 			}
@@ -134,6 +152,30 @@ final class CdoTestServer implements AutoCloseable {
 		CdoDocumentEngine engine = new CdoDocumentEngine(() -> engines, JVM);
 		engines.register(engine, "cdo");
 		return engine;
+	}
+
+	/** Lets {@code user} read the repository and change nothing in it. */
+	void allowOnlyReading(String repository, String user) {
+		((InternalRepository) CDOServerUtil.getRepository(container, repository)).getSessionManager()
+				.setPermissionManager(new IPermissionManager() {
+					@Override
+					public CDOPermission getPermission(CDORevision revision, CDOBranchPoint securityContext,
+							ISession session) {
+						return user.equals(session.getUserID()) ? CDOPermission.READ : CDOPermission.WRITE;
+					}
+
+					@Override
+					@Deprecated
+					public CDOPermission getPermission(CDORevision revision, CDOBranchPoint securityContext,
+							String userID) {
+						return user.equals(userID) ? CDOPermission.READ : CDOPermission.WRITE;
+					}
+
+					@Override
+					public boolean hasAnyRule(ISession session, java.util.Set<? extends Object> rules) {
+						return false;
+					}
+				});
 	}
 
 	/** Drops every client's connection and accepts no new ones, keeping the repositories (EDOC-602). */

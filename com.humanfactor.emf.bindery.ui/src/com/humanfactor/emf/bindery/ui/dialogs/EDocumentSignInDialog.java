@@ -26,7 +26,7 @@ import com.humanfactor.emf.bindery.ui.EDocumentSignIn.Answer;
 
 /**
  * Sign in to a shared engine's server (SH-07): the engine's message, such as "Sign in to
- * models.example.com to open Orders.", a user name, a password, and Remember password, cleared by default.
+ * models.example.com to use Orders.", a user name, a password, and Remember password, cleared by default.
  * The buttons are Sign In and Cancel.
  */
 public class EDocumentSignInDialog extends Dialog {

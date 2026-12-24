@@ -393,6 +393,38 @@ Commit, Update, Sync and Checkout connect to the server for the action and disco
 
 **Client library.** The offline bundle requires CDO's workspace, server and DB store bundles and H2, all from the Eclipse 2025-09 release, which online-only applications don't need. Its tests start a CDO server in process, set up for offline work, and connect to it over Net4j's JVM transport.
 
+## Administering stored documents
+
+`EDocumentEngine.getAdministration()` returns an `EDocumentAdministration` on Vellum, EMFStore and CDO, and null on XMI, whose documents are ordinary files. It works on documents without opening them. Access control (ADM-03) isn't built yet; [07-admin.md](07-admin.md) has its design and the reasons behind this one.
+
+| ID | Requirement |
+| --- | --- |
+| ADM-01 | Reports a stored document's details, such as when and by whom it was last changed, without opening it. |
+| ADM-02 | Deletes a stored document for everyone, only after the caller confirms. |
+| ADM-04 | Relies on the server's own permissions, and reports a refusal as EDOC-502. |
+
+**Every call** takes a document's URI and the options of Open; a server, repository or folder fails with EDOC-102, and a document the server doesn't have with EDOC-101. It signs in as Open does (SH-07), and needs the server: without it, it fails with EDOC-601 and nothing is queued.
+
+**Details (ADM-01).** `getDetails(uri, options, monitor)` returns an `EDocumentDetails`. Any value but the URI may be null.
+
+| Value | Vellum | EMFStore | CDO |
+| --- | --- | --- | --- |
+| `lastChanged`, `lastChangedBy` | The newest version on `main`, and the user the server signed in for it, or the author it names if none was recorded. Vellum sends the whole version list to answer this | The newest version and its author | Null: finding the last commit that touched a document may mean searching the repository's commits |
+| `metamodel` | The one recorded with the newest version, or null if none was | Null: finding it means fetching the project | The root element's package |
+
+**Deleting (ADM-02).** `delete(uri, options, monitor)` deletes the document for everyone. It can't be undone from Bindery.
+
+1. A document open in the engine fails with EDOC-105, also if it was opened while the handler was asked.
+2. The engine asks the warning handler with EDOC-110. Without a handler, nothing is deleted.
+3. It deletes the document on the server. A refusal for want of access is EDOC-502, with "administrator" as its `{permission}`, or "write" on CDO; any other is EDOC-111.
+4. It removes this user's local copy, with the attachment content kept beside it. A copy with uncommitted changes stays, and still opens.
+
+Other users aren't asked, because no server says who has a copy.
+
+- **Vellum and EMFStore.** Only an administrator of the project may delete it, or on EMFStore one of the server. Other users' copies stay on their machines, and an open document stays open with its changes: Commit, Update and Sync fail with EDOC-101, and Save On... keeps the work elsewhere. EMFStore's server refuses an ordinary user's call on a project it no longer has as it refuses one without access, so the engine reports EDOC-101 for a project the server doesn't list for the user. When a project administrator who isn't a server administrator deletes an EMFStore project, its files stay on the server's disk.
+- **CDO.** Anyone who may write the document may delete it. It is deleted on `MAIN`; other branches, and past states in a repository with audits, keep it. The call always works on the server, whatever `OPTION_OFFLINE` says. Offline copies hold a whole repository, so they stay, and Update brings the deletion in. An open document is emptied at once (Deleted by another user, above). A lock another user holds in the document fails with EDOC-704. Deleting loads the whole document first. Attachment content stays in `.bindery`, because other documents may use it.
+- **References from other CDO documents.** A repository with `ensureReferentialIntegrity` refuses to delete a document others refer to. In any repository, CDO refuses if another document's reference to it is two-way (has an opposite). Both are EDOC-111. Other references break: CDO shows each as a stale reference when it is followed.
+
 ## Closing with unsaved changes
 
 Close never discards changes silently. When a document has unsaved changes, Close asks the user to Save, Discard, or Cancel, and each engine carries out the choice as below.
@@ -421,6 +453,7 @@ Close never discards changes silently. When a document has unsaved changes, Clos
 | Conflict handling | None | Merge after the fact | Merge after the fact | Merge after the fact | Refused at commit |
 | Blobs and images | Yes | Yes | Yes | Yes | Yes |
 | Removing unused attachment content | Yes | Yes; frees no server storage while history keeps it | Not yet | No | No |
+| Details and deletion of stored documents (ADM-01, ADM-02) | No | Yes | Yes | On the server, through the online mode | Yes; not who changed it last |
 | Version history | No | Yes, up to the local copy's version, with past versions checked out read-only (ON-06) | Yes, up to the local copy's version, with past versions fetched read-only (ON-06) | On the server, through the online mode | Yes, through audit views (ON-06) |
 | Branches | No | Not specified | Not specified | `MAIN` only | Yes (ON-06) |
 | Queries run on the server | No | Not specified | No | No | Yes, in OCL (ON-05) |

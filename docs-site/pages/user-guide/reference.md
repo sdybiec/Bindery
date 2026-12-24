@@ -32,6 +32,7 @@ More: the specification's [icon set](../../../docs/spec/04-icons.md); [Errors an
 | **103 / 105** | Existing target: use a new name or explicitly replace. Already open: Open gives you the open document and its editor; New or Save On... to an open address fails, so close that document or choose another address. |
 | **106 / 107** | CDO branch not found, or a branch of that name exists. Choose another branch or name. |
 | **108 / 109** | No local copy: check it out while connected. CDO offline unavailable: ask the administrator for the required setup, or open online. |
+| **110 / 111** | Deleting a stored document: confirm that it goes for everyone. Not deleted: the server refused; on CDO, first remove the references other documents have to it. |
 | **201–204** | Install the metamodel, review the upgrade, diagnose the migration failure, or update the application for a newer model. |
 | **301–305** | Unreadable, missing root, unresolved references, missing partition or attachment. Restore matching files or content; do not overwrite an incomplete copy. |
 | **306** | CDO query failed; correct the expression or check the server's query handler. |

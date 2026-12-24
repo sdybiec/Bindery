@@ -160,6 +160,42 @@
       "recovery": "Open it online, or ask {server}'s administrator to set it up for offline work"
     },
     {
+      "code": "EDOC-110",
+      "constant": "DELETE_DOCUMENT",
+      "name": "Delete document",
+      "category": "Location and identity",
+      "severity": "warning",
+      "engines": [
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} will be deleted from {server} for everyone. This can't be undone.",
+      "placeholders": [
+        "server",
+        "uri"
+      ],
+      "recovery": "Delete it, or cancel"
+    },
+    {
+      "code": "EDOC-111",
+      "constant": "NOT_DELETED",
+      "name": "Not deleted",
+      "category": "Location and identity",
+      "severity": "error",
+      "engines": [
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} could not be deleted: {detail}.",
+      "placeholders": [
+        "detail",
+        "uri"
+      ],
+      "recovery": "Fix the cause, then delete it again"
+    },
+    {
       "code": "EDOC-201",
       "constant": "UNKNOWN_CONTENT_TYPE",
       "name": "Unknown content type",
@@ -478,7 +514,7 @@
         "emfstore",
         "cdo"
       ],
-      "message": "Sign in to {server} to open {uri}.",
+      "message": "Sign in to {server} to use {uri}.",
       "placeholders": [
         "server",
         "uri"

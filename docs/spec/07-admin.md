@@ -110,7 +110,7 @@ There is no size: neither Vellum nor CDO keeps one, and measuring means reading 
 2. The engine checks that the document exists and signs in if needed.
 3. It asks the warning handler with **EDOC-110**. Without a handler, the call is cancelled, as with every warning, so a script can't delete by accident.
 4. It deletes the document on the server. Vellum's own confirmation, the project's name, is filled in by the engine.
-5. It removes this user's local copy, unless the copy has uncommitted changes (decisions 1 and 2). Such a copy is kept, and the user can open it and save it elsewhere with Save On.... On Vellum that needs the first fix under "Fix first".
+5. It removes this user's local copy, unless the copy has uncommitted changes (decisions 1 and 2). Such a copy is kept, and the user can open it and save it elsewhere with Save On.... On Vellum that works only without the server for now, so the engine must also let the copy open when its project is gone ("Fix first", 2).
 
 **It can't be undone** from Bindery on any engine. Only a server backup brings a document back. The first version doesn't offer to export the history before deleting (decision 5).
 
@@ -174,13 +174,13 @@ Run in December 2026 against Vellum 1.3.1, EMFStore 2.0.0 and CDO servers in the
 
 ### Fix first
 
-1. **Vellum copies with uncommitted changes.** When the server no longer has a copy's history, Open must not replace the copy without saying so. Vellum's `resume` checks the project out afresh and returns the reason, which the engine ignores. This is a defect today, without any administration: a project deleted by another tool, or a server restored from an older backup, can cause it.
-2. **Vellum's missing project.** Open, Update, Commit and Sync must report EDOC-101 when the project is gone, instead of EDOC-301 or EDOC-401.
+1. **Vellum copies with uncommitted changes.** Fixed: Open now fails with EDOC-705 and leaves the copy as it was, instead of replacing it (02-engines.md, Vellum engine, Actions). The table shows the behavior before the fix. To reach the changes, the user still has to open the copy without the server.
+2. **Vellum's missing project.** Open, Update, Commit and Sync must report EDOC-101 when the project is gone, instead of EDOC-301 or EDOC-401, and a copy with uncommitted changes must still open.
 3. **CDO's emptied document.** An open document that was deleted must tell its listeners, and Save must fail with EDOC-101, instead of EDOC-701 naming a conflict.
 
 ## Order of work
 
-1. Make the three fixes under "Fix first", each with a test. The first doesn't wait for anything else here.
+1. Make the three fixes under "Fix first", each with a test. The first is done.
 2. Build details and deletion in the core and the three engines, checked by one contract test that every engine runs. The same pull request moves ADM-01, ADM-02 and ADM-04 into 02-engines.md, with a capability matrix row, and EDOC-110 and EDOC-111 into 03-errors.md.
 3. Make the access calls public in the EMFStore fork, and release it.
 4. Build access on Vellum and EMFStore, moving ADM-03 and its codes into the spec.

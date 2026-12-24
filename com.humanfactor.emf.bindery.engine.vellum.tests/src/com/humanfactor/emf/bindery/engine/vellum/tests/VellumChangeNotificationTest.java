@@ -178,6 +178,101 @@ class VellumChangeNotificationTest {
 	}
 
 	@Test
+	void theDocumentsOwnCommitAfterTheConnectionDroppedDoesNotMakeItOutOfDate() throws Exception {
+		try (Relay relay = new Relay(server.repositoryPort())) {
+			URI through = URI.createURI("vellum://localhost:" + relay.port() + "/" + project + "/" + project);
+			VellumDocument mine = (VellumDocument) engine.create(through, tracker("Orders", "One"), signedIn(), null);
+			theyCommit("Theirs");
+			assertTrue(within(mine::isOutOfDate));
+			mine.update(null, null);
+			assertFalse(mine.isOutOfDate());
+
+			// The stream that would announce the commit is gone, and what it announced last is now an older version.
+			relay.setUp(false);
+			Thread.sleep(3_000); // the stream tries again, fails, and waits longer before the next try
+			relay.setUp(true);
+			add(mine, issue("Mine"));
+			mine.commit(null, null);
+
+			assertFalse(mine.isOutOfDate());
+		}
+	}
+
+	/** Passes connections on to the server, and can drop them, as a lost network does. */
+	private static final class Relay implements AutoCloseable {
+
+		private final java.net.ServerSocket listening = new java.net.ServerSocket(0, 50,
+				java.net.InetAddress.getLoopbackAddress());
+		private final List<java.net.Socket> sockets = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+		private volatile boolean up = true;
+
+		Relay(int port) throws java.io.IOException {
+			Thread.ofVirtual().start(() -> {
+				while (!listening.isClosed()) {
+					try {
+						java.net.Socket from = listening.accept();
+						if (!up) {
+							shut(from);
+							continue;
+						}
+						java.net.Socket to = new java.net.Socket(java.net.InetAddress.getLoopbackAddress(), port);
+						sockets.add(from);
+						sockets.add(to);
+						Thread.ofVirtual().start(() -> pass(from, to));
+						Thread.ofVirtual().start(() -> pass(to, from));
+					} catch (java.io.IOException e) {
+						// closed, or the server refused: take the next one
+					}
+				}
+			});
+		}
+
+		int port() {
+			return listening.getLocalPort();
+		}
+
+		void setUp(boolean up) {
+			this.up = up;
+			if (!up) {
+				drop();
+			}
+		}
+
+		private void drop() {
+			for (java.net.Socket socket : sockets) {
+				shut(socket);
+			}
+			sockets.clear();
+		}
+
+		private static void pass(java.net.Socket from, java.net.Socket to) {
+			try {
+				from.getInputStream().transferTo(to.getOutputStream());
+			} catch (java.io.IOException e) {
+				// dropped
+			} finally {
+				shut(from);
+				shut(to);
+			}
+		}
+
+		private static void shut(java.net.Socket socket) {
+			try {
+				socket.close();
+			} catch (java.io.IOException e) {
+				// already closed
+			}
+		}
+
+		@Override
+		public void close() throws java.io.IOException {
+			listening.close();
+			drop();
+		}
+	}
+
+	@Test
 	void aVersionCommittedWhileTheDocumentWasClosedShowsOnOpen() throws Exception {
 		// A copy with saved changes not yet committed opens as saved, without others' versions (a clean one is
 		// caught up on Open), so only the server's head, asked once the stream connects, can tell.

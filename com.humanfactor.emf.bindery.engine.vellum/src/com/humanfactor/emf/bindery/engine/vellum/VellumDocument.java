@@ -959,14 +959,23 @@ public final class VellumDocument implements EDocument {
 	 * the document's own Commit doesn't make it out of date (SPI-11).
 	 */
 	private <T> T onServer(Supplier<T> call) {
+		VersionId base;
+		long before;
 		synchronized (this) {
 			acting++;
+			base = handle.baseVersion();
+			before = announcements;
 		}
 		try {
 			return call.get();
 		} finally {
 			synchronized (this) {
 				acting--;
+				if (announced != null && announcements == before && !Objects.equals(base, handle.baseVersion())) {
+					// The local copy moved past what was announced earlier, and nothing was announced since, as
+					// when the stream has dropped: the earlier announcement no longer says anything newer exists.
+					announced = handle.baseVersion();
+				}
 			}
 			settleOutOfDate();
 		}

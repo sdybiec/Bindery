@@ -1,6 +1,6 @@
 # Administration
 
-**Status: proposed.** Nothing on this page is built. It proposes four requirements, ADM-01 to ADM-04, five error codes and an API. None of them enters [02-engines.md](02-engines.md), [03-errors.md](03-errors.md) or `errors.json` until the design is agreed. "Decisions to make", at the end, lists what is still open.
+**Status: design agreed, not built.** This page describes four requirements, ADM-01 to ADM-04, five error codes and an API. They enter [02-engines.md](02-engines.md), [03-errors.md](03-errors.md) and `errors.json` in the pull requests that build them, so those files keep describing what Bindery does. "Decisions", at the end, lists what was settled, and "What the prototypes showed" what must be fixed first.
 
 People who look after shared documents need to delete the ones nobody uses, see who changed a document last, and decide who may read and change it. Bindery offers none of this today: `EDocumentNamespace` (SPI-01) only lists documents and says whether one exists. This page proposes a small, optional SPI for it.
 
@@ -49,7 +49,7 @@ Checked against Vellum 1.3.1, the EMFStore fork's 2.0.0 bundles, and CDO's bundl
 
 A project's own administrators can do all of this with their ordinary sign-in. So the SPI needs no separate operator account, and never asks for one.
 
-XMI is left out: its documents are files, and the operating system already deletes them and controls access. The CDO engine's offline mode is left out too, because administration needs the server.
+XMI is left out (decision 3): its documents are files, and the operating system already deletes them and controls access. The CDO engine's offline mode is left out too, because administration needs the server.
 
 ## The API
 
@@ -110,18 +110,22 @@ There is no size: neither Vellum nor CDO keeps one, and measuring means reading 
 2. The engine checks that the document exists and signs in if needed.
 3. It asks the warning handler with **EDOC-110**. Without a handler, the call is cancelled, as with every warning, so a script can't delete by accident.
 4. It deletes the document on the server. Vellum's own confirmation, the project's name, is filled in by the engine.
-5. It removes this user's local copy, unless the copy has uncommitted changes. Such a copy is kept, and can still be opened offline and saved elsewhere with Save On....
+5. It removes this user's local copy, unless the copy has uncommitted changes (decisions 1 and 2). Such a copy is kept, and the user can open it and save it elsewhere with Save On.... On Vellum that works only without the server for now, so the engine must also let the copy open when its project is gone ("Fix first", 2).
 
-**It can't be undone** from Bindery on any engine. Only a server backup brings a document back.
+**It can't be undone** from Bindery on any engine. Only a server backup brings a document back. The first version doesn't offer to export the history before deleting (decision 5).
 
-**Other users** aren't asked, because no server says who has a local copy. Their copies stay on their machines. Their next Update, Commit or Sync should fail with EDOC-101, keeping their changes, and Save On... still works. If someone shares a new document at the same address, an old copy must be refused with EDOC-705, never merged into it.
+**Other users** aren't asked, because no server says who has a local copy.
+
+- **Vellum and EMFStore.** Their copies stay on their machines, and an open document stays open with its changes. Their next Update or Sync, or a Commit with changes, fails with EDOC-101 and sends nothing. The model is still whole, so Save On... to another address should keep their work; the prototype didn't run it.
+- **CDO.** The deletion reaches an open document at once and empties it, so the user can't reach unsaved changes to it any more. EDOC-110 can't say whether anyone has it open. An application should warn that others may.
+- **A new document at the same address.** An EMFStore address names a project's own ID, so it is never reused. A Vellum address can be. An old Vellum copy must then be refused with EDOC-705, never merged into the new document or replaced by it.
 
 **EMFStore's files.** When a project administrator who isn't a server administrator deletes a project, EMFStore's client asks the server to keep the project's files. The document is gone for users, but its content stays on the server's disk until an operator removes it. The operator page should say so, because someone who deletes a document for privacy would expect otherwise.
 
 **CDO.**
 
 - Attachment content stays in the repository's `.bindery` folder, because other documents may use it.
-- A repository can be set up to refuse deleting something that others still refer to (`ensureReferentialIntegrity`). That refusal is EDOC-111. In other repositories, references from other documents break, and show up as EDOC-303 when those documents open.
+- A repository can be set up to refuse deleting something that others still refer to (`ensureReferentialIntegrity`). That refusal is EDOC-111. In other repositories, references from other documents break. CDO shows each as a stale reference when it is followed, and opening the document reports nothing.
 
 ## Access (ADM-03)
 
@@ -153,29 +157,43 @@ EDOC-502 covers a refusal by the server, with "administrator" or, on CDO, "write
 
 The SPI ships without one. An application can call it from its own commands. If Bindery adds a UI later, it belongs in a bundle of its own, `com.humanfactor.emf.bindery.admin.ui`, outside the feature, so that ordinary users don't get it by default. Its delete dialog should ask the user to type the document's name.
 
-## Prototype first
+## What the prototypes showed
 
-These decide details above and are not yet known:
+Run in December 2026 against Vellum 1.3.1, EMFStore 2.0.0 and CDO servers in the test JVM, deleting a document that another client had open or had a local copy of.
 
-1. **Deleted while open elsewhere.** What a Vellum, EMFStore and CDO client sees when another user deletes the document it has open, or holds a local copy of.
-2. **Same address again.** Whether EMFStore and Vellum both refuse an old copy after a new document takes a deleted one's address.
-3. **CDO's cost.** What deleting a very large resource costs, since CDO may need to load it to detach its contents.
+| Another user's document | Vellum | EMFStore | CDO, online |
+| --- | --- | --- | --- |
+| Open, no changes | Stays open. Update fails with EDOC-301, Sync with EDOC-401. | Stays open. Update and Sync fail with EDOC-101. | Stays open, but empty: no root element |
+| Open, with changes | Changes kept. Update fails with EDOC-301, Commit and Sync with EDOC-401. | Changes kept. Update, Commit and Sync fail with EDOC-101. | Emptied, and the changes can't be reached. Save fails with EDOC-701. |
+| Closed, with saved, uncommitted changes | Doesn't open: EDOC-301. The files stay on disk. | Opens with its changes | Not applicable |
+| The same, with a new document at the address | **Opens the new document, without the changes and without saying so. The next Save overwrites them on disk.** | Not applicable | Not applicable |
+
+- **Out of date** isn't shown on Vellum or EMFStore when the document is gone.
+- **CDO's cost.** Deleting loads every element of the document into the client: 1,000 elements took 0.3 seconds, 10,000 took 0.9 and 40,000 took 3.0, with server and client in one JVM. A very large document needs progress, and memory for all of it.
+- **Vellum's grants.** Granting to a user who doesn't exist succeeds, and removing or demoting the last administrator is refused, as this page describes.
+
+### Fix first
+
+1. **Vellum copies with uncommitted changes.** Fixed: Open now fails with EDOC-705 and leaves the copy as it was, instead of replacing it (02-engines.md, Vellum engine, Actions). The table shows the behavior before the fix. To reach the changes, the user still has to open the copy without the server.
+2. **Vellum's missing project.** Open, Update, Commit and Sync must report EDOC-101 when the project is gone, instead of EDOC-301 or EDOC-401, and a copy with uncommitted changes must still open.
+3. **CDO's emptied document.** An open document that was deleted must tell its listeners, and Save must fail with EDOC-101, instead of EDOC-701 naming a conflict.
 
 ## Order of work
 
-1. Agree this page. Move ADM-01, ADM-02 and ADM-04 into 02-engines.md with a capability matrix row, and EDOC-110 and EDOC-111 into 03-errors.md.
-2. Run the prototypes above, and correct this page where they disagree with it.
-3. Build details and deletion in the core and the three engines, checked by one contract test that every engine runs.
-4. Make the access calls public in the EMFStore fork, and release it.
-5. Move ADM-03 and its codes into the spec, then build access on Vellum and EMFStore.
-6. Decide on a UI, a command-line tool and the browser once an application uses the SPI.
+1. Make the three fixes under "Fix first", each with a test. The first is done.
+2. Build details and deletion in the core and the three engines, checked by one contract test that every engine runs. The same pull request moves ADM-01, ADM-02 and ADM-04 into 02-engines.md, with a capability matrix row, and EDOC-110 and EDOC-111 into 03-errors.md.
+3. Make the access calls public in the EMFStore fork, and release it.
+4. Build access on Vellum and EMFStore, moving ADM-03 and its codes into the spec.
+5. Decide on a UI, a command-line tool and the browser once an application uses the SPI.
 
 The operator runbooks can start at any time.
 
-## Decisions to make
+## Decisions
 
-1. **Whether deletion removes the user's own local copy.** As proposed, it does unless the copy has uncommitted changes. The alternative is to always keep it, which is safer but leaves copies of documents that no longer exist.
-2. **Whether to refuse deletion while this user has uncommitted changes.** As proposed, the document is deleted and the copy is kept. The alternative is to stop and ask them to commit or discard first.
-3. **Whether XMI documents can be deleted too.** Leaving XMI out is simplest. Including it would help applications whose documents have a sibling attachments folder or partitions, which are easy to leave behind when deleting by hand.
-4. **Whether CDO gets access control.** It would need CDO's security bundles and a security manager set up in every repository. Leaving it out is proposed until an application asks.
-5. **Whether EDOC-110 is enough for documents with history.** An alternative is to offer to export the history first. Vellum's client has a public call for it.
+Settled in December 2026:
+
+1. **Deletion removes the user's own local copy,** unless it has uncommitted changes. Always keeping it would leave copies of documents that no longer exist.
+2. **Uncommitted changes don't block a deletion.** The document is deleted and the local copy is kept.
+3. **XMI documents can't be deleted through Bindery.** They are ordinary files.
+4. **CDO gets no access control** until an application needs it. It would need CDO's security bundles and a security manager set up in every repository.
+5. **The first version doesn't offer to export the history** before deleting.

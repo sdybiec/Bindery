@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -92,6 +93,32 @@ final class VellumWorkspace {
 			return files.anyMatch(file -> file.getFileName().toString().startsWith(COPY + ".pending-"));
 		} catch (IOException e) {
 			return true; // can't tell: treat the copy as one with changes to lose
+		}
+	}
+
+	/**
+	 * Removes the local copy of {@code address}'s project, whose document was deleted from the server (ADM-02), with
+	 * the attachment content kept beside it. A copy with changes the server never got stays, as does one that can't
+	 * be read or was never shared. A file that can't be removed is left, without failing: the record goes first, so
+	 * what remains isn't taken for a copy.
+	 */
+	void removeCommitted(VellumAddress address) {
+		try {
+			Optional<Kept> kept = find(address);
+			if (kept.isEmpty() || kept.get().copy().version() == null || hasUncommitted(address)) {
+				return;
+			}
+			Path folder = folder(address);
+			Files.delete(folder.resolve(RECORD));
+			List<Path> files;
+			try (Stream<Path> walk = Files.walk(folder)) {
+				files = walk.sorted(Comparator.reverseOrder()).toList();
+			}
+			for (Path file : files) {
+				Files.deleteIfExists(file);
+			}
+		} catch (IOException | UncheckedIOException e) {
+			// The document is gone from the server all the same.
 		}
 	}
 

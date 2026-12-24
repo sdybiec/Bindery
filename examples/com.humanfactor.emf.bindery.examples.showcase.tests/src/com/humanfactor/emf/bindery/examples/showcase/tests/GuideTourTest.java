@@ -36,6 +36,9 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import com.humanfactor.emf.bindery.core.EDocument;
+import com.humanfactor.emf.bindery.core.EDocumentEngine;
+import com.humanfactor.emf.bindery.core.EDocumentDetails;
+import com.humanfactor.emf.bindery.core.EDocumentAdministration;
 import com.humanfactor.emf.bindery.core.EDocument.UnsavedChanges;
 import com.humanfactor.emf.bindery.core.EDocumentAttachment;
 import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
@@ -278,5 +281,30 @@ class GuideTourTest {
 		copy.close(UnsavedChanges.DISCARD, Map.of(), monitor);
 		assertEquals(1, asked.size());
 		assertTrue(asked.get(0).startsWith("XMI can't keep the version history of "), asked.get(0));
+	}
+
+	@Test
+	void adm02_aStoredDocumentIsDeletedAfterAsking() throws Exception {
+		URI uri = DemoServer.VELLUM.newDocument("retired-" + System.nanoTime());
+		EDocumentEngines.getDefault().create(uri, LibraryFactory.eINSTANCE.createLibrary(), demoSignIn(), monitor)
+				.close(UnsavedChanges.DISCARD, Map.of(), monitor);
+		List<String> shown = new ArrayList<>();
+
+		// docs:start administration
+		EDocumentEngine engine = EDocumentEngines.getDefault().getEngine(uri);
+		EDocumentAdministration administration = engine.getAdministration();
+		if (administration != null) { // null on XMI
+			Map<String, Object> options = new HashMap<>(demoSignIn());
+			EDocumentDetails details = administration.getDetails(uri, options, monitor);
+			options.put(EDocument.OPTION_WARNING_HANDLER, (EDocumentWarningHandler) warning -> {
+				// EDOC-110. Ask the user here: without this handler nothing is deleted.
+				shown.add(warning.getMessage() + " Last changed by " + details.lastChangedBy());
+				return EDocumentWarningHandler.Decision.CONTINUE;
+			});
+			administration.delete(uri, options, monitor);
+		}
+		// docs:end administration
+		assertEquals(1, shown.size());
+		assertFalse(engine.getNamespace().exists(uri));
 	}
 }

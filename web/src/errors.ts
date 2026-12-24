@@ -23,6 +23,8 @@ export type EDocumentCode =
   | "EDOC-107"
   | "EDOC-108"
   | "EDOC-109"
+  | "EDOC-110"
+  | "EDOC-111"
   | "EDOC-201"
   | "EDOC-202"
   | "EDOC-203"
@@ -177,6 +179,28 @@ export const EDocumentError = {
     message: "{uri} can't be opened offline.",
     recovery: "Open it online, or ask {server}'s administrator to set it up for offline work",
     placeholders: ["server", "uri"],
+  },
+  DELETE_DOCUMENT: {
+    code: "EDOC-110",
+    constant: "DELETE_DOCUMENT",
+    name: "Delete document",
+    category: "Location and identity",
+    severity: "warning",
+    engines: ["vellum", "emfstore", "cdo"],
+    message: "{uri} will be deleted from {server} for everyone. This can't be undone.",
+    recovery: "Delete it, or cancel",
+    placeholders: ["server", "uri"],
+  },
+  NOT_DELETED: {
+    code: "EDOC-111",
+    constant: "NOT_DELETED",
+    name: "Not deleted",
+    category: "Location and identity",
+    severity: "error",
+    engines: ["vellum", "emfstore", "cdo"],
+    message: "{uri} could not be deleted: {detail}.",
+    recovery: "Fix the cause, then delete it again",
+    placeholders: ["detail", "uri"],
   },
   UNKNOWN_CONTENT_TYPE: {
     code: "EDOC-201",
@@ -372,7 +396,7 @@ export const EDocumentError = {
     category: "Access",
     severity: "error",
     engines: ["vellum", "emfstore", "cdo"],
-    message: "Sign in to {server} to open {uri}.",
+    message: "Sign in to {server} to use {uri}.",
     recovery: "Sign in",
     placeholders: ["server", "uri"],
   },

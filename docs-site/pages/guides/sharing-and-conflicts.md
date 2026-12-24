@@ -40,6 +40,39 @@ On an online CDO document, Commit is the same as Save, `update` does nothing and
 
 By default Open checks a document out when there is no local copy, and New shares the new document, so most applications need no Checkout or Share commands. To make either step the user's own, set `OPTION_CHECKOUT_ON_OPEN` or `OPTION_SHARE_ON_NEW` to `false` on `VellumDocumentEngine` or `EmfStoreDocumentEngine` (CDO offline mode has `CdoDocumentEngine.OPTION_CHECKOUT_ON_OPEN`). Open of a document with no local copy then fails with [EDOC-108](../reference/errors.md#edoc-108).
 
+## Details and deletion of stored documents (ADM-01, ADM-02)
+
+`EDocumentEngine.getAdministration()` works on documents without opening them. Vellum, EMFStore and CDO have it; XMI returns `null`, because its documents are ordinary files.
+
+<!-- source: examples/com.humanfactor.emf.bindery.examples.showcase.tests/src/com/humanfactor/emf/bindery/examples/showcase/tests/GuideTourTest.java#administration -->
+```java
+EDocumentEngine engine = EDocumentEngines.getDefault().getEngine(uri);
+EDocumentAdministration administration = engine.getAdministration();
+if (administration != null) { // null on XMI
+    Map<String, Object> options = new HashMap<>(demoSignIn());
+    EDocumentDetails details = administration.getDetails(uri, options, monitor);
+    options.put(EDocument.OPTION_WARNING_HANDLER, (EDocumentWarningHandler) warning -> {
+        // EDOC-110. Ask the user here: without this handler nothing is deleted.
+        shown.add(warning.getMessage() + " Last changed by " + details.lastChangedBy());
+        return EDocumentWarningHandler.Decision.CONTINUE;
+    });
+    administration.delete(uri, options, monitor);
+}
+```
+
+`getDetails` returns when and by whom the document was last changed, and its metamodel. CDO can't say who changed a document last, and EMFStore can't name the metamodel; those values are `null`.
+
+`delete` deletes the document on the server **for everyone, and Bindery can't undo it**:
+
+- It asks the warning handler first ([EDOC-110](../reference/errors.md#edoc-110)). Without a handler, nothing is deleted.
+- A document open in the application isn't deleted ([EDOC-105](../reference/errors.md#edoc-105)); close it first.
+- On Vellum and EMFStore only an administrator of the project may delete it; on CDO, anyone who may write it. Others get [EDOC-502](../reference/errors.md#edoc-502).
+- Your own local copy goes too, unless it has uncommitted changes. Then it stays, and still opens.
+- Other users' local copies stay. Their next Commit, Update or Sync fails with [EDOC-101](../reference/errors.md#edoc-101), and Save On... keeps their work elsewhere. An open online CDO document is emptied at once, and its uncommitted changes are lost.
+- On CDO, a lock another user holds in the document fails with [EDOC-704](../reference/errors.md#edoc-704), and references from other documents can stop the deletion ([EDOC-111](../reference/errors.md#edoc-111)).
+
+Both calls need the server, and fail with [EDOC-601](../reference/errors.md#edoc-601) without it.
+
 ## Element states (SH-08)
 
 `EDocument.getObjectState(element)` returns an `EDocumentObjectState`, which editors show as element overlays:

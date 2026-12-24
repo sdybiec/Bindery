@@ -53,6 +53,7 @@ failures without Bindery's dialogs logs them with `EDocumentDialogs.log`. A few 
 | [EDOC-101](../reference/errors.md#edoc-101) Not found | The document, project or resource doesn't exist, or was renamed | The namespace browser; on EMFStore, the project's global ID |
 | [EDOC-108](../reference/errors.md#edoc-108) No local copy | Checking out on Open is off, and this machine has no local copy | The user runs Checkout |
 | [EDOC-109](../reference/errors.md#edoc-109) Offline unavailable | The CDO offline fragment isn't installed, the repository isn't set up for offline work, a branch other than `MAIN` was asked for, or the document needs an upgrade | [Run a CDO server](cdo-server.md#repository-settings) |
+| [EDOC-111](../reference/errors.md#edoc-111) Not deleted | The server refused to delete the document. On CDO, other documents refer to its elements: the repository has `ensureReferentialIntegrity`, or the reference is two-way | Remove the references from the other documents, then delete again |
 | [EDOC-201](../reference/errors.md#edoc-201) Unknown content type | The document's metamodel isn't installed in the application | The metamodel bundle and its version |
 | [EDOC-204](../reference/errors.md#edoc-204) Newer version | Someone saved the document with a newer application | Every user runs the same application version; see [Upgrades](upgrades.md) |
 
@@ -61,7 +62,7 @@ failures without Bindery's dialogs logs them with `EDocumentDialogs.log`. A few 
 | Code | Likely cause | Check |
 | --- | --- | --- |
 | [EDOC-501](../reference/errors.md#edoc-501) Sign-in needed | The sign-in was refused three times or cancelled, or the application passed no credential provider | The user's account on the server; that the application passes `OPTION_CREDENTIAL_PROVIDER` |
-| [EDOC-502](../reference/errors.md#edoc-502) Access denied | The user has no read or write access to the project or file | Vellum project roles, EMFStore access control, file permissions |
+| [EDOC-502](../reference/errors.md#edoc-502) Access denied | The user has no read or write access to the project or file, or isn't an administrator of the project they want to delete | Vellum project roles, EMFStore access control, file permissions |
 | [EDOC-503](../reference/errors.md#edoc-503) Session expired | The server ended the session | Nothing, usually: the next action signs in again |
 
 ### Connection: 6xx

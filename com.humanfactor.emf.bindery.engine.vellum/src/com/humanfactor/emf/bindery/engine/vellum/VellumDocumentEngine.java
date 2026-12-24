@@ -33,6 +33,7 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 
+import com.humanfactor.emf.bindery.core.EDocumentAdministration;
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentAttachments;
 import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
@@ -127,6 +128,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	/** The credential provider New or Open last gave, for the namespace, whose calls take no options. */
 	private EDocumentCredentialProvider lastProvider;
 	private final VellumNamespace namespace = new VellumNamespace(this);
+	private final VellumAdministration administration = new VellumAdministration(this);
 	private boolean checkoutOnOpen = true;
 	private final Supplier<XmiUpgrading> upgrading;
 	private boolean shareOnNew = true;
@@ -183,6 +185,12 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	@Override
 	public EDocumentNamespace getNamespace() {
 		return namespace;
+	}
+
+	/** Details and deletion of the projects on Vellum servers (ADM-01, ADM-02). Deleting needs a project administrator. */
+	@Override
+	public EDocumentAdministration getAdministration() {
+		return administration;
 	}
 
 	/** The display name is the model's name: for now, the project ID. */

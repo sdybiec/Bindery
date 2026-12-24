@@ -74,6 +74,11 @@ is `emfstore://<host>[:port]/local/<localId>`.
 Attachments (SH-05) are files of the project, through EMFStore's file transfer, named by their SHA-256 digest.
 Bindery can't remove unused attachment content on EMFStore.
 
+When an application deletes a document ([Details and deletion](../guides/sharing-and-conflicts.md#details-and-deletion-of-stored-documents-adm-01-adm-02)), the server deletes the project. If the user
+is an administrator of that project but not of the server, the project's files stay on the server's disk. If the
+content must be gone, for example for privacy, have a server administrator do the deletion, or remove the files
+from the server yourself.
+
 EMFStore keeps a whole project in memory, on the server and the client. Update and Checkout fetch large change sets in
 pages of at most 10,000 operations. Documents too large for memory belong on Vellum or CDO.
 

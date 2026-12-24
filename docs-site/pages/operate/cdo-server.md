@@ -26,6 +26,7 @@ Which repository properties you need depends on what users do:
 | Branches (ON-06) | `supportingBranches` `true` | `getBranches()` is null; asking for a branch fails with [EDOC-106](../reference/errors.md#edoc-106) |
 | Offline mode | `idGenerationLocation` `CLIENT`, `supportingAudits` `true` and `supportingBranches` `true` | Checkout fails with [EDOC-109](../reference/errors.md#edoc-109) and changes nothing |
 | Server queries (ON-05) | CDO's OCL query handler, bundle `org.eclipse.emf.cdo.server.ocl`, on the server | Queries fail with [EDOC-306](../reference/errors.md#edoc-306) |
+| Deletion that never breaks references from other documents | `ensureReferentialIntegrity` `true` | Deleting a document leaves other documents' one-way references to it broken |
 | Sign-in (ON-08) | A user manager on the repository's session manager | The server asks for no sign-in |
 
 Offline mode needs object IDs made on the client because the local copy creates the IDs of objects added offline,

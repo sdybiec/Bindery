@@ -61,6 +61,7 @@ import org.eclipse.emf.emfstore.server.exceptions.ESNotLockOwnerException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 
+import com.humanfactor.emf.bindery.core.EDocumentAdministration;
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentAttachment;
 import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
@@ -137,6 +138,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	/** The credential provider New or Open last gave, for the namespace and polling, whose calls take no options. */
 	private EDocumentCredentialProvider lastProvider;
 	private final EmfStoreNamespace namespace = new EmfStoreNamespace(this);
+	private final EmfStoreAdministration administration = new EmfStoreAdministration(this);
 	private boolean checkoutOnOpen = true;
 	private boolean shareOnNew = true;
 	private Duration pollInterval = DEFAULT_POLL_INTERVAL;
@@ -256,6 +258,15 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	@Override
 	public EDocumentNamespace getNamespace() {
 		return namespace;
+	}
+
+	/**
+	 * Details and deletion of the projects on EMFStore servers (ADM-01, ADM-02). Deleting needs an administrator of
+	 * the project or the server; the project's files stay on the server's disk unless a server administrator deletes it.
+	 */
+	@Override
+	public EDocumentAdministration getAdministration() {
+		return administration;
 	}
 
 	/**
@@ -973,8 +984,10 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 						.toException();
 			}
 			if (t instanceof AccessControlException) {
-				return diagnostic(EDocumentError.ACCESS_DENIED, uri).value("permission", permission).cause(e)
-						.toException();
+				// To a user who isn't an administrator, the server refuses a project it no longer has.
+				return (isGone(address) ? diagnostic(EDocumentError.NOT_FOUND, uri)
+						: diagnostic(EDocumentError.ACCESS_DENIED, uri).value("permission", permission)).cause(e)
+								.toException();
 			}
 			if (t instanceof InvalidProjectIdException) {
 				return diagnostic(EDocumentError.NOT_FOUND, uri).cause(e).toException();
@@ -995,6 +1008,19 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	}
 
 	/** The engine bundle's data area, or a folder in the user's home when not running in OSGi. */
+	/** @return whether the server answers that it has no such project, or none this user may read */
+	private synchronized boolean isGone(EmfStoreAddress address) {
+		Server server = servers.get(address.serverName());
+		if (address.kind() != EmfStoreAddress.Kind.PROJECT || server == null || server.session == null) {
+			return false;
+		}
+		try {
+			return server.remoteProject(address.id()) == null;
+		} catch (ESException | RuntimeException cannotSay) {
+			return false;
+		}
+	}
+
 	private static Path bundleDataArea() {
 		org.osgi.framework.Bundle bundle = org.osgi.framework.FrameworkUtil.getBundle(EmfStoreDocumentEngine.class);
 		java.io.File data = bundle == null || bundle.getBundleContext() == null ? null

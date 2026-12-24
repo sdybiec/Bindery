@@ -1,8 +1,8 @@
 # Administration
 
-**Status: design agreed, not built.** This page describes four requirements, ADM-01 to ADM-04, five error codes and an API. They enter [02-engines.md](02-engines.md), [03-errors.md](03-errors.md) and `errors.json` in the pull requests that build them, so those files keep describing what Bindery does. "Decisions", at the end, lists what was settled, and "What the prototypes showed" what must be fixed first.
+**Status: details and deletion are built, access is not.** ADM-01, ADM-02 and ADM-04, with EDOC-110 and EDOC-111, are now in [02-engines.md](02-engines.md) (Administering stored documents) and [03-errors.md](03-errors.md), which say what Bindery does. This page keeps the reasons, and the design of access (ADM-03, EDOC-504 to EDOC-506), which enters those files in the pull request that builds it.
 
-People who look after shared documents need to delete the ones nobody uses, see who changed a document last, and decide who may read and change it. Bindery offers none of this today: `EDocumentNamespace` (SPI-01) only lists documents and says whether one exists. This page proposes a small, optional SPI for it.
+People who look after shared documents need to delete the ones nobody uses, see who changed a document last, and decide who may read and change it. `EDocumentNamespace` (SPI-01) only lists documents and says whether one exists, so a small, optional SPI covers the rest.
 
 **In short:**
 
@@ -28,7 +28,7 @@ People who look after shared documents need to delete the ones nobody uses, see 
 | Backup and restore | They cover a whole server and belong where its data is. Restoring an older state can also leave users' local copies with a different history (EDOC-705). |
 | Upgrading stored projects | Vellum and EMFStore projects are upgraded on the server (SPI-05). |
 | User accounts, passwords and groups | Accounts belong to a server, not to a document. Organizations often keep them in a directory. |
-| Quotas, audit, health and settings | Vellum has its own tools for these. No equivalent was found in EMFStore's client API or CDO's console commands. |
+| Quotas, audit, health and settings | Vellum has its own tools for these. The EMFStore fork has them after 2.0.0, not released yet: an administration interface on a port of its own, with a command line. No equivalent was found in CDO's console commands. |
 | Releasing another user's CDO lock | Found only on CDO's server console. Vellum and EMFStore documents have no element locks (ON-10). |
 | Unused CDO attachment content | Finding it means reading every document in the repository ([02-engines.md](02-engines.md), Attachments). |
 
@@ -53,7 +53,7 @@ XMI is left out (decision 3): its documents are files, and the operating system 
 
 ## The API
 
-`EDocumentEngine` would gain one method, with a default that returns null, so existing engines still compile:
+`EDocumentEngine` has one method for it, with a default that returns null, so existing engines still compile:
 
 ```java
 /** @return administration of the documents this engine stores, or null if it offers none */
@@ -116,7 +116,7 @@ There is no size: neither Vellum nor CDO keeps one, and measuring means reading 
 
 **Other users** aren't asked, because no server says who has a local copy.
 
-- **Vellum and EMFStore.** Their copies stay on their machines, and an open document stays open with its changes. Their next Update or Sync, or a Commit with changes, fails with EDOC-101 and sends nothing. The model is still whole, so Save On... to another address should keep their work; the prototype didn't run it.
+- **Vellum and EMFStore.** Their copies stay on their machines, and an open document stays open with its changes. Their next Update or Sync, or a Commit with changes, fails with EDOC-101 and sends nothing. The model is still whole, so Save On... to another address keeps their work.
 - **CDO.** The deletion reaches an open document at once and empties it, so the user can't reach unsaved changes to it any more. EDOC-110 can't say whether anyone has it open. An application should warn that others may.
 - **A new document at the same address.** An EMFStore address names a project's own ID, so it is never reused. A Vellum address can be. An old Vellum copy must then be refused with EDOC-705, never merged into the new document or replaced by it.
 
@@ -125,7 +125,7 @@ There is no size: neither Vellum nor CDO keeps one, and measuring means reading 
 **CDO.**
 
 - Attachment content stays in the repository's `.bindery` folder, because other documents may use it.
-- A repository can be set up to refuse deleting something that others still refer to (`ensureReferentialIntegrity`). That refusal is EDOC-111. In other repositories, references from other documents break. CDO shows each as a stale reference when it is followed, and opening the document reports nothing.
+- A repository can be set up to refuse deleting something that others still refer to (`ensureReferentialIntegrity`). That refusal is EDOC-111. CDO also refuses, in any repository, if the reference is two-way ([open-questions.md](open-questions.md)). In other repositories, one-way references from other documents break. CDO shows each as a stale reference when it is followed, and opening the document reports nothing.
 
 ## Access (ADM-03)
 
@@ -139,7 +139,7 @@ There is no size: neither Vellum nor CDO keeps one, and measuring means reading 
 - **Unknown users.** EMFStore only grants to users it has, and an unknown name is EDOC-505. Vellum's server doesn't check the name in the code read, so a misspelled name gets a grant nobody can use. Ordinary users can't list Vellum's accounts, so the engine can't check either.
 - **EMFStore groups and server administrators** can also have access. `getAccess` reports only roles given directly to a user, so the UI says that others may have access too.
 - **Your own access.** Administrators may lower or revoke their own role while another administrator remains.
-- **EMFStore needs a public API first.** `AdminBroker` is internal. The fork is ours to change, so the calls this page needs would be made public there, rather than having Bindery depend on internals.
+- **EMFStore needs a public API first.** `AdminBroker` is internal. The fork is ours to change, so the calls this page needs would be made public there, rather than having Bindery depend on internals. The fork's new administration interface doesn't replace them: only server administrators may change a project's roles through it, not the project's own administrators, and by default only programs on the server's machine reach it.
 
 ## Errors
 
@@ -151,7 +151,7 @@ There is no size: neither Vellum nor CDO keeps one, and measuring means reading 
 | EDOC-505 | Unknown user | Error | EMFStore | {server} has no user named {user}. | Check the name, or ask {server}'s administrator to add the user |
 | EDOC-506 | Access not changed | Error | Vellum, EMFStore | {user}'s access to {uri} could not be changed: {detail}. | Fix the cause, then try again |
 
-EDOC-502 covers a refusal by the server, with "administrator" or, on CDO, "write" as its `{permission}`. EDOC-501's message says "to open {uri}", which would be wrong here, so its wording needs to change to fit every action.
+EDOC-502 covers a refusal by the server, with "administrator" or, on CDO, "write" as its `{permission}`. EDOC-501's message said "to open {uri}", and now says "to use {uri}", to fit every action.
 
 ## User interface
 
@@ -181,8 +181,8 @@ Run in December 2026 against Vellum 1.3.1, EMFStore 2.0.0 and CDO servers in the
 ## Order of work
 
 1. Make the three fixes under "Fix first", each with a test. *Done.*
-2. Build details and deletion in the core and the three engines, checked by one contract test that every engine runs. The same pull request moves ADM-01, ADM-02 and ADM-04 into 02-engines.md, with a capability matrix row, and EDOC-110 and EDOC-111 into 03-errors.md.
-3. Make the access calls public in the EMFStore fork, and release it.
+2. Build details and deletion in the core and the three engines, checked by one contract test that every engine runs. The same pull request moves ADM-01, ADM-02 and ADM-04 into 02-engines.md, with a capability matrix row, and EDOC-110 and EDOC-111 into 03-errors.md. *Done,* without `hasAccess()` and the access methods, which come with step 4.
+3. Make the access calls public in the EMFStore fork's client, and release it. The administration interface added after 2.0.0 is for operators and isn't this.
 4. Build access on Vellum and EMFStore, moving ADM-03 and its codes into the spec.
 5. Decide on a UI, a command-line tool and the browser once an application uses the SPI.
 

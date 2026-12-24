@@ -28,6 +28,8 @@ import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
+import org.eclipse.emf.emfstore.internal.client.model.Usersession;
 import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -129,6 +131,22 @@ final class TestServer {
 			}
 		}
 		throw new AssertionError("The client doesn't know the test server");
+	}
+
+	/**
+	 * Makes the server forget every session this client holds, as when it restarts.
+	 *
+	 * @return how many there were
+	 */
+	int forgetSessions() {
+		int forgotten = 0;
+		for (Usersession session : ESWorkspaceProviderImpl.getInstance().getInternalWorkspace().getUsersessions()) {
+			if (session.getSessionId() != null) {
+				EMFStoreController.getInstance().getAccessControl().getSessions().remove(session.getSessionId().toAPI());
+				forgotten++;
+			}
+		}
+		return forgotten;
 	}
 
 	/** @return a session of the super user, signed in on first call */

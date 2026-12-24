@@ -15,6 +15,7 @@ This folder is the source of truth for Bindery's design. Code follows the spec; 
 | [04-icons.md](04-icons.md) | Icon set: engine icons, action icons, state overlays |
 | [05-browser.md](05-browser.md) | Bindery for browser apps: the EDocument API over Sapwood, its XMI engine, and its Vellum engine (WEB-01 to WEB-07) |
 | [06-keys.md](06-keys.md) | Proposed, not built: business keys from `eKeys`, and conflicts between elements that share one |
+| [07-admin.md](07-admin.md) | Proposed, not built: administering stored documents: details, deletion and access |
 | [open-questions.md](open-questions.md) | Decisions still to make |
 | [errors.json](errors.json) | Machine-readable error catalog, kept in step with 03-errors.md |
 | [architecture.svg](architecture.svg) | The SPI layer diagram |

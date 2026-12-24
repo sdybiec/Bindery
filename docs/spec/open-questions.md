@@ -14,3 +14,4 @@ Still to design:
 
 - **EMFStore engine icon (04-icons.md, Engine icons).** `com.humanfactor.emf.bindery.engine.emfstore.ui` gives EMFStore documents their overlays and commands, but no EMFStore engine icon is drawn in `docs/brand/icons`, so EMFStore documents show the product mark. The drawing, added to `tools/brand/export_icons.mjs` for that bundle, needs choosing.
 - **Business keys ([06-keys.md](06-keys.md)).** How engines use `eKeys` to find elements that share a key, and what users can do about them. The page is a proposal and lists the decisions to make.
+- **Administration ([07-admin.md](07-admin.md)).** Whether engines offer details, deletion and access for the documents they store, and how. The page is a proposal and lists the decisions to make.

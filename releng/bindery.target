@@ -48,19 +48,14 @@
       <unit id="junit-platform-suite-commons" version="0.0.0"/>
     </location>
     <!-- EMFStore (02-engines.md, EMFStore engine): the EMFStore engine's client, and the server its tests start, from
-         releng/emfstore, which its README describes. The folder is named from a project, because both the Maven build
-         and the IDE know where that is. It is a Directory location because a p2 repository needs a URI, and the
-         path put into one is invalid on Windows, or if it has a space. -->
-    <location path="${project_loc:/com.humanfactor.emf.bindery.engine.emfstore}/../releng/emfstore/site/plugins" type="Directory"/>
-    <!-- What EMFStore's bundles need. A Directory location doesn't look for it. -->
+         the p2 site of the EMFStore fork's release 2.0.0. The address is of that release alone, so a new one doesn't
+         change the build. What the bundles need comes from the Eclipse release. -->
     <location includeAllPlatforms="false" includeConfigurePhase="false" includeMode="planner" includeSource="true" type="InstallableUnit">
+      <repository location="https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.0.0/"/>
       <repository location="https://download.eclipse.org/releases/2025-09/"/>
-      <unit id="com.google.guava" version="0.0.0"/>
-      <unit id="org.apache.commons.codec" version="0.0.0"/>
-      <unit id="org.apache.commons.commons-io" version="0.0.0"/>
-      <unit id="org.apache.commons.commons-logging" version="0.0.0"/>
-      <unit id="org.apache.commons.lang3" version="0.0.0"/>
-      <unit id="org.eclipse.jetty.server" version="0.0.0"/>
+      <unit id="org.eclipse.emf.emfstore.client" version="0.0.0"/>
+      <unit id="org.eclipse.emf.emfstore.server" version="0.0.0"/>
+      <unit id="org.eclipse.emf.emfstore.migration" version="0.0.0"/>
     </location>
     <!-- Cambium (SPI-05) from Maven Central, pinned: Cambium's private 4.2.x releases would sort
          higher (00-overview.md, Platform). Their other dependencies come from the Eclipse release above. The

@@ -358,7 +358,8 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	 * out and keeps a local copy. When the server can't be reached, the local copy opens as last saved (OFF-01); the
 	 * first Commit, Update or Sync then confirms its history with the server (EDOC-705). A local copy whose saved
 	 * changes weren't committed is never replaced: if it can't be resumed, Open fails and leaves it as it was
-	 * ({@link #checkout} replaces it, after asking). A local copy that was never shared opens without the server. If the document is already open, returns the open document (EDOC-105).
+	 * ({@link #checkout} replaces it, after asking). If its project is gone from the server, it opens as it does
+	 * without the server, and Commit, Update and Sync fail with EDOC-101. A local copy that was never shared opens without the server. If the document is already open, returns the open document (EDOC-105).
 	 * <p>
 	 * When checking out on Open is off ({@link #OPTION_CHECKOUT_ON_OPEN}), a model with no local copy fails with
 	 * EDOC-108; {@link #checkout} checks it out.
@@ -410,7 +411,16 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 					throw notResumed(resumed.fullCheckoutBecause().orElseThrow(), address);
 				}
 			} catch (RuntimeException e) {
-				throw failure(e, address, EDocumentError.UNREADABLE, "read");
+				if (!isMissing(e, address) || !workspace().hasUncommitted(address)) {
+					throw failure(e, address, EDocumentError.UNREADABLE, "read");
+				}
+				// The project was deleted from the server, but the copy holds changes it never got: show them.
+				try {
+					handle = server.workspace(nsURI).openKept(address.project(), metamodel, kept.get().copy());
+				} catch (RuntimeException unusable) {
+					throw diagnostic(EDocumentError.UNREADABLE, uri).value("detail", String.valueOf(unusable.getMessage()))
+							.cause(unusable).toException();
+				}
 			}
 			return opened(address, handle, nsURI, options, readOnly || upgrade != null, false, upgrade, monitor);
 		}
@@ -855,8 +865,10 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		URI uri = address.toURI();
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof KeptHistoryDiffersException) {
-				return diagnostic(EDocumentError.DIFFERENT_HISTORY, uri).value("server", address.server()).cause(e)
-						.toException();
+				// A copy opened without asking the server: its project may be gone rather than another one.
+				return (isGone(address) ? diagnostic(EDocumentError.NOT_FOUND, uri)
+						: diagnostic(EDocumentError.DIFFERENT_HISTORY, uri).value("server", address.server())).cause(e)
+								.toException();
 			}
 			if (t instanceof AuthenticationException) {
 				return diagnostic(EDocumentError.SESSION_EXPIRED, uri).value("server", address.server()).cause(e)
@@ -897,14 +909,19 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		}
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof IllegalArgumentException) {
-				try {
-					return !server(address, null).client.listProjects().contains(address.project());
-				} catch (RuntimeException cannotSay) {
-					return false;
-				}
+				return isGone(address);
 			}
 		}
 		return false;
+	}
+
+	/** @return whether the server answers that it has no such project, or none this user may read */
+	private boolean isGone(VellumAddress address) {
+		try {
+			return !server(address, null).client.listProjects().contains(address.project());
+		} catch (RuntimeException cannotSay) {
+			return false;
+		}
 	}
 
 	static Monitor monitor(Monitor monitor) {

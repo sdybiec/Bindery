@@ -1314,6 +1314,69 @@ class VellumDocumentEngineTest {
 		assertEquals(before, localFiles(), "the saved changes are still there");
 	}
 
+	private void deleteProjectOnServer() throws Exception {
+		var client = new com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient(
+				java.net.URI.create("http://" + host()), java.net.http.HttpClient.newHttpClient());
+		client.login("admin", "admin");
+		client.deleteProject(project, project);
+	}
+
+	@Test
+	void edoc101_anOpenDocumentWhoseProjectWasDeletedKeepsItsChanges() throws Exception {
+		VellumDocument document = (VellumDocument) engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		add(document, issue("Mine"));
+		deleteProjectOnServer();
+
+		assertEquals(EDocumentError.NOT_FOUND,
+				error(assertThrows(EDocumentException.class, () -> document.update(signedIn(), null))));
+		assertEquals(EDocumentError.NOT_FOUND,
+				error(assertThrows(EDocumentException.class, () -> document.commit(signedIn(), null))));
+		assertEquals(EDocumentError.NOT_FOUND,
+				error(assertThrows(EDocumentException.class, () -> document.sync(signedIn(), null))));
+		assertEquals(List.of("One", "Mine"), titles(document));
+		assertTrue(document.isCommitNeeded());
+
+		URI copy = URI.createFileURI(dir.resolve("rescued.tracker").toString());
+		EDocument rescued = document.saveOn(copy, signedIn(Decision.CONTINUE, new ArrayList<>()), null);
+		assertEquals(List.of("One", "Mine"), titles(rescued), "Save On... keeps the work");
+	}
+
+	@Test
+	void edoc101_openOfADeletedProjectKeepsTheLocalCopy() throws Exception {
+		EDocument document = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		add(document, issue("Saved"));
+		document.save(null, null);
+		document.close(UnsavedChanges.DISCARD, null, null);
+		deleteProjectOnServer();
+		Map<String, String> before = localFiles();
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> engine.open(uri(), signedIn(), null));
+
+		assertEquals(EDocumentError.NOT_FOUND, error(e));
+		assertEquals(before, localFiles());
+	}
+
+	@Test
+	void edoc103_newAsksBeforeReplacingALocalCopyWithSavedChanges() throws Exception {
+		EDocument document = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		add(document, issue("Saved"));
+		document.save(null, null);
+		document.close(UnsavedChanges.DISCARD, null, null);
+		deleteProjectOnServer();
+		Map<String, String> before = localFiles();
+
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> engine.create(uri(), tracker("New"), signedIn(Decision.CANCEL, asked), null));
+
+		assertEquals(EDocumentError.ALREADY_EXISTS, error(e));
+		assertEquals(1, asked.size());
+		assertEquals(before, localFiles());
+		assertFalse(engine.getNamespace().exists(uri()), "nothing was shared");
+
+		assertEquals("New", name(engine.create(uri(), tracker("New"), signedIn(Decision.CONTINUE, asked), null)));
+	}
+
 	private static Map<String, Object> readOnly() {
 		Map<String, Object> options = new HashMap<>(signedIn());
 		options.put(EDocument.OPTION_READ_ONLY, true);

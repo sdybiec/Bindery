@@ -6,9 +6,10 @@ The EMFStore engine keeps each document as a project on an EMFStore server. It u
 
 ## Get the server
 
-The fork's client and server bundles are in the p2 repository
-[`releng/emfstore/site`](../../../releng/emfstore/README.md) in Bindery's repository. Use the client and server of the
-same version.
+Download the server for Linux, Windows or macOS from the fork's
+[release 2.0.0](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/releases/tag/v2.0.0). To build it into a product
+of your own, take its bundles from the release's p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.0.0/`.
+Use the client and server of the same version.
 
 Their own dependencies come from the Eclipse 2025-09 release, `https://download.eclipse.org/releases/2025-09/`.
 Bindery's prototype found that the client and server resolve against Eclipse 2025-09 with nothing else. The server

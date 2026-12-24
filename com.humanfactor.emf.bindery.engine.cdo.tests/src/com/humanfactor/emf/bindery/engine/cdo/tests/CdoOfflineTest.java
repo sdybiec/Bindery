@@ -172,6 +172,22 @@ class CdoOfflineTest {
 	}
 
 	@Test
+	void spi11_updateBringsInADeletionAndSaysSo() throws Exception {
+		CdoDocument mine = openOffline();
+		java.util.concurrent.CountDownLatch deleted = new java.util.concurrent.CountDownLatch(1);
+		CdoSharingTest.events(mine, deleted);
+		CdoSharingTest.deleteAsDana(online);
+		assertFalse(mine.isDeleted(), "not before Update");
+
+		mine.update(null, null);
+
+		assertTrue(deleted.await(10, java.util.concurrent.TimeUnit.SECONDS));
+		assertTrue(mine.isDeleted());
+		assertEquals(EDocumentError.NOT_FOUND,
+				assertThrows(EDocumentException.class, () -> mine.save(null, null)).getError());
+	}
+
+	@Test
 	void off01_rollbackDiscardsUnsavedEditsAndKeepsSavedChanges() throws Exception {
 		CdoDocument mine = openOffline();
 		CdoDocumentEngineTest.set(mine, issue(mine, 0), Tracker.TITLE, "Uno");

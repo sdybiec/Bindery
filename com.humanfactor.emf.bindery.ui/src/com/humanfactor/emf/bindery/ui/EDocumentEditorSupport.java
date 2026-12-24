@@ -145,6 +145,20 @@ public class EDocumentEditorSupport {
 		public void serverChanged(EDocument changed) {
 			stateChanged();
 		}
+
+		@Override
+		public void deleted(EDocument gone) {
+			stateChanged();
+			Consumer<String> line = statusLine;
+			onDisplay(() -> {
+				if (gone.isOpen()) {
+					gone.getEditingDomain().getCommandStack().flush(); // Undo has nothing left to work on
+				}
+				if (line != null) {
+					line.accept(deletedMessage(gone.getDisplayName()));
+				}
+			});
+		}
 	};
 
 	/**
@@ -241,6 +255,11 @@ public class EDocumentEditorSupport {
 		return count == 1
 				? "The oldest change to " + document + " can no longer be undone, to save memory."
 				: "The " + count + " oldest changes to " + document + " can no longer be undone, to save memory.";
+	}
+
+	/** @return the notice that another user deleted {@code document}, which emptied it (SPI-11) */
+	public static String deletedMessage(String document) {
+		return document + " was deleted by another user. Close it, or open another document.";
 	}
 
 	/**

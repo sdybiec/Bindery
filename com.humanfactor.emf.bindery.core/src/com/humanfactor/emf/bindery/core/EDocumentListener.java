@@ -12,7 +12,7 @@ package com.humanfactor.emf.bindery.core;
 /**
  * Hears what happens to one open document (SPI-11). Every method does nothing by default. Methods are
  * called after the work is done, except {@link #updating}, which comes before it, on the thread that did it, which for {@link #updating}, {@link #updated},
- * {@link #locksChanged} and {@link #serverChanged} may not be the UI thread.
+ * {@link #locksChanged}, {@link #serverChanged} and {@link #deleted} may not be the UI thread.
  *
  * @see EDocument#addListener(EDocumentListener)
  * @see EDocumentEnginesListener
@@ -60,5 +60,14 @@ public interface EDocumentListener {
 	 * connected (02-engines.md, Vellum engine, Change notification).
 	 */
 	default void serverChanged(EDocument document) {
+	}
+
+	/**
+	 * After a shared engine learned that another user deleted the open document from its server and the deletion
+	 * emptied it, as on CDO: it has no root element any more, and changes that weren't committed are lost. The
+	 * document stays open until it is closed; Save fails with EDOC-101. Comes after the {@link #updated} of the same
+	 * change (02-engines.md, CDO engine, Deleted by another user).
+	 */
+	default void deleted(EDocument document) {
 	}
 }

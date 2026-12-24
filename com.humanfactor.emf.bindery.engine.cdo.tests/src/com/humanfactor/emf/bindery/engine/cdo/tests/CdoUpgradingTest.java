@@ -358,6 +358,30 @@ class CdoUpgradingTest {
 	}
 
 	@Test
+	void spi11_aReadOnlyUpgradedCopyOutlivesTheDeletedOriginal() throws Exception {
+		URI uri = writeOld("Orders.tracker", "One");
+		Map<String, Object> options = new HashMap<>();
+		options.put(EDocument.OPTION_READ_ONLY, Boolean.TRUE);
+		EDocument doc = engine.open(uri, options, null);
+		java.util.concurrent.CountDownLatch deleted = new java.util.concurrent.CountDownLatch(1);
+		CdoSharingTest.events(doc, deleted);
+		CdoDocumentEngine remover = new CdoDocumentEngine(EDocumentEngines::new, CdoTestServer.JVM);
+		try {
+			CdoSharingTest.deleteAsDana(remover.open(uri, null, null));
+		} finally {
+			remover.dispose();
+		}
+		assertTrue(deleted.await(10, java.util.concurrent.TimeUnit.SECONDS));
+
+		assertEquals(List.of("One"), V2.summaries(doc.getRoot()));
+		URI copy = server.uri("repo/Orders-2.tracker");
+		doc.saveAs(copy, null, null);
+
+		assertEquals(NEW + " [One]", stored(copy));
+		assertFalse(((com.humanfactor.emf.bindery.engine.cdo.CdoDocument) doc).isDeleted());
+	}
+
+	@Test
 	void edoc203_aFailedUpgradeFailsOpenAndLeavesTheDocument() throws Exception {
 		URI uri = writeOld("Orders.tracker", "One");
 		upgrader.failure = new ModelEvolutionException("step 2 of 3 (rename title) failed");

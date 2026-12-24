@@ -262,7 +262,7 @@ class VellumDocumentEngineTest {
 				});
 	}
 
-	String host() {
+	static String host() {
 		return "localhost:" + server.repositoryPort();
 	}
 

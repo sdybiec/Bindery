@@ -8,7 +8,6 @@ Resolve each in a pull request that updates the affected spec file and removes t
 
 Found while writing the doc site (pull request 96). The doc site describes what the code does. For each, either the code changes to match the spec or the spec changes to match the code.
 
-- **Vellum: a missing project isn't EDOC-101.** Open with a local copy, Update, Commit and Sync report EDOC-301 or EDOC-401 when the project was deleted on the server. With a local copy that has saved changes, Open can't show them.
 - **CDO: a document deleted by another user (SPI-11).** The open document loses its root and any unsaved changes, `EDocumentListener` has no event that says it was deleted, and Save reports EDOC-701 if there were changes. The spec doesn't say what should happen.
 
 Still to design:

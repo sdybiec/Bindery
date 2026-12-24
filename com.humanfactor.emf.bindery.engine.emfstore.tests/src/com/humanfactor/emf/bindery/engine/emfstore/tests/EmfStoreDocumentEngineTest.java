@@ -25,8 +25,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.emf.common.notify.Adapter;
+import org.eclipse.emf.common.notify.Notification;
+import org.eclipse.emf.common.notify.impl.AdapterImpl;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EPackage;
@@ -39,6 +43,9 @@ import org.eclipse.emf.emfstore.client.ESRemoteProject;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.internal.client.model.ModelPackage;
+import org.eclipse.emf.emfstore.internal.client.model.Usersession;
+import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -300,6 +307,54 @@ class EmfStoreDocumentEngineTest {
 		document.update(options, null);
 		assertFalse(document.isOutOfDate());
 		assertEquals("Tome", book(document).getName());
+	}
+
+	@Test
+	void pollingRecoversAfterTheServerForgetsTheSession() throws Exception {
+		EmfStoreDocument document = create("Forgotten session");
+		ESLocalProject theirs = otherCopy(document);
+		CountDownLatch changed = new CountDownLatch(1);
+		document.addListener(new EDocumentListener() {
+			@Override
+			public void serverChanged(EDocument d) {
+				changed.countDown();
+			}
+		});
+		renameTheirs(theirs, "Tome");
+		assertTrue(server.forgetSessions() > 0, "the server had no session to forget");
+		engine.setPollInterval(Duration.ofMillis(200));
+
+		assertTrue(changed.await(30, TimeUnit.SECONDS), "serverChanged was not heard");
+		assertTrue(document.isOutOfDate());
+	}
+
+	/**
+	 * EMFStore 1.9 signed in before every call, and a sign-in could take the session ID out of the server's answer to
+	 * another one. The client was then signed out, and polling skipped its documents until their next action.
+	 */
+	@Test
+	void callsDontSignInAgainWhileTheSessionIsValid() throws Exception {
+		ESLocalProject project = otherCopy(create("One sign-in"));
+		assertTrue(project.isUpdated());
+		AtomicInteger signIns = new AtomicInteger();
+		Usersession session = ((ESUsersessionImpl) project.getUsersession()).toInternalAPI();
+		Adapter counter = new AdapterImpl() {
+			@Override
+			public void notifyChanged(Notification notification) {
+				if (notification.getFeature() == ModelPackage.Literals.USERSESSION__SESSION_ID) {
+					signIns.incrementAndGet();
+				}
+			}
+		};
+		session.eAdapters().add(counter);
+		try {
+			for (int i = 0; i < 5; i++) {
+				assertTrue(project.isUpdated());
+			}
+		} finally {
+			session.eAdapters().remove(counter);
+		}
+		assertEquals(0, signIns.get(), "sign-ins during calls with a valid session");
 	}
 
 	// --- Checkout and Share ---

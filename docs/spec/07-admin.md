@@ -44,10 +44,11 @@ Checked against Vellum 1.3.1, the EMFStore fork's 2.0.0 bundles, and CDO's bundl
 | Deleting | Public client call, which must repeat the project's name | Public client call (`ESRemoteProject.delete`) | Deleting the resource in a transaction and committing |
 | What goes | Every version, every branch and the grants | The project and its versions; its files stay on the server's disk unless a server administrator deletes it | The resource; a repository with audits keeps its past states |
 | Roles on a document | Reader, writer, administrator | Reader, writer, project administrator | None without CDO's security bundles, which Bindery doesn't use |
-| Changing roles | Public client calls, for the project's administrators | `AdminBroker`, an internal class, for the project's administrators | None |
+| Changing roles | Public client calls, for the project's administrators | `AdminBroker`, an internal class, for the project's administrators, unless the server's settings forbid it (`emfstore.accesscontrol.projectadmin`) | None |
+| Demoting or removing an administrator | The project's administrators, themselves included | Server administrators only | Not applicable |
 | Last administrator | Can't be removed or demoted | No such rule was found | Not applicable |
 
-A project's own administrators can do all of this with their ordinary sign-in. So the SPI needs no separate operator account, and never asks for one.
+A project's own administrators can do nearly all of this with their ordinary sign-in; on EMFStore, demoting or removing an administrator takes a server administrator, also with an ordinary sign-in. So the SPI needs no separate operator account, and never asks for one.
 
 XMI is left out (decision 3): its documents are files, and the operating system already deletes them and controls access. The CDO engine's offline mode is left out too, because administration needs the server.
 
@@ -135,10 +136,11 @@ There is no size: neither Vellum nor CDO keeps one, and measuring means reading 
 | Writer | `WRITER` | `WriterRole` | Also Commit |
 | Administrator | `ADMIN` | `ProjectAdminRole` | Also delete the document and change access |
 
-- **The last administrator** can't be revoked or given a lower role: EDOC-504. Vellum enforces this. On EMFStore the engine checks before it sends the change, so two administrators removing each other at the same moment could still leave none.
+- **The last administrator** can't be revoked or given a lower role: EDOC-504. Vellum enforces this. On EMFStore the engine checks before it sends the change, so two server administrators who each remove a different project administrator at the same moment could still leave none.
 - **Unknown users.** EMFStore only grants to users it has, and an unknown name is EDOC-505. Vellum's server doesn't check the name in the code read, so a misspelled name gets a grant nobody can use. Ordinary users can't list Vellum's accounts, so the engine can't check either.
 - **EMFStore groups and server administrators** can also have access. `getAccess` reports only roles given directly to a user, so the UI says that others may have access too.
-- **Your own access.** Administrators may lower or revoke their own role while another administrator remains.
+- **Administrators, yourself included.** On Vellum, a document's administrators may lower or revoke each other's role and their own, while another administrator remains. On EMFStore only a server administrator may do that, so a project administrator can make someone else an administrator but can't undo it or step down. The server refuses, and the engine reports EDOC-502 with "server administrator" as its `{permission}`. A UI should say so before it makes someone an administrator.
+- **EMFStore servers can forbid it altogether.** With `AssignRoleToOrgUnit` left out of `emfstore.accesscontrol.projectadmin`, project administrators see roles but can't change them. That refusal is the same EDOC-502.
 - **EMFStore needs a public API first.** `AdminBroker` is internal. The fork is ours to change, so the calls this page needs would be made public there, rather than having Bindery depend on internals. The fork's new administration interface doesn't replace them: only server administrators may change a project's roles through it, not the project's own administrators, and by default only programs on the server's machine reach it.
 
 ## Errors
@@ -151,7 +153,7 @@ There is no size: neither Vellum nor CDO keeps one, and measuring means reading 
 | EDOC-505 | Unknown user | Error | EMFStore | {server} has no user named {user}. | Check the name, or ask {server}'s administrator to add the user |
 | EDOC-506 | Access not changed | Error | Vellum, EMFStore | {user}'s access to {uri} could not be changed: {detail}. | Fix the cause, then try again |
 
-EDOC-502 covers a refusal by the server, with "administrator" or, on CDO, "write" as its `{permission}`. EDOC-501's message said "to open {uri}", and now says "to use {uri}", to fit every action.
+EDOC-502 covers a refusal by the server, with "administrator" as its `{permission}`, "server administrator" where EMFStore lets only those change a role, or "write" on CDO. EDOC-501's message said "to open {uri}", and now says "to use {uri}", to fit every action.
 
 ## User interface
 

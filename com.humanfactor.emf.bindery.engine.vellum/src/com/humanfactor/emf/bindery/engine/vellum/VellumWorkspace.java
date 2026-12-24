@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.KeptCopy;
@@ -79,6 +80,18 @@ final class VellumWorkspace {
 					lineage), nsURI));
 		} catch (IOException e) {
 			throw new UncheckedIOException("Could not read the local copy's record for " + address.toURI(), e);
+		}
+	}
+
+	/**
+	 * @return whether the local copy of {@code address}'s project was saved with changes the server hasn't received,
+	 *         which Vellum keeps in a folder beside the copy
+	 */
+	boolean hasUncommitted(VellumAddress address) {
+		try (Stream<Path> files = Files.list(folder(address))) {
+			return files.anyMatch(file -> file.getFileName().toString().startsWith(COPY + ".pending-"));
+		} catch (IOException e) {
+			return true; // can't tell: treat the copy as one with changes to lose
 		}
 	}
 

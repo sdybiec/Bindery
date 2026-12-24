@@ -1243,6 +1243,94 @@ class VellumDocumentEngineTest {
 		}
 	}
 
+	/** Deletes the project on the server and shares another at its address, as another tool could. */
+	private void replaceProjectOnServer() throws Exception {
+		var client = new com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient(
+				java.net.URI.create("http://" + host()), java.net.http.HttpClient.newHttpClient());
+		client.login("admin", "admin");
+		client.deleteProject(project, project);
+		other.create(uri(), tracker("Another", "Two"), signedIn(), null).close(UnsavedChanges.DISCARD, null, null);
+	}
+
+	@Test
+	void edoc705_openKeepsSavedChangesWhenTheServerHoldsAnotherHistory() throws Exception {
+		EDocument document = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		add(document, issue("Saved"));
+		document.save(null, null);
+		document.close(UnsavedChanges.DISCARD, null, null);
+		replaceProjectOnServer();
+		Map<String, String> before = localFiles();
+
+		for (Map<String, Object> options : List.of(signedIn(), readOnly())) {
+			EDocumentException e = assertThrows(EDocumentException.class, () -> engine.open(uri(), options, null));
+
+			assertEquals(EDocumentError.DIFFERENT_HISTORY, error(e));
+			assertEquals(host(), e.getDiagnostic().getValues().get("server"));
+			assertTrue(engines.getOpen(uri()).isEmpty());
+			assertEquals(before, localFiles(), "the local copy is as it was");
+		}
+
+		// Without the server the copy still opens, so its changes can be saved elsewhere.
+		int dead = freePort();
+		VellumDocumentEngine offline = new VellumDocumentEngine(() -> engines,
+				name -> VellumDocumentEngine.HTTP.connect("localhost:" + dead), () -> dir.resolve("mine"));
+		try {
+			assertEquals(List.of("One", "Saved"), titles(offline.open(uri(), signedIn(), null)));
+		} finally {
+			offline.dispose();
+		}
+
+		// Checkout is the way on: it replaces the copy after asking (EDOC-103).
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+		EDocument replaced = engine.checkout(uri(), signedIn(Decision.CONTINUE, asked), null);
+		assertEquals(List.of(EDocumentError.ALREADY_EXISTS), asked.stream().map(EDocumentDiagnostic::getError).toList());
+		assertEquals("Another", name(replaced));
+	}
+
+	@Test
+	void edoc705_aCopyWithNothingToLoseIsReplacedByWhatTheServerHolds() throws Exception {
+		engine.create(uri(), tracker("Orders", "One"), signedIn(), null).close(UnsavedChanges.DISCARD, null, null);
+		replaceProjectOnServer();
+
+		assertEquals("Another", name(engine.open(uri(), signedIn(), null)));
+	}
+
+	@Test
+	void edoc301_openKeepsSavedChangesWhenTheLocalCopyCannotBeRead() throws Exception {
+		EDocument document = engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		add(document, issue("Saved"));
+		document.save(null, null);
+		document.close(UnsavedChanges.DISCARD, null, null);
+		Path copy;
+		try (var files = java.nio.file.Files.walk(dir.resolve("mine"))) {
+			copy = files.filter(file -> file.endsWith("model.xmi")).findFirst().orElseThrow();
+		}
+		java.nio.file.Files.writeString(copy, "not XMI");
+		Map<String, String> before = localFiles();
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> engine.open(uri(), signedIn(), null));
+
+		assertEquals(EDocumentError.UNREADABLE, error(e));
+		assertEquals(before, localFiles(), "the saved changes are still there");
+	}
+
+	private static Map<String, Object> readOnly() {
+		Map<String, Object> options = new HashMap<>(signedIn());
+		options.put(EDocument.OPTION_READ_ONLY, true);
+		return options;
+	}
+
+	/** Every file of this user's local workspace and its content. */
+	private Map<String, String> localFiles() throws Exception {
+		Map<String, String> content = new java.util.TreeMap<>();
+		try (var files = java.nio.file.Files.walk(dir.resolve("mine"))) {
+			for (Path file : (Iterable<Path>) files.filter(java.nio.file.Files::isRegularFile)::iterator) {
+				content.put(file.toString(), java.util.HexFormat.of().formatHex(java.nio.file.Files.readAllBytes(file)));
+			}
+		}
+		return content;
+	}
+
 	static int freePort() throws Exception {
 		try (java.net.ServerSocket socket = new java.net.ServerSocket(0)) {
 			return socket.getLocalPort();

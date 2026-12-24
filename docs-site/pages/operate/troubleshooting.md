@@ -90,6 +90,6 @@ server is unreachable, and commit later.
 | [EDOC-702](../reference/errors.md#edoc-702) Merge needed | Update found conflicts | Nothing on the server: the user resolves them |
 | [EDOC-703](../reference/errors.md#edoc-703) Out of date | The local copy is behind the server | The user runs Update, then Commit |
 | [EDOC-704](../reference/errors.md#edoc-704) Locked | Another CDO user holds a lock on an element | Who holds it; locks are released on that user's Commit, Rollback or Close, or when their session ends |
-| [EDOC-705](../reference/errors.md#edoc-705) Different history | The local copy's history isn't the server's | The user saves a local file with Save On..., then opens the document from the server again |
+| [EDOC-705](../reference/errors.md#edoc-705) Different history | The local copy's history isn't the server's | The user saves a local file with Save On..., then opens the document from the server again. If a Vellum document doesn't open at all, open it while disconnected from the server to reach its saved changes, then use Checkout once they are safe |
 | [EDOC-706](../reference/errors.md#edoc-706) Not shared | The document exists only locally | The user runs Share |
 | [EDOC-707](../reference/errors.md#edoc-707) Busy | Another user was syncing the same document the whole time | Usually nothing: the user tries again. If it lasts, a client that holds the project; the server frees it when its lease ends, after 30 seconds |

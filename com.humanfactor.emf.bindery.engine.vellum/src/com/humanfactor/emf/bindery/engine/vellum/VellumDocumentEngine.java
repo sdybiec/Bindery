@@ -352,8 +352,9 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	/**
 	 * Open (SPI-03): resumes the local copy if there is one, with its saved changes pending, or checks the project
 	 * out and keeps a local copy. When the server can't be reached, the local copy opens as last saved (OFF-01); the
-	 * first Commit, Update or Sync then confirms its history with the server (EDOC-705). A local copy that was never
-	 * shared opens without the server. If the document is already open, returns the open document (EDOC-105).
+	 * first Commit, Update or Sync then confirms its history with the server (EDOC-705). A local copy whose saved
+	 * changes weren't committed is never replaced: if it can't be resumed, Open fails and leaves it as it was
+	 * ({@link #checkout} replaces it, after asking). A local copy that was never shared opens without the server. If the document is already open, returns the open document (EDOC-105).
 	 * <p>
 	 * When checking out on Open is off ({@link #OPTION_CHECKOUT_ON_OPEN}), a model with no local copy fails with
 	 * EDOC-108; {@link #checkout} checks it out.
@@ -362,7 +363,8 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	 *                            local copy and checking out on Open is off; EDOC-101 if the server has no such
 	 *                            project; EDOC-201 if its metamodel isn't installed; EDOC-302 if it has no root
 	 *                            element; EDOC-501, EDOC-502, EDOC-601 or EDOC-603 if the server can't be used and
-	 *                            there is no local copy; EDOC-301 otherwise
+	 *                            there is no local copy; EDOC-705 if the local copy has saved changes and the
+	 *                            server's history isn't the copy's; EDOC-301 otherwise
 	 */
 	@Override
 	public synchronized EDocument open(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
@@ -397,6 +399,12 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			try {
 				Resumed resumed = server.workspace(nsURI).resume(address.project(), metamodel, kept.get().copy());
 				handle = resumed.project();
+				if (!resumed.fromTheKeptCopy() && workspace().hasUncommitted(address)) {
+					// Vellum checked the project out instead. Showing that would hide the copy's saved changes, and
+					// the next Save would overwrite them.
+					handle.close();
+					throw notResumed(resumed.fullCheckoutBecause().orElseThrow(), address);
+				}
 			} catch (RuntimeException e) {
 				throw failure(e, address, EDocumentError.UNREADABLE, "read");
 			}
@@ -406,6 +414,18 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			throw diagnostic(EDocumentError.NO_LOCAL_COPY, uri).value("server", address.server()).toException();
 		}
 		return checkOut(address, options, readOnly, monitor);
+	}
+
+	/**
+	 * Open couldn't use a local copy that holds saved changes: EDOC-301 if the copy itself couldn't be read, EDOC-705
+	 * if the server's history isn't the copy's, or can't be told to be. Vellum says which only in words.
+	 */
+	private EDocumentException notResumed(String because, VellumAddress address) {
+		if (because.contains("could not be used")) {
+			return diagnostic(EDocumentError.UNREADABLE, address.toURI()).value("detail", because).toException();
+		}
+		return diagnostic(EDocumentError.DIFFERENT_HISTORY, address.toURI()).value("server", address.server())
+				.cause(new IllegalStateException(because)).toException();
 	}
 
 	/**

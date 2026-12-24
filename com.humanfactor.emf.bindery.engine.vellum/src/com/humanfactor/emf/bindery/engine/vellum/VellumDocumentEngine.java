@@ -288,6 +288,10 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 				EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
 				handle = replace(server, address, root, metamodel);
 			} else {
+				if (workspace().find(address).isPresent() && workspace().hasUncommitted(address)) {
+					// The project is gone from the server, but its local copy holds changes the server never got.
+					EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
+				}
 				handle = server.workspace(metamodel.getNsURI()).share(address.project(), seed(root), metamodel,
 						"Created by Bindery");
 			}
@@ -874,8 +878,33 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			return diagnostic(EDocumentError.SERVER_UNREACHABLE, uri).value("server", address.server()).cause(e)
 					.toException();
 		}
+		if (isMissing(e, address)) {
+			return diagnostic(EDocumentError.NOT_FOUND, uri).cause(e).toException();
+		}
 		String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
 		return diagnostic(otherwise, uri).value("detail", detail).cause(e).toException();
+	}
+
+	/**
+	 * Vellum refuses a call for a project it doesn't have with the exception it uses for any wrong argument, so
+	 * this asks the server whether the project is there.
+	 *
+	 * @return whether {@code e} may say that the project is missing, and it is
+	 */
+	private boolean isMissing(Throwable e, VellumAddress address) {
+		if (!address.isProject()) {
+			return false;
+		}
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof IllegalArgumentException) {
+				try {
+					return !server(address, null).client.listProjects().contains(address.project());
+				} catch (RuntimeException cannotSay) {
+					return false;
+				}
+			}
+		}
+		return false;
 	}
 
 	static Monitor monitor(Monitor monitor) {

@@ -62,7 +62,7 @@ out of a runtime that ships its own EMFStore migrator.
 | SLF4J API (Cambium logs through it) | As in Eclipse 2025-09 | The same release repository |
 | Cambium (`com.humanfactor.emf:emodel`, `emodel-partitioning`) | 2.1.1, bundles require `[2.1.1,3.0.0)` | Maven Central |
 | Tessera (`com.humanfactor.emf:partitioning`) | 2.6.0, the XMI engine requires `[2.6.0,3.0.0)` | Maven Central |
-| Vellum client (`repository-core`, `repository-client`, `repository-clientkit`, `repository-clientkit-emf`) | 1.3.1 | Maven Central, group `com.humanfactor.emf` |
+| Vellum client (`repository-core`, `repository-client`, `repository-clientkit`, `repository-clientkit-emf`) | 1.4.0 | Maven Central, group `com.humanfactor.emf` |
 | EMFStore client (and server, for the server you run) | The fork's 2.0.0 | `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.0.0/` |
 
 The XMI engine requires Cambium and Tessera, and the CDO, Vellum and EMFStore engines all require the XMI engine

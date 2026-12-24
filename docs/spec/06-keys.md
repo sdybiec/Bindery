@@ -31,10 +31,10 @@ So `eKeys` says what should be unique, but doesn't enforce it, and a path made f
 
 | Project | Today |
 | --- | --- |
-| Vellum | Raises a hard conflict when two users add elements with the same key, and its server can report duplicates. Its EMF mapping takes the key from the `isID()` attribute or an annotation, not from `eKeys`. Only its Ecore-to-Rubric converter reads `eKeys`, and it keeps the first key alone. |
+| Vellum 1.4.0 | Reads `eKeys`, within one owner's list and with all of a composite key. A merge that would leave two elements with one key, when neither user had such a pair, is a hard conflict; keys that are both unset are not. Its server records a duplicate, or refuses one a commit introduces where the project refuses metamodel violations, and there unset keys do count, as in EMF. Its older key rule, one attribute compared across the project, is separate. |
 | EMFStore 2.0 | Doesn't use `eKeys`. An `ESSyncObserver` can repair the model between a sync's update and its commit. |
 | CDO | No use of `eKeys` found in the bundles checked. It has merge hooks on the client and a write access handler on the server. |
-| Bindery | Doesn't use `eKeys`. A conflict (SH-09) is about one element, so it can't describe two elements that share a key. |
+| Bindery | Doesn't use `eKeys` itself. A conflict (SH-09) is about one element, so it can't describe two elements that share a key: on Vellum, one is listed as a conflict on my element with no feature in common. |
 | Vernacular | Shows EMF's validation error for a duplicate. Its own `uniqueBy` rule takes one attribute and is separate from `eKeys`. |
 | Sapwood | Validates `eKeys`, but neither writes nor reads paths made from them. |
 
@@ -43,8 +43,8 @@ So `eKeys` says what should be unique, but doesn't enforce it, and a path made f
 These are defects today, whatever is decided about the rest.
 
 1. **Sapwood and keyed paths.** Given `//@es[first='Ann',last='Lee']`, Sapwood fails with "class 'D' has no feature…", so a browser app can't open some files the desktop saved. It writes `//@es.0` for the same reference, which breaks WEB-03: the browser must write what the desktop writes, byte for byte. Sapwood needs to read and write keyed paths, including escaped characters and `null` for an unset key.
-2. **Vellum's scope.** Vellum looks a key up by feature name and compares it across the whole project. For an ID attribute that is right. For `eKeys` it is wrong: an Ann Lee in each of two departments would conflict. Vellum must take the owner into account before it reads `eKeys`.
-3. **Vellum's composite keys.** `FeatureConflictPolicy.uniqueKey` returns one attribute. Keeping only the first of several keys makes the rule stricter than the model: two people named Ann would conflict.
+2. **Vellum's scope.** *Fixed in Vellum 1.4.0*, which compares `eKeys` within one owner's list: an Ann Lee in each of two departments is allowed.
+3. **Vellum's composite keys.** *Fixed in Vellum 1.4.0*, which compares every key of `eKeys` together. `FeatureConflictPolicy.uniqueKey` still takes one attribute, and is a separate rule.
 
 ## The key policy
 
@@ -149,7 +149,7 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 ## Order of work
 
 1. Sapwood reads and writes keyed paths, with test documents written by Java EMF.
-2. Vellum's policy and server check gain the owner's scope and composite keys, then read `eKeys`.
+2. Vellum's merge and server check read `eKeys`, with the owner's scope and composite keys. *Done in Vellum 1.4.0.* They don't read a policy: a merge always asks.
 3. Agree this page. Move SH-10 into 02-engines.md and EDOC-708 into 03-errors.md.
 4. Bindery's core gets the policy, the check and `EDocumentKeyConflict`, used first by the Vellum engine, then EMFStore.
 5. Prototype CDO's server check, then add it.
@@ -160,7 +160,7 @@ Steps 1 and 2 don't depend on the rest and can start now.
 
 ## Decisions to make
 
-1. **The default for a duplicate.** `warn` is proposed, because existing models declare `eKeys` without expecting it to stop anyone. Vellum already treats a shared ID as a conflict, and would go on doing so.
+1. **The default for a duplicate.** `warn` is proposed, because existing models declare `eKeys` without expecting it to stop anyone. Since Vellum 1.4.0 a merge on Vellum asks about a duplicate that two users' changes make together, so `warn` and `allow` would need a way to turn that off.
 2. **Whether a project may loosen the metamodel.** As proposed, project settings can turn a rule off. The alternative is that they may only make it stricter.
 3. **The annotation's source.** Reusing Vellum's avoids a second vocabulary, but its name says "conflict" while the policy also covers validation.
 4. **Whether Combine belongs in the first version.** It is the most work of the four choices, and Keep mine and Keep theirs cover the simple cases.

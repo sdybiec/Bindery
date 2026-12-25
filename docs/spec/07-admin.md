@@ -28,7 +28,7 @@ People who look after shared documents need to delete the ones nobody uses, see 
 | Backup and restore | They cover a whole server and belong where its data is. Restoring an older state can also leave users' local copies with a different history (EDOC-705). |
 | Upgrading stored projects | Vellum and EMFStore projects are upgraded on the server (SPI-05). |
 | User accounts, passwords and groups | Accounts belong to a server, not to a document. Organizations often keep them in a directory. |
-| Quotas, audit, health and settings | Vellum has its own tools for these. The EMFStore fork has them after 2.0.0, not released yet: an administration interface on a port of its own, with a command line. No equivalent was found in CDO's console commands. |
+| Quotas, audit, health and settings | Vellum has its own tools for these. The EMFStore fork has them since 2.1.0: an administration interface on a port of its own, with a command line. No equivalent was found in CDO's console commands. |
 | Releasing another user's CDO lock | Found only on CDO's server console. Vellum and EMFStore documents have no element locks (ON-10). |
 | Unused CDO attachment content | Finding it means reading every document in the repository ([02-engines.md](02-engines.md), Attachments). |
 
@@ -184,7 +184,7 @@ Run in December 2026 against Vellum 1.3.1, EMFStore 2.0.0 and CDO servers in the
 
 1. Make the three fixes under "Fix first", each with a test. *Done.*
 2. Build details and deletion in the core and the three engines, checked by one contract test that every engine runs. The same pull request moves ADM-01, ADM-02 and ADM-04 into 02-engines.md, with a capability matrix row, and EDOC-110 and EDOC-111 into 03-errors.md. *Done,* without `hasAccess()` and the access methods, which come with step 4.
-3. Make the access calls public in the EMFStore fork's client, and release it. The administration interface added after 2.0.0 is for operators and isn't this.
+3. Make the access calls public in the EMFStore fork's client, and release it. *Done* in 2.1.0: `ESRemoteProject.getUserRoles`, `setUserRole` and `removeUserRole`. The administration interface, also in 2.1.0, is for operators and isn't this.
 4. Build access on Vellum and EMFStore, moving ADM-03 and its codes into the spec.
 5. Decide on a UI, a command-line tool and the browser once an application uses the SPI.
 

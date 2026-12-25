@@ -32,7 +32,7 @@ URI inWorkspace = URI.createPlatformResourceURI("/library/orders.library", true)
 | `com.humanfactor.emf.bindery.engine.xmi` | The XMI engine, registered for `file` and `platform` |
 | `com.humanfactor.emf.bindery.ui` | Optional: the actions, dialogs and commands of a generated editor ([Generated editors](generated-editors.md)) |
 
-The feature `com.humanfactor.emf.bindery.feature` installs all three. The XMI engine also requires Tessera (`com.humanfactor.emf.partitioning`, from 2.6.0 within 2.x) and Cambium (`com.humanfactor.emf.emodel` and `com.humanfactor.emf.emodel.partitioning`, from 2.1.1 within 2.x), which your target platform takes from Maven Central, as Bindery's own `releng/bindery.target` does.
+The feature `com.humanfactor.emf.bindery.feature` installs all three. The XMI engine also requires Tessera (`com.humanfactor.emf.partitioning`, from 2.6.0 within 2.x) and Cambium (`com.humanfactor.emf.emodel` and `com.humanfactor.emf.emodel.partitioning`, from 2.3.2 within 2.x), which your target platform takes from Maven Central, as Bindery's own `releng/bindery.target` does.
 
 ## Actions
 

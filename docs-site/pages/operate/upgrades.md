@@ -60,8 +60,8 @@ upgraded online.
 
 ## EMFStore
 
-EMFStore projects are upgraded on the server by Bindery's migrator bundle,
-`com.humanfactor.emf.bindery.engine.emfstore.migration`. Install it on the server with the application's upgraders,
+EMFStore projects are upgraded on the server by the EMFStore fork's Cambium migration,
+`org.eclipse.emf.emfstore.migration.cambium`. Install it on the server with the application's upgraders,
 stop the server, start it once with `-Demfstore.migration=true`, which upgrades every stored project and stops, then
 start it as usual. Elements keep their IDs, and each version's checksum is recomputed, so history and local copies
 stay valid. [Run an EMFStore server](emfstore-server.md#upgrades) has the details and limits.

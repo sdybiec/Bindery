@@ -25,6 +25,6 @@ Then read [Concepts](../concepts/index.md) for the model behind the API, and the
 | `com.humanfactor.emf.bindery.codegen` | Additions to EMF's code generator | Generating document editors |
 | `com.humanfactor.emf.bindery.engine.vellum` and `.engine.vellum.ui` | The Vellum engine and its commands | Vellum servers |
 | `com.humanfactor.emf.bindery.engine.cdo`, `.engine.cdo.ui` and `.engine.cdo.offline` | The CDO engine, its commands, and its offline mode | CDO servers |
-| `com.humanfactor.emf.bindery.engine.emfstore`, `.engine.emfstore.ui` and `.engine.emfstore.migration` | The EMFStore engine, its commands, and its server-side migrator | EMFStore servers |
+| `com.humanfactor.emf.bindery.engine.emfstore` and `.engine.emfstore.ui` | The EMFStore engine and its commands | EMFStore servers |
 
 [Install Bindery in an application](../operate/install.md) says where each comes from and which feature installs them.

@@ -16,6 +16,6 @@ Require-Bundle: com.humanfactor.emf.bindery.core;visibility:=reexport,
  org.eclipse.net4j.tcp,
  org.eclipse.emf.ecore.xmi,
  com.humanfactor.emf.bindery.engine.xmi,
- com.humanfactor.emf.emodel;bundle-version="[2.1.1,3.0.0)"
+ com.humanfactor.emf.emodel;bundle-version="[2.3.2,3.0.0)"
 Export-Package: com.humanfactor.emf.bindery.engine.cdo
 Automatic-Module-Name: com.humanfactor.emf.bindery.engine.cdo

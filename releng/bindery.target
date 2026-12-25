@@ -48,14 +48,14 @@
       <unit id="junit-platform-suite-commons" version="0.0.0"/>
     </location>
     <!-- EMFStore (02-engines.md, EMFStore engine): the EMFStore engine's client, and the server its tests start, from
-         the p2 site of the EMFStore fork's release 2.0.0. The address is of that release alone, so a new one doesn't
+         the p2 site of the EMFStore fork's release 2.1.0. The address is of that release alone, so a new one doesn't
          change the build. What the bundles need comes from the Eclipse release. -->
     <location includeAllPlatforms="false" includeConfigurePhase="false" includeMode="planner" includeSource="true" type="InstallableUnit">
-      <repository location="https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.0.0/"/>
+      <repository location="https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.1.0/"/>
       <repository location="https://download.eclipse.org/releases/2025-09/"/>
       <unit id="org.eclipse.emf.emfstore.client" version="0.0.0"/>
       <unit id="org.eclipse.emf.emfstore.server" version="0.0.0"/>
-      <unit id="org.eclipse.emf.emfstore.migration" version="0.0.0"/>
+      <unit id="org.eclipse.emf.emfstore.migration.cambium" version="0.0.0"/>
     </location>
     <!-- Cambium (SPI-05) from Maven Central, pinned: Cambium's private 4.2.x releases would sort
          higher (00-overview.md, Platform). Their other dependencies come from the Eclipse release above. The
@@ -65,19 +65,19 @@
         <dependency>
           <groupId>com.humanfactor.emf</groupId>
           <artifactId>emodel</artifactId>
-          <version>2.1.1</version>
+          <version>2.3.2</version>
           <type>jar</type>
         </dependency>
         <dependency>
           <groupId>com.humanfactor.emf</groupId>
           <artifactId>emodel-partitioning</artifactId>
-          <version>2.1.1</version>
+          <version>2.3.2</version>
           <type>jar</type>
         </dependency>
         <dependency>
           <groupId>com.humanfactor.emf</groupId>
           <artifactId>com.humanfactor.emf.emodel.evolutionbuilder</artifactId>
-          <version>2.1.1</version>
+          <version>2.3.2</version>
           <type>jar</type>
         </dependency>
       </dependencies>

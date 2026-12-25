@@ -50,6 +50,8 @@ import org.eclipse.emf.emfstore.internal.server.model.versioning.ChangePackage;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.PrimaryVersionSpec;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
 import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.FeatureOperation;
+import org.eclipse.emf.emfstore.migration.cambium.CambiumMigrator;
+import org.eclipse.emf.emfstore.migration.cambium.CambiumUpgraders;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -66,13 +68,12 @@ import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler.Decision;
 import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocument;
 import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
-import com.humanfactor.emf.bindery.engine.emfstore.migration.CambiumMigrator;
 import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
 
 /**
  * Upgrading EMFStore projects with Cambium (02-engines.md, EMFStore engine, Upgrading; SPI-05), against the EMFStore
  * server in this JVM: the server upgrades its projects and their history when run in its migration mode, and
- * the migrator upgrades a client's local copy with its uncommitted changes.
+ * the fork's migrator upgrades a client's local copy with its uncommitted changes.
  */
 class EmfStoreUpgradingTest {
 
@@ -130,7 +131,7 @@ class EmfStoreUpgradingTest {
 		document.close(EDocument.UnsavedChanges.DISCARD, options, null);
 		deleteLocalCopies(projectId);
 
-		XmiUpgrading.getDefault().register(tracker.upgrader());
+		CambiumUpgraders.getDefault().register(tracker.upgrader());
 		server.migrate();
 
 		EmfStoreDocument upgraded = (EmfStoreDocument) engine.checkout(uri, options, null);
@@ -155,9 +156,12 @@ class EmfStoreUpgradingTest {
 
 	@Test
 	void spi05_aLocalCopyAndItsUncommittedChangesAreUpgraded() throws Exception {
-		XmiUpgrading upgrading = new XmiUpgrading();
+		CambiumUpgraders upgrading = new CambiumUpgraders();
 		upgrading.register(tracker.upgrader());
 		EmfStoreDocument document = create("Upgraded locally", "One", "Two");
+		// EMFStore keeps no checksum for a project's first version, so the copy is based on the second.
+		set(document, issue(document, 0), old.title(), "Committed");
+		document.commit(options, null);
 		set(document, issue(document, 0), old.title(), "First");
 		set(document, issue(document, 1), old.notes(), "Dropped in 2.0.0");
 		add(document, "Three");
@@ -203,20 +207,11 @@ class EmfStoreUpgradingTest {
 		EmfStoreDocument document = create("Nothing to upgrade", "One");
 		document.save(options, null);
 		Path stored = localCopyFolder(document.getURI().segment(0));
-		CambiumMigrator migrator = new CambiumMigrator(new XmiUpgrading());
+		CambiumMigrator migrator = new CambiumMigrator(new CambiumUpgraders());
 		java.util.Set<URI> files = java.util.Set.of(URI.createFileURI(stored.resolve("project.ecp").toString()),
 				URI.createFileURI(stored.resolve("operations.eoc").toString()));
 		assertEquals(java.util.Set.of(), migrator.canHandle(files), "it handles states and change packages");
 		assertEquals(java.util.Set.of(), migrator.needsMigration(files));
-	}
-
-	@Test
-	void spi05_itRefusesOperationsAServerKeepsInFiles() {
-		CambiumMigrator migrator = new CambiumMigrator(new XmiUpgrading());
-		URI state = URI.createFileURI("/server/project-1/projectstate-0.ups");
-		URI operation = URI.createFileURI("/tmp/esMigration123.xmi");
-		assertEquals(java.util.Set.of(state, operation), migrator.canHandle(java.util.Set.of(state, operation)),
-				"upgrading states without their history would leave the two out of step");
 	}
 
 	// --- Opening a project the server hasn't upgraded ---

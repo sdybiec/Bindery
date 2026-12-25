@@ -998,7 +998,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	/**
 	 * Maps a failure to reach or use a server: a local copy from another history (EDOC-705), an expired session
 	 * (EDOC-503), refused access (EDOC-502), a project another user is syncing (EDOC-707), a
-	 * server that doesn't answer (EDOC-603) or can't be reached (EDOC-601), or, failing those, {@code otherwise} with the failure as its detail.
+	 * project closed for maintenance (EDOC-604), a server that doesn't answer (EDOC-603) or can't be reached (EDOC-601), or, failing those, {@code otherwise} with the failure as its detail.
 	 *
 	 * @param permission the access the call needed, for EDOC-502: {@code read} or {@code write}
 	 */
@@ -1029,8 +1029,8 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		}
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof ProjectInMaintenanceException) {
-				return diagnostic(otherwise, uri).value("detail", "it is closed for maintenance on the server; your changes"
-						+ " are kept, so try again later").cause(e).toException();
+				return diagnostic(EDocumentError.SERVER_IN_MAINTENANCE, uri).value("server", address.server())
+						.value("detail", "the project is closed for maintenance").cause(e).toException();
 			}
 			if (t instanceof ModelUpgradedException) {
 				return diagnostic(otherwise, uri).value("detail", "its metamodel was upgraded on the server since your"

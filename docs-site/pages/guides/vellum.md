@@ -161,6 +161,7 @@ The editor tab shows the Vellum engine icon with the Pending commit, Conflict an
 | [EDOC-501](../reference/errors.md#edoc-501) | The server needs a sign-in, and none was given |
 | [EDOC-601](../reference/errors.md#edoc-601) | The server can't be reached |
 | [EDOC-603](../reference/errors.md#edoc-603) | The server didn't answer in time |
+| [EDOC-604](../reference/errors.md#edoc-604) | The project is closed for maintenance, such as an upgrade. Update still works; commit later |
 | [EDOC-702](../reference/errors.md#edoc-702) | Update or Sync found conflicts to resolve |
 | [EDOC-703](../reference/errors.md#edoc-703) | Commit from a copy behind the server |
 | [EDOC-705](../reference/errors.md#edoc-705) | The local copy isn't a copy of what the server holds |

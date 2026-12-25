@@ -713,7 +713,7 @@ class VellumUpgradingTest {
 	// --- While and after an operator upgrades, for a document that is open ---
 
 	@Test
-	void edoc401_aProjectClosedForMaintenanceRefusesCommitAndSyncAndKeepsTheChanges() throws Exception {
+	void edoc604_aProjectClosedForMaintenanceRefusesCommitAndSyncAndKeepsTheChanges() throws Exception {
 		URI uri = shareOld("a");
 		EDocument doc = writer.open(uri, signedIn(), null);
 		set(doc, issues(doc.getRoot()).get(0), TITLE, "mine");
@@ -724,7 +724,7 @@ class VellumUpgradingTest {
 			for (org.junit.jupiter.api.function.Executable send : List.<org.junit.jupiter.api.function.Executable>of(
 					() -> ((VellumDocument) doc).commit(null, null), () -> ((VellumDocument) doc).sync(null, null))) {
 				EDocumentException e = assertThrows(EDocumentException.class, send);
-				assertEquals(EDocumentError.SAVE_FAILED, e.getError());
+				assertEquals(EDocumentError.SERVER_IN_MAINTENANCE, e.getError());
 				assertTrue(e.getMessage().contains("closed for maintenance"), e.getMessage());
 				assertTrue(((VellumDocument) doc).isCommitNeeded());
 			}

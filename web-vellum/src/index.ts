@@ -1269,8 +1269,8 @@ function failure(
       return new EDocumentException(EDocumentError.OUT_OF_DATE, { uri: name }, { cause: e });
     case "UnavailableError":
       if ((e as { kind?: unknown }).kind === "maintenance") {
-        const closed = "it is closed for maintenance on the server; your changes are kept, so try again later";
-        return new EDocumentException(otherwise, { uri: name, detail: closed }, { cause: e });
+        const detail = "the project is closed for maintenance";
+        return new EDocumentException(EDocumentError.SERVER_IN_MAINTENANCE, { server, detail }, { cause: e });
       }
       return new EDocumentException(EDocumentError.SERVER_UNREACHABLE, { server }, { cause: e });
     case "NetworkError":

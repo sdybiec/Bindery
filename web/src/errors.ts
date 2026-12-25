@@ -498,7 +498,7 @@ export const EDocumentError = {
     name: "Server in maintenance",
     category: "Connection",
     severity: "error",
-    engines: ["emfstore"],
+    engines: ["vellum", "emfstore"],
     message: "{server} isn't accepting changes right now: {detail}.",
     recovery: "Try again later; changes in a local copy are kept",
     placeholders: ["detail", "server"],

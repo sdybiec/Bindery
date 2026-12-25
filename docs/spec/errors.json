@@ -665,6 +665,7 @@
       "category": "Connection",
       "severity": "error",
       "engines": [
+        "vellum",
         "emfstore"
       ],
       "message": "{server} isn't accepting changes right now: {detail}.",

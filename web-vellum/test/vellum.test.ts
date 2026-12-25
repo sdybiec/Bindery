@@ -211,7 +211,7 @@ describe("VellumDocumentEngine", () => {
     expect(error.values.nsUri).toBe("http://bindery.test/unknown/1.0.0");
   });
 
-  it("EDOC-401 a project closed for maintenance refuses Commit, says why, and keeps the changes", async () => {
+  it("EDOC-604 a project closed for maintenance refuses Commit, says why, and keeps the changes", async () => {
     const { ana, servers } = setUp();
     const { document } = await shared(ana);
     rename(document, "Mine");
@@ -220,7 +220,7 @@ describe("VellumDocumentEngine", () => {
     server.commit = async () => {
       throw new UnavailableError("project library is closed for maintenance", 503, undefined, undefined, "maintenance");
     };
-    const error = await rejects(document.commit("Mine"), "EDOC-401");
+    const error = await rejects(document.commit("Mine"), "EDOC-604");
     expect(error.message).toContain("closed for maintenance");
     server.commit = commit;
     await document.commit("Mine");

@@ -79,7 +79,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-601 | Server unreachable | Error | Shared | {server} can't be reached. | Retry; on offline engines, keep working locally |
 | EDOC-602 | Connection lost | Error | CDO | The connection to {server} was lost. Your uncommitted changes are still open. | Reconnect, or Save On... a local file |
 | EDOC-603 | Timed out | Error | Shared | {server} did not respond in {seconds} seconds. | Retry |
-| EDOC-604 | Server in maintenance | Error | EMFStore | {server} isn't accepting changes right now: {detail}. | Try again later; changes in a local copy are kept |
+| EDOC-604 | Server in maintenance | Error | Vellum, EMFStore | {server} isn't accepting changes right now: {detail}. | Try again later; changes in a local copy are kept |
 
 ## Conflicts and locks (7xx)
 

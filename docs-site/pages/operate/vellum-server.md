@@ -92,7 +92,7 @@ older server doesn't start on that database afterwards, so back it up before you
 
 The upgrade closes the projects to changes, backs the store up, re-baselines every branch at the new version, records the
 new metamodel and opens the projects again. While a project is closed, users can open and update it, and Commit and Sync fail
-with [EDOC-401](../reference/errors.md#edoc-401), which says it is closed for maintenance; their changes are kept.
+with [EDOC-604](../reference/errors.md#edoc-604), which says it is closed for maintenance; their changes are kept.
 Clients at the new version then open and commit the project as usual, and clients still at the old one are refused.
 A local copy from before the migration is replaced when it is next opened online, with its uncommitted changes carried across. If they
 can't be, the copy is kept and opens read-only. The migration is refused, with nothing written, if the branch moved while it ran; run it again.

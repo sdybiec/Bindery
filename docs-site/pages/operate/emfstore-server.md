@@ -74,6 +74,7 @@ server can lower or remove a project administrator. To keep all role changes to 
 | No answer within 10 minutes | [EDOC-603](../reference/errors.md#edoc-603) |
 | Another user holds the project while they sync | [EDOC-707](../reference/errors.md#edoc-707), once a Sync's time limit or, for Commit, two minutes (`emfstore.lease.commitWait`) are up |
 | Can't connect | [EDOC-601](../reference/errors.md#edoc-601); users keep working on their local copies |
+| The server is in maintenance | [EDOC-604](../reference/errors.md#edoc-604) with your message |
 
 ## Projects and addresses
 
@@ -91,6 +92,18 @@ from the server yourself.
 
 EMFStore keeps a whole project in memory, on the server and the client. Update and Checkout fetch large change sets in
 pages of at most 10,000 operations. Documents too large for memory belong on Vellum or CDO.
+
+## Maintenance
+
+To stop changes for a while, for example before you move the server, put it in maintenance with
+`maintenance on --message "Back at 5 pm."` and end it with `maintenance off`
+([EMFStore's administration guide](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.1.0/docs/administration.md#maintenance-and-stopping)).
+A restart ends it too. Meanwhile:
+
+- Users can sign in, open, check out and update documents, and save to their local copies.
+- Commit, Sync, sharing a new document, deleting one and changing who has access fail with
+  [EDOC-604](../reference/errors.md#edoc-604), which shows your message. Say in it when users can try again.
+- Nothing is committed later by itself. Users commit again once maintenance ends.
 
 ## Out of date
 

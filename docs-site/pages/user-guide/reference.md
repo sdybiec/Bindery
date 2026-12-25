@@ -38,7 +38,7 @@ More: the specification's [icon set](../../../docs/spec/04-icons.md); [Errors an
 | **306** | CDO query failed; correct the expression or check the server's query handler. |
 | **307** | An element was unloaded. Re-select it and retry with the live object. |
 | **401–406** | Save failed, read-only, changed externally, attachment not saved, invalid model, or content not removed. Retry or make a safe copy; fix validation errors and reconcile external changes. |
-| **501–503 / 601–603** | Sign in, request access, or retry connectivity. On offline engines keep the local copy; online CDO can attempt Save On... to XMI. |
+| **501–503 / 601–604** | Sign in, request access, or retry connectivity. On offline engines keep the local copy; online CDO can attempt Save On... to XMI. During maintenance, commit later. |
 | **504–506** | Changing who has access: the last administrator stays, the user is unknown to the server, or the change was not made. |
 | **701 / 702 / 703 / 704** | Commit conflict, merge needed, stale base or lock. Resolve, update and commit, or wait for the lock; keep existing changes until safe. |
 | **705 / 706** | Different history: export local changes with Save On... first, then reopen from the server. Not shared: Share before committing. |

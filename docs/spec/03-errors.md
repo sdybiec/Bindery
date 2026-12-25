@@ -1,6 +1,6 @@
 # Error catalog (SPI-07)
 
-Every engine reports persistence failures with the 46 codes below, so applications handle the same situation the same way on any engine. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
+Every engine reports persistence failures with the 47 codes below, so applications handle the same situation the same way on any engine. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
 
 ## Rules for every error
 
@@ -79,6 +79,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-601 | Server unreachable | Error | Shared | {server} can't be reached. | Retry; on offline engines, keep working locally |
 | EDOC-602 | Connection lost | Error | CDO | The connection to {server} was lost. Your uncommitted changes are still open. | Reconnect, or Save On... a local file |
 | EDOC-603 | Timed out | Error | Shared | {server} did not respond in {seconds} seconds. | Retry |
+| EDOC-604 | Server in maintenance | Error | EMFStore | {server} isn't accepting changes right now: {detail}. | Try again later; changes in a local copy are kept |
 
 ## Conflicts and locks (7xx)
 

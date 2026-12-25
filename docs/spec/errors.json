@@ -659,6 +659,22 @@
       "recovery": "Retry"
     },
     {
+      "code": "EDOC-604",
+      "constant": "SERVER_IN_MAINTENANCE",
+      "name": "Server in maintenance",
+      "category": "Connection",
+      "severity": "error",
+      "engines": [
+        "emfstore"
+      ],
+      "message": "{server} isn't accepting changes right now: {detail}.",
+      "placeholders": [
+        "detail",
+        "server"
+      ],
+      "recovery": "Try again later; changes in a local copy are kept"
+    },
+    {
       "code": "EDOC-701",
       "constant": "COMMIT_REFUSED",
       "name": "Commit refused",

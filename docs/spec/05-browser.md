@@ -140,6 +140,6 @@ After Commit, Update, Sync or Resolve, the model may have changed under earlier 
 - **Counterparts** match elements by their Vellum element IDs, between the document and the past versions its history opened; an element of another model has none.
 - **Errors** map as the engine's others do, except that anything else is EDOC-301 with Vellum's reason. The document is unchanged.
 
-**Errors.** `@emf-vellum/client` reports failures by kind, and the engine maps them: not found to EDOC-101, sign-in needed to EDOC-501, access denied to EDOC-502, a stale base to EDOC-703, a network failure or an unavailable server to EDOC-601, and anything else to EDOC-401 with Vellum's reason.
+**Errors.** `@emf-vellum/client` reports failures by kind, and the engine maps them: not found to EDOC-101, sign-in needed to EDOC-501, access denied to EDOC-502, a stale base to EDOC-703, a network failure or an unavailable server to EDOC-601, a project closed for maintenance to EDOC-401 with that as its reason, and anything else to EDOC-401 with Vellum's reason.
 
 **Not in the browser yet.** Upgrading (SPI-05), and model segments other than the project.

@@ -9,8 +9,11 @@
  */
 package com.humanfactor.emf.bindery.engine.vellum;
 
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -46,10 +49,13 @@ import com.humanfactor.emf.bindery.core.EDocumentNamespace;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
 import com.humanfactor.emf.repository.api.LockUnavailableException;
+import com.humanfactor.emf.repository.api.ModelUpgradedException;
+import com.humanfactor.emf.repository.api.ProjectInMaintenanceException;
 import com.humanfactor.emf.repository.client.SyncLeaseExpiredException;
 import com.humanfactor.emf.repository.client.health.TransportFailures;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
+import com.humanfactor.emf.repository.clientkit.emf.workspace.CarriedAcross;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.KeptHistoryDiffersException;
@@ -57,11 +63,13 @@ import com.humanfactor.emf.repository.clientkit.emf.workspace.Resumed;
 import com.humanfactor.emf.repository.api.CheckoutResult;
 import com.humanfactor.emf.repository.api.RepositoryEndpoint;
 import com.humanfactor.emf.repository.change.LogMessage;
+import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.VersionId;
+import com.humanfactor.emf.upgrade.MigrationCancelledException;
 
 /**
  * The Vellum engine (02-engines.md, Vellum engine): documents are projects on Vellum servers, reached with its
@@ -393,12 +401,28 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		} catch (RuntimeException e) {
 			kept = Optional.empty(); // an unreadable record: check out again rather than trust the copy
 		}
-		if (kept.isPresent() && upgradedOnTheServer(address, kept.get(), options)) {
-			return checkOut(address, options, readOnly, monitor);
+		RuntimeException notCarried = null;
+		String upgradedTo = kept.isPresent() ? upgradedOnTheServer(address, kept.get(), options) : null;
+		if (upgradedTo != null) {
+			if (!workspace().hasUncommitted(address)) {
+				return checkOut(address, options, readOnly, monitor);
+			}
+			if (!readOnly) {
+				try {
+					VellumDocument carried = carryAcross(address, kept.get(), upgradedTo, options, monitor);
+					if (carried != null) {
+						return carried;
+					}
+				} catch (UpgradeStopped e) {
+					throw upgradeCancelled(e, address);
+				} catch (RuntimeException e) {
+					notCarried = e; // the copy is as it was: it opens upgraded, read-only, and the question says why
+				}
+			}
 		}
 		if (kept.isPresent()) {
 			String nsURI = kept.get().nsURI();
-			XmiUpgrading.Upgrade upgrade = upgradeFor(nsURI, address, options, readOnly);
+			XmiUpgrading.Upgrade upgrade = upgradeFor(nsURI, address, options, readOnly, notCarried);
 			EPackage metamodel = upgrade == null ? metamodel(nsURI, address) : sourcePackage(upgrade, address);
 			Server server = server(address, options);
 			if (kept.get().copy().version() != null) {
@@ -442,15 +466,15 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	}
 
 	/**
-	 * Whether Open should check the project out again instead of opening {@code kept}: an operator upgraded the project
-	 * after the copy was saved (SPI-05), the copy holds no changes the server hasn't received, and this application has
-	 * the project's metamodel. No update leads from the copy to the upgraded project, so opening the copy would show the
-	 * old version, read-only, for good. False if the server can't be asked; the copy then opens as it does offline.
+	 * The project's metamodel now, if an operator upgraded the project after {@code kept} was saved (SPI-05) and this
+	 * application has the newer version. No update leads from the copy to the upgraded project, so Open then checks it
+	 * out again, or carries the copy's uncommitted changes across ({@link #carryAcross}). Null otherwise, and if the
+	 * server can't be asked; the copy then opens as it does offline.
 	 */
-	private boolean upgradedOnTheServer(VellumAddress address, VellumWorkspace.Kept kept, Map<String, ?> options)
+	private String upgradedOnTheServer(VellumAddress address, VellumWorkspace.Kept kept, Map<String, ?> options)
 			throws EDocumentException {
-		if (kept.copy().version() == null || workspace().hasUncommitted(address)) {
-			return false;
+		if (kept.copy().version() == null) {
+			return null;
 		}
 		String now;
 		try {
@@ -459,19 +483,86 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			if (e.getError() != EDocumentError.SERVER_UNREACHABLE && e.getError() != EDocumentError.TIMED_OUT) {
 				throw e; // as Open fails when it signs in to resume the copy
 			}
-			return false;
+			return null;
 		} catch (RuntimeException e) {
-			return false; // a project that is gone, for one: opening the copy says so
+			return null; // a project that is gone, for one: opening the copy says so
 		}
 		if (now == null || now.equals(kept.nsURI())) {
-			return false;
+			return null;
 		}
 		try {
 			metamodel(now, address);
-			return true;
+			return now;
 		} catch (EDocumentException e) {
-			return false; // an application older than the project: it can still read its copy
+			return null; // an application older than the project: it can still read its copy
 		}
+	}
+
+	/**
+	 * Opens the upgraded project with the copy's uncommitted changes, upgraded and still uncommitted (SPI-05;
+	 * 02-engines.md, Vellum engine, Upgrading), and replaces the local copy with it. Changes that can't be carried
+	 * whole aren't carried at all: the copy stays as it was.
+	 *
+	 * @return the document, or {@code null} if no upgrader leads from the copy's version to {@code now}
+	 * @throws UpgradeStopped   if the upgrade's progress was cancelled
+	 * @throws RuntimeException saying why the changes weren't carried
+	 */
+	private VellumDocument carryAcross(VellumAddress address, VellumWorkspace.Kept kept, String now,
+			Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		XmiUpgrading upgrading = this.upgrading.get();
+		XmiUpgrading.Upgrade upgrade = upgrading == null || upgrading.isEmpty() ? null : upgrading.find(kept.nsURI());
+		if (upgrade == null || !upgrade.to().equals(now)) {
+			return null;
+		}
+		EPackage from = sourcePackage(upgrade, address);
+		EPackage to = metamodel(now, address);
+		CarriedAcross carried = signIn(address, options).workspace(now).carryAcrossUpgrade(address.project(), from, to,
+				kept.copy(), state -> upgraded(state, upgrade, from, to, address, monitor),
+				new AbortOnHardConflictPolicy());
+		if (!carried.withoutEffect().isEmpty()) {
+			carried.project().close();
+			int lost = carried.withoutEffect().size();
+			throw new IllegalStateException("The new version of the metamodel has no place for your changes to " + lost
+					+ (lost == 1 ? " element" : " elements"));
+		}
+		return opened(address, carried.project(), now, options, false, true);
+	}
+
+	/** {@code state} upgraded as the server's {@code CambiumMigrationStrategy} does it, so that the two agree. */
+	private static Project upgraded(Project state, XmiUpgrading.Upgrade upgrade, EPackage from, EPackage to,
+			VellumAddress address, Monitor monitor) {
+		EmfModelMapper mapper = new EmfModelMapper();
+		URI uri = address.toURI();
+		byte[] xmi = mapper.toXmi(mapper.toResource(state, from, mapper.newResourceSet(from), uri))
+				.getBytes(StandardCharsets.UTF_8);
+		try (InputStream in = upgrade.upgrader().upgradeModel(new ByteArrayInputStream(xmi), uri, upgrade.from(),
+				upgrade.to(), monitor)) {
+			return mapper.toProject(mapper.loadXmi(mapper.newResourceSet(to), uri,
+					new String(in.readAllBytes(), StandardCharsets.UTF_8)));
+		} catch (MigrationCancelledException e) {
+			throw new UpgradeStopped(upgrade, e);
+		} catch (RuntimeException e) {
+			throw e;
+		} catch (Exception e) {
+			throw new IllegalStateException(XmiUpgrading.failureDetail(e), e);
+		}
+	}
+
+	/** The user cancelled an upgrade's progress. */
+	private static final class UpgradeStopped extends RuntimeException {
+		private static final long serialVersionUID = 1L;
+		private final transient XmiUpgrading.Upgrade upgrade;
+
+		UpgradeStopped(XmiUpgrading.Upgrade upgrade, Throwable cause) {
+			super(cause);
+			this.upgrade = upgrade;
+		}
+	}
+
+	/** Cancelling the upgrade's progress is declining it, as Cancel at the question is. */
+	private EDocumentException upgradeCancelled(UpgradeStopped e, VellumAddress address) {
+		return diagnostic(EDocumentError.UPGRADE_NEEDED, address.toURI()).value("from", e.upgrade.fromVersion())
+				.value("to", e.upgrade.toVersion()).cause(e.getCause()).toException();
 	}
 
 	/**
@@ -740,6 +831,12 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	 */
 	private XmiUpgrading.Upgrade upgradeFor(String nsURI, VellumAddress address, Map<String, ?> options,
 			boolean readOnly) throws EDocumentException {
+		return upgradeFor(nsURI, address, options, readOnly, null);
+	}
+
+	/** {@link #upgradeFor(String, VellumAddress, Map, boolean)}, giving {@code because} as the question's cause. */
+	private XmiUpgrading.Upgrade upgradeFor(String nsURI, VellumAddress address, Map<String, ?> options,
+			boolean readOnly, Throwable because) throws EDocumentException {
 		XmiUpgrading upgrading = this.upgrading.get();
 		if (upgrading == null || upgrading.isEmpty()) {
 			return null;
@@ -751,7 +848,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		XmiUpgrading.Upgrade upgrade = upgrading.find(nsURI);
 		if (upgrade != null && !readOnly) {
 			EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.UPGRADE_NEEDED, address.toURI())
-					.value("from", upgrade.fromVersion()).value("to", upgrade.toVersion()).build());
+					.value("from", upgrade.fromVersion()).value("to", upgrade.toVersion()).cause(because).build());
 		}
 		return upgrade;
 	}
@@ -928,6 +1025,16 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			if (t instanceof HttpTimeoutException) {
 				return diagnostic(EDocumentError.TIMED_OUT, uri).value("server", address.server())
 						.value("seconds", TIMEOUT.toSeconds()).cause(e).toException();
+			}
+		}
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof ProjectInMaintenanceException) {
+				return diagnostic(otherwise, uri).value("detail", "it is closed for maintenance on the server; your changes"
+						+ " are kept, so try again later").cause(e).toException();
+			}
+			if (t instanceof ModelUpgradedException) {
+				return diagnostic(otherwise, uri).value("detail", "its metamodel was upgraded on the server since your"
+						+ " local copy was made; your changes are kept, so close it and open it again").cause(e).toException();
 			}
 		}
 		if (TransportFailures.isUnreachable(e)) {

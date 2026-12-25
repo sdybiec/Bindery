@@ -10,7 +10,7 @@ extension points (`XmiUpgrading`). Every engine uses the same upgraders, but whe
 | XMI | The user's application | On Open, after asking; Save writes the new version |
 | CDO | The user's application | On Open, after asking; Save commits the upgraded objects in place of the old ones |
 | EMFStore | You, on the server, with Bindery's migrator | When you restart the server once in migration mode |
-| Vellum | You, on the server, with a Cambium migration | When you run Vellum's `migrate` admin command |
+| Vellum | You, on the server, with a Cambium migration | When you run Vellum's `upgrade` admin command |
 
 For XMI and CDO there is nothing for you to run: install the new application. For EMFStore and Vellum, plan the
 server upgrade with the application rollout.
@@ -72,12 +72,13 @@ fails on stays as it was and opens upgraded, read-only (EDOC-202).
 
 ## Vellum
 
-Vellum projects are upgraded on the server. The server's embedder registers a `CambiumMigrationStrategy` as a named
-migration, and you run `migrate <project> <branch> <migration>` with Vellum's admin console or CLI. The project is
+Vellum projects are upgraded on the server. The server gets a `CambiumMigrationStrategy` as a named
+migration, and you run `upgrade <migration> <project>` with Vellum's admin console or CLI. The project is
 re-baselined at the new version and records the new metamodel. From then on, clients at the new version open and
 commit it as usual, and clients still at the old one are refused when they commit. A local copy from before the migration
-is checked out again when the new application opens it online. **Changes that weren't committed before the migration can't
-be committed after it:** the copy opens read-only, and Save As... to a new project is the way to keep them.
+is replaced when the new application opens it online. Changes in it that weren't committed are upgraded too, and can be
+committed afterwards. **They can't be when they conflict with a commit from before the migration, or the new version has no
+place for one of them:** the copy then opens read-only, and Save As... to a new project is the way to keep them.
 [Run a Vellum server](vellum-server.md#migrating-projects-to-a-new-metamodel-version) has the steps.
 
 Before you migrate, the new application keeps no local copy of the project: it shows the upgraded copy only.
@@ -88,7 +89,7 @@ edit right away.
 
 1. Test the upgrade on copies of real documents: open them read-only in the new application and check the result.
 2. For Vellum, ask users to commit their changes and close their documents before you migrate: afterwards, commits from
-   the old application are refused, and changes that weren't committed can't be.
-3. Upgrade the servers (EMFStore migration mode, Vellum `migrate`).
+   the old application are refused, and changes that weren't committed can't always be carried across.
+3. Upgrade the servers (EMFStore migration mode, Vellum `upgrade`).
 4. Roll out the new application to every user who shares the documents.
 5. Users upgrade XMI files and CDO documents as they open them.

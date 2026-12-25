@@ -132,7 +132,7 @@ final class VellumAdministration implements EDocumentAdministration {
 	}
 
 	/**
-	 * Vellum 1.5.0's client puts the name into the request's path with a space as "+", which the server takes for a
+	 * Vellum 1.6.0's client puts the name into the request's path with a space as "+", which the server takes for a
 	 * plus: the change would be made for another name, and nobody would be told. A slash or dots change the path.
 	 */
 	private static boolean canSend(String user) {

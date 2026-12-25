@@ -12,6 +12,7 @@ import { type EObject, URI as SapwoodURI } from "@emf-sapwood/core";
 
 const createURI = (uri: string) => SapwoodURI.createURI(uri);
 import { SetCommand } from "@emf-sapwood/edit";
+import { UnavailableError } from "@emf-vellum/client";
 import { type EDocument, EDocumentException } from "@humanfactor/bindery-web";
 import type { VellumDocument } from "../src/index.ts";
 import { Browser, fixture, LIBRARY, newServer, registerLibrary } from "./support.ts";
@@ -208,6 +209,22 @@ describe("VellumDocumentEngine", () => {
     const unknown = await ana.engines({ metamodel: "http://bindery.test/unknown/1.0.0" });
     const error = await rejects(unknown.engines.open(URI), "EDOC-201");
     expect(error.values.nsUri).toBe("http://bindery.test/unknown/1.0.0");
+  });
+
+  it("EDOC-401 a project closed for maintenance refuses Commit, says why, and keeps the changes", async () => {
+    const { ana, servers } = setUp();
+    const { document } = await shared(ana);
+    rename(document, "Mine");
+    const server = servers.get(SERVER)!;
+    const commit = server.commit;
+    server.commit = async () => {
+      throw new UnavailableError("project library is closed for maintenance", 503, undefined, undefined, "maintenance");
+    };
+    const error = await rejects(document.commit("Mine"), "EDOC-401");
+    expect(error.message).toContain("closed for maintenance");
+    server.commit = commit;
+    await document.commit("Mine");
+    expect(JSON.stringify(server.state("library"))).toContain("Mine");
   });
 
   it("EDOC-402 a read-only document can't be saved or committed", async () => {

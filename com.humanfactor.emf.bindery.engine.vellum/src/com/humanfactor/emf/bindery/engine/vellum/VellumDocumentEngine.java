@@ -393,6 +393,9 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		} catch (RuntimeException e) {
 			kept = Optional.empty(); // an unreadable record: check out again rather than trust the copy
 		}
+		if (kept.isPresent() && upgradedOnTheServer(address, kept.get(), options)) {
+			return checkOut(address, options, readOnly, monitor);
+		}
 		if (kept.isPresent()) {
 			String nsURI = kept.get().nsURI();
 			XmiUpgrading.Upgrade upgrade = upgradeFor(nsURI, address, options, readOnly);
@@ -436,6 +439,39 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			throw diagnostic(EDocumentError.NO_LOCAL_COPY, uri).value("server", address.server()).toException();
 		}
 		return checkOut(address, options, readOnly, monitor);
+	}
+
+	/**
+	 * Whether Open should check the project out again instead of opening {@code kept}: an operator upgraded the project
+	 * after the copy was saved (SPI-05), the copy holds no changes the server hasn't received, and this application has
+	 * the project's metamodel. No update leads from the copy to the upgraded project, so opening the copy would show the
+	 * old version, read-only, for good. False if the server can't be asked; the copy then opens as it does offline.
+	 */
+	private boolean upgradedOnTheServer(VellumAddress address, VellumWorkspace.Kept kept, Map<String, ?> options)
+			throws EDocumentException {
+		if (kept.copy().version() == null || workspace().hasUncommitted(address)) {
+			return false;
+		}
+		String now;
+		try {
+			now = signIn(address, options).client.metamodelOf(address.project());
+		} catch (EDocumentException e) {
+			if (e.getError() != EDocumentError.SERVER_UNREACHABLE && e.getError() != EDocumentError.TIMED_OUT) {
+				throw e; // as Open fails when it signs in to resume the copy
+			}
+			return false;
+		} catch (RuntimeException e) {
+			return false; // a project that is gone, for one: opening the copy says so
+		}
+		if (now == null || now.equals(kept.nsURI())) {
+			return false;
+		}
+		try {
+			metamodel(now, address);
+			return true;
+		} catch (EDocumentException e) {
+			return false; // an application older than the project: it can still read its copy
+		}
 	}
 
 	/**

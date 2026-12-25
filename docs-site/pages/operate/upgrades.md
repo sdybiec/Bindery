@@ -75,7 +75,9 @@ fails on stays as it was and opens upgraded, read-only (EDOC-202).
 Vellum projects are upgraded on the server. The server's embedder registers a `CambiumMigrationStrategy` as a named
 migration, and you run `migrate <project> <branch> <migration>` with Vellum's admin console or CLI. The project is
 re-baselined at the new version and records the new metamodel. From then on, clients at the new version open and
-commit it as usual, and clients still at the old one are refused when they commit.
+commit it as usual, and clients still at the old one are refused when they commit. A local copy from before the migration
+is checked out again when the new application opens it online. **Changes that weren't committed before the migration can't
+be committed after it:** the copy opens read-only, and Save As... to a new project is the way to keep them.
 [Run a Vellum server](vellum-server.md#migrating-projects-to-a-new-metamodel-version) has the steps.
 
 Before you migrate, the new application keeps no local copy of the project: it shows the upgraded copy only.
@@ -85,8 +87,8 @@ edit right away.
 ## Rolling out a new metamodel version
 
 1. Test the upgrade on copies of real documents: open them read-only in the new application and check the result.
-2. For Vellum, ask users to commit their changes before you migrate: afterwards, commits from the old application
-   are refused.
+2. For Vellum, ask users to commit their changes and close their documents before you migrate: afterwards, commits from
+   the old application are refused, and changes that weren't committed can't be.
 3. Upgrade the servers (EMFStore migration mode, Vellum `migrate`).
 4. Roll out the new application to every user who shares the documents.
 5. Users upgrade XMI files and CDO documents as they open them.

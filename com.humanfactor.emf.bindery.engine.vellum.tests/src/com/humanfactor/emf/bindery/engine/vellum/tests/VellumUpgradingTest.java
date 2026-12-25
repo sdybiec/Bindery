@@ -538,4 +538,56 @@ class VellumUpgradingTest {
 			plain.dispose();
 		}
 	}
+
+	// --- A local copy from before the server was upgraded (SPI-05) ---
+
+	/** An application at 1.0.0, without the upgrader, using this client's workspace folder: this client before its update. */
+	VellumDocumentEngine myOldApplication() {
+		return new VellumDocumentEngine(() -> engines, VellumDocumentEngine.HTTP, () -> dir.resolve("mine"),
+				XmiUpgrading::new);
+	}
+
+	@Test
+	void spi05_aCopyWithNothingUncommittedIsCheckedOutAgainAfterTheServerIsUpgraded() throws Exception {
+		URI uri = uri(project);
+		VellumDocumentEngine before = myOldApplication();
+		before.create(uri, tracker("Orders", "a"), signedIn(), null).close(UnsavedChanges.DISCARD, null, null);
+		before.dispose();
+		migrate(uri);
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+
+		EDocument doc = engine.open(uri, signedIn(Decision.CANCEL, asked), null);
+
+		assertTrue(asked.isEmpty(), "the project is at 2.0.0, so there is nothing to upgrade and nothing to ask");
+		assertFalse(doc.isUpgradeNeeded());
+		assertFalse(doc.isReadOnly());
+		assertEquals(NEW, doc.getContentType());
+		assertEquals(List.of("a"), V2.summaries(doc.getRoot()));
+		set(doc, V2.issuesOf(doc.getRoot()).get(0), V2.summary(), "b");
+		((VellumDocument) doc).commit(null, null);
+		doc.close(UnsavedChanges.DISCARD, null, null);
+		// The copy was replaced: it opens at 2.0.0 from now on.
+		EDocument again = engine.open(uri, signedIn(Decision.CANCEL, asked), null);
+		assertFalse(again.isReadOnly());
+		assertEquals(List.of("b"), V2.summaries(again.getRoot()));
+	}
+
+	@Test
+	void spi05_aCopyWithUncommittedChangesIsKeptAfterTheServerIsUpgraded() throws Exception {
+		URI uri = uri(project);
+		VellumDocumentEngine before = myOldApplication();
+		EDocument mine = before.create(uri, tracker("Orders", "a"), signedIn(), null);
+		set(mine, issues(mine.getRoot()).get(0), TITLE, "mine");
+		mine.save(null, null);
+		mine.close(UnsavedChanges.DISCARD, null, null);
+		before.dispose();
+		migrate(uri);
+
+		for (int time = 1; time <= 2; time++) { // the second: the first Open left the copy as it was
+			EDocument doc = engine.open(uri, signedIn(Decision.CONTINUE, new ArrayList<>()), null);
+			assertTrue(doc.isReadOnly(), "02-engines.md: these changes can't be committed to the upgraded project");
+			assertEquals(List.of("mine"), V2.summaries(doc.getRoot()), "but they aren't lost");
+			doc.close(UnsavedChanges.DISCARD, null, null);
+		}
+	}
 }

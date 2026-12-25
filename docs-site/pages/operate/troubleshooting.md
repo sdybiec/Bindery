@@ -66,7 +66,7 @@ failures without Bindery's dialogs logs them with `EDocumentDialogs.log`. A few 
 | [EDOC-503](../reference/errors.md#edoc-503) Session expired | The server ended the session | Nothing, usually: the next action signs in again |
 | [EDOC-504](../reference/errors.md#edoc-504) Last administrator | Lowering or removing the role would leave the document without an administrator | Make someone else an administrator first |
 | [EDOC-505](../reference/errors.md#edoc-505) Unknown user | EMFStore has no user with that name | Check the spelling, or create the user on the server |
-| [EDOC-506](../reference/errors.md#edoc-506) Access not changed | The server didn't make the change, or Vellum's user name has a space or a slash | The message says why |
+| [EDOC-506](../reference/errors.md#edoc-506) Access not changed | The server didn't make the change, or Vellum's user name has a slash | The message says why |
 
 ### Connection: 6xx
 
@@ -75,7 +75,7 @@ failures without Bindery's dialogs logs them with `EDocumentDialogs.log`. A few 
 | [EDOC-601](../reference/errors.md#edoc-601) Server unreachable | The server is down, or the host, port or network is wrong | The server runs; the port (Vellum and EMFStore 8080, CDO 2036 by default); firewalls. On EMFStore, also that the client was given the server's certificate: without it, calls to the server fail |
 | [EDOC-602](../reference/errors.md#edoc-602) Connection lost | A CDO connection dropped and reconnecting once failed | The CDO server and network. Users' uncommitted changes stay open: they Retry, or Save On... a local file |
 | [EDOC-603](../reference/errors.md#edoc-603) Timed out | The server didn't answer in time: 30 seconds for Vellum, 10 minutes for EMFStore | Server load and health |
-| [EDOC-604](../reference/errors.md#edoc-604) Server in maintenance | An operator put the EMFStore server in maintenance. Users can open and update documents, but not commit | [End maintenance](emfstore-server.md#maintenance) when the work is done |
+| [EDOC-604](../reference/errors.md#edoc-604) Server in maintenance | An operator put the EMFStore server, or a Vellum project, in maintenance. Users can open and update documents, but not commit | End maintenance when the work is done: [EMFStore](emfstore-server.md#maintenance), [Vellum](vellum-server.md) |
 
 On the offline engines (Vellum, EMFStore, CDO offline mode), users can keep working on their local copies while the
 server is unreachable, and commit later.

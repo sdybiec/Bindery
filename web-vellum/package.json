@@ -23,12 +23,12 @@
     "@emf-sapwood/storage": "0.5.1",
     "@emf-sapwood/xmi": "0.5.1",
     "@humanfactor/bindery-web": "file:../web",
-    "@emf-vellum/sapwood": "1.5.0"
+    "@emf-vellum/sapwood": "1.6.0"
   },
   "devDependencies": {
-    "@emf-vellum/client": "1.5.0",
-    "@emf-vellum/engine": "1.5.0",
-    "@emf-vellum/testkit": "1.5.0",
+    "@emf-vellum/client": "1.6.0",
+    "@emf-vellum/engine": "1.6.0",
+    "@emf-vellum/testkit": "1.6.0",
     "vitest": "2.1.9"
   }
 }

@@ -97,7 +97,7 @@ public enum EDocumentError {
 	/** EDOC-603 Timed out (Connection): {server} did not respond in {seconds} seconds. */
 	TIMED_OUT(603, Severity.ERROR, "Timed out", new String[] { "vellum", "emfstore", "cdo" }),
 	/** EDOC-604 Server in maintenance (Connection): {server} isn't accepting changes right now: {detail}. */
-	SERVER_IN_MAINTENANCE(604, Severity.ERROR, "Server in maintenance", new String[] { "emfstore" }),
+	SERVER_IN_MAINTENANCE(604, Severity.ERROR, "Server in maintenance", new String[] { "vellum", "emfstore" }),
 	/** EDOC-701 Commit refused (Conflicts and locks): Your changes to {uri} conflict with changes committed by {user}. */
 	COMMIT_REFUSED(701, Severity.ERROR, "Commit refused", new String[] { "cdo" }),
 	/** EDOC-702 Merge needed (Conflicts and locks): Update found {count} {count:conflict/conflicts} in {uri}. */

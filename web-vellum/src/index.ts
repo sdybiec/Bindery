@@ -1267,8 +1267,13 @@ function failure(
       return new EDocumentException(EDocumentError.ACCESS_DENIED, { uri: name, permission: "write" }, { cause: e });
     case "ConflictError":
       return new EDocumentException(EDocumentError.OUT_OF_DATE, { uri: name }, { cause: e });
-    case "NetworkError":
     case "UnavailableError":
+      if ((e as { kind?: unknown }).kind === "maintenance") {
+        const detail = "the project is closed for maintenance";
+        return new EDocumentException(EDocumentError.SERVER_IN_MAINTENANCE, { server, detail }, { cause: e });
+      }
+      return new EDocumentException(EDocumentError.SERVER_UNREACHABLE, { server }, { cause: e });
+    case "NetworkError":
       return new EDocumentException(EDocumentError.SERVER_UNREACHABLE, { server }, { cause: e });
   }
   if (/no such project/i.test(detail)) {

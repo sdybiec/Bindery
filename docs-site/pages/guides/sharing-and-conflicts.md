@@ -99,7 +99,7 @@ if (administration != null && administration.hasAccess()) { // Vellum and EMFSto
 - A document keeps at least one administrator ([EDOC-504](../reference/errors.md#edoc-504)).
 - **On EMFStore, only an administrator of the server can lower or remove an administrator,** themselves included. Tell the user before they make someone an administrator, because they can't undo it. The server's settings can also stop project administrators from changing any role.
 - **On Vellum, check the spelling.** Vellum accepts names it doesn't know, so a misspelled name gets a role nobody can use. EMFStore refuses them ([EDOC-505](../reference/errors.md#edoc-505)).
-- Bindery can't send Vellum a user name with a space or a slash, and refuses it with [EDOC-506](../reference/errors.md#edoc-506).
+- Bindery can't send Vellum a user name with a slash, and refuses it with [EDOC-506](../reference/errors.md#edoc-506).
 - `getAccess` lists only roles given to a user directly. On EMFStore, members of a group and the server's administrators can have access too.
 - Someone whose role was taken away keeps their local copy, but can't commit or update it.
 

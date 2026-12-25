@@ -30,7 +30,7 @@ The engine reaches `vellum://<server>` at `http://<server>`. To connect another 
 | `com.humanfactor.emf.bindery.engine.vellum` | The engine, registered for `vellum` |
 | `com.humanfactor.emf.bindery.engine.vellum.ui` | Commit, Update, Sync, Checkout and Share commands, the Vellum engine icon and its overlays |
 
-Both are in `com.humanfactor.emf.bindery.feature`. The engine requires Vellum's client bundles from Vellum 1.5.0 on Maven Central, and the XMI engine, whose Cambium upgraders it uses.
+Both are in `com.humanfactor.emf.bindery.feature`. The engine requires Vellum's client bundles from Vellum 1.6.0 on Maven Central, and the XMI engine, whose Cambium upgraders it uses.
 
 ## Actions
 
@@ -126,7 +126,7 @@ Attachment content is kept as Vellum blobs, named by the same SHA-256 digest as 
 
 A Vellum project is upgraded on the server, by an operator, not by a client (SPI-05). When Open finds a project stored under an older metamodel version than your application's, it asks first (EDOC-202), then shows an upgraded copy, read-only, with no local copy. Save As... to a new project on the same server stores that copy at the current version. The server refuses commits from a different metamodel than the project records.
 
-After the server is upgraded, Open checks the project out again if your local copy is from before and has no uncommitted changes. A copy with uncommitted changes is kept and opens as an upgraded copy, read-only: use Save As... to a new project to keep those changes, or Checkout to discard them. See [Upgrading models](upgrading.md).
+After the server is upgraded, Open replaces a local copy from before. Uncommitted changes in it are upgraded with your Cambium upgrader and stay uncommitted in the new copy, so you can go on and commit them. If they can't all be carried, because they conflict with an earlier commit or the new version has no place for one, the copy is kept and opens as an upgraded copy, read-only: use Save As... to a new project to keep those changes, or Checkout to discard them. A document that was open during the upgrade must be closed and opened again: Update fails with [EDOC-301](../reference/errors.md#edoc-301) and says so. See [Upgrading models](upgrading.md).
 
 ## Moving documents in
 
@@ -161,6 +161,7 @@ The editor tab shows the Vellum engine icon with the Pending commit, Conflict an
 | [EDOC-501](../reference/errors.md#edoc-501) | The server needs a sign-in, and none was given |
 | [EDOC-601](../reference/errors.md#edoc-601) | The server can't be reached |
 | [EDOC-603](../reference/errors.md#edoc-603) | The server didn't answer in time |
+| [EDOC-604](../reference/errors.md#edoc-604) | The project is closed for maintenance, such as an upgrade. Update still works; commit later |
 | [EDOC-702](../reference/errors.md#edoc-702) | Update or Sync found conflicts to resolve |
 | [EDOC-703](../reference/errors.md#edoc-703) | Commit from a copy behind the server |
 | [EDOC-705](../reference/errors.md#edoc-705) | The local copy isn't a copy of what the server holds |

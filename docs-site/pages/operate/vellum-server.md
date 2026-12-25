@@ -1,7 +1,7 @@
 # Run a Vellum server
 
 The Vellum engine keeps each document as a project on a Vellum server and reaches it with Vellum's EMF client, from
-Vellum 1.5.0, over HTTP. Running the server itself (deployment, configuration, health, backups, scaling) is covered by
+Vellum 1.6.0, over HTTP. Running the server itself (deployment, configuration, health, backups, scaling) is covered by
 Vellum's own operator documentation:
 
 **[Operate Vellum](https://sdybiec.github.io/Vellum/operate/)**
@@ -77,18 +77,25 @@ project shared without a recorded metamodel accepts any.
 A client never upgrades a Vellum project and commits it: the server would refuse it as metamodel skew. An operator
 migrates the project on the server instead (SPI-05):
 
-1. The server's embedder registers a Cambium migration on the launched node, with
-   `node.admin().withMigration(name, strategy)` and a `CambiumMigrationStrategy` from one version to the next. A
-   strategy is code built from the metamodels, so it is part of the server build, not a setting.
-2. List the registered migrations with the admin command `migrations`.
-3. Ask everyone to commit their changes and close their documents. A change that wasn't committed before the migration
-   can't be committed after it.
-4. Run `migrate <project> <branch> <migration>` for each project.
+1. Give the server a Cambium migration, a `CambiumMigrationStrategy` from one version to the next: in a jar in its `lib`
+   directory that names it with a `MigrationProvider`, or, in a program that embeds the server, with
+   `node.admin().withMigration(name, strategy)`. Set `vellum.backup.dir` to a directory with room for the whole store.
+2. List the migrations the server has with the admin command `migrations`.
+3. Try it with `upgrade-preview <migration> <project>`, which writes nothing and lists what the upgrade drops and adds.
+4. Ask everyone to commit their changes and close their documents. Bindery carries uncommitted changes across when it
+   can, but not when they conflict with a commit from before the migration.
+5. Run `upgrade <migration> <project>`, or `all` for every project that needs it. `jobs` says how it is doing.
 
-The migration re-baselines the branch at the new version, under maintenance mode, and records the new metamodel.
+These commands need Vellum 1.6.0; its guide *Upgrade a model* has the details. On an older server, run
+`migrate <project> <branch> <migration>` for each branch. A 1.6.0 server changes its database when it first starts, and an
+older server doesn't start on that database afterwards, so back it up before you update the server.
+
+The upgrade closes the projects to changes, backs the store up, re-baselines every branch at the new version, records the
+new metamodel and opens the projects again. While a project is closed, users can open and update it, and Commit and Sync fail
+with [EDOC-604](../reference/errors.md#edoc-604), which says it is closed for maintenance; their changes are kept.
 Clients at the new version then open and commit the project as usual, and clients still at the old one are refused.
-A local copy from before the migration is checked out again when it is next opened online; one with uncommitted changes is
-kept, and opens read-only. The migration is refused, with nothing written, if the branch moved while it ran; run it again.
+A local copy from before the migration is replaced when it is next opened online, with its uncommitted changes carried across. If they
+can't be, the copy is kept and opens read-only. The migration is refused, with nothing written, if the branch moved while it ran; run it again.
 
 The versions before the migration stay in the project's history, stored under the older version, and Vellum 1.3.0
 records which metamodel each version was stored under. Bindery opens such a version from the history upgraded, so
@@ -97,6 +104,13 @@ records nothing, and Bindery then reads that project's older versions with the n
 
 Until you migrate a project, users of the new application see it as an upgraded, read-only copy. See
 [Upgrade stored documents](upgrades.md#vellum).
+
+## Names with spaces
+
+Until Vellum 1.6.0, its Java client sent a space in a name as a plus sign. A project shared as `Spring Plan` by a Bindery
+application with an older Vellum client is therefore stored as `Spring+Plan`, and an application with Vellum 1.6.0 finds it
+only under that name: open `vellum://server/Spring+Plan/Spring+Plan`. A local copy made under the old address isn't found
+there, so have users commit before they get the new application.
 
 ## Browser apps
 

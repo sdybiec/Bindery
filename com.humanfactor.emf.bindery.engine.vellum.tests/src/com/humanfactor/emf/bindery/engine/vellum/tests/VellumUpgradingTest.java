@@ -144,6 +144,8 @@ class VellumUpgradingTest {
 		int upgrades;
 		/** Thrown by the next upgrade instead of upgrading, if set. */
 		ModelEvolutionException failure;
+		/** Whether 2.0.0 has no place for a title, and gives every issue the same summary. */
+		boolean forgetsTitles;
 
 		@Override
 		public InputStream upgradeModel(InputStream in, URI uri, String source, String target, Monitor monitor)
@@ -161,6 +163,9 @@ class VellumUpgradingTest {
 				throw failure;
 			}
 			String xmi = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+			if (forgetsTitles) {
+				xmi = xmi.replaceAll(" title=\"[^\"]*\"", " title=\"new\"");
+			}
 			return new ByteArrayInputStream(
 					xmi.replace(OLD, NEW).replace(" title=", " summary=").getBytes(StandardCharsets.UTF_8));
 		}
@@ -221,6 +226,25 @@ class VellumUpgradingTest {
 		}
 	}
 
+	/** {@link ToV2} for a 2.0.0 that has no place for a title: every issue's summary is "new". */
+	static final class ToV2ForgettingTitles implements MigrationStrategy {
+		@Override
+		public Project migrate(Project state) {
+			Project upgraded = new ToV2().migrate(state);
+			for (var id : upgraded.elementIds()) {
+				if (upgraded.elementForReading(id).getAttribute("summary") != null) {
+					upgraded.element(id).setAttribute("summary", "new");
+				}
+			}
+			return upgraded;
+		}
+
+		@Override
+		public Optional<String> targetMetamodelId() {
+			return Optional.of(NEW);
+		}
+	}
+
 	static ServerLauncher.Node server;
 
 	@TempDir
@@ -239,7 +263,8 @@ class VellumUpgradingTest {
 		server = ServerLauncher.launch(new ServerLauncher.Config(0, 0, -1, null, null, null, Map.of("admin", "admin"),
 				Set.of("admin"), ServerLauncher.Config.Auth.memory(), null, null, 5, 4, null, null, null, null, null,
 				null, 10, ServerLauncher.Config.Tuning.none()));
-		server.admin().withMigration("tracker-2", new ToV2());
+		server.admin().withMigration("tracker-2", new ToV2()).withMigration("tracker-2-forgetting",
+				new ToV2ForgettingTitles());
 	}
 
 	@AfterAll
@@ -423,10 +448,14 @@ class VellumUpgradingTest {
 
 	/** Migrates {@code uri}'s project on the server from 1.0.0 to 2.0.0, as an operator would. */
 	static void migrate(URI uri) {
+		migrate(uri, "tracker-2");
+	}
+
+	static void migrate(URI uri, String migration) {
 		String project = uri.segment(0);
 		var operator = server.sessions().login(new com.humanfactor.emf.repository.security.Credentials("admin", "admin"))
 				.id();
-		server.admin().migrate(operator, project, "trunk", "tracker-2");
+		server.admin().migrate(operator, project, "trunk", migration);
 	}
 
 	/**
@@ -572,22 +601,150 @@ class VellumUpgradingTest {
 		assertEquals(List.of("b"), V2.summaries(again.getRoot()));
 	}
 
-	@Test
-	void spi05_aCopyWithUncommittedChangesIsKeptAfterTheServerIsUpgraded() throws Exception {
+	/** Shares "a" and "b", then saves, uncommitted, "mine" as the first issue's title in this client's local copy. */
+	URI savedBeforeTheUpgrade() throws Exception {
 		URI uri = uri(project);
 		VellumDocumentEngine before = myOldApplication();
-		EDocument mine = before.create(uri, tracker("Orders", "a"), signedIn(), null);
+		EDocument mine = before.create(uri, tracker("Orders", "a", "b"), signedIn(), null);
 		set(mine, issues(mine.getRoot()).get(0), TITLE, "mine");
 		mine.save(null, null);
 		mine.close(UnsavedChanges.DISCARD, null, null);
 		before.dispose();
-		migrate(uri);
+		return uri;
+	}
 
-		for (int time = 1; time <= 2; time++) { // the second: the first Open left the copy as it was
-			EDocument doc = engine.open(uri, signedIn(Decision.CONTINUE, new ArrayList<>()), null);
-			assertTrue(doc.isReadOnly(), "02-engines.md: these changes can't be committed to the upgraded project");
-			assertEquals(List.of("mine"), V2.summaries(doc.getRoot()), "but they aren't lost");
+	/** Commits {@code title} as issue {@code index}'s title, as another user before the upgrade. */
+	void anotherUserCommits(URI uri, int index, String title) throws Exception {
+		EDocument theirs = writer.open(uri, signedIn(), null);
+		set(theirs, issues(theirs.getRoot()).get(index), TITLE, title);
+		((VellumDocument) theirs).commit(null, null);
+		theirs.close(UnsavedChanges.DISCARD, null, null);
+	}
+
+	@Test
+	void spi05_uncommittedChangesAreCarriedAcrossTheServersUpgrade() throws Exception {
+		URI uri = savedBeforeTheUpgrade();
+		anotherUserCommits(uri, 1, "theirs");
+		migrate(uri);
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+
+		EDocument doc = engine.open(uri, signedIn(Decision.CANCEL, asked), null);
+
+		assertTrue(asked.isEmpty(), "nothing is lost, so there is nothing to ask");
+		assertFalse(doc.isReadOnly());
+		assertFalse(doc.isUpgradeNeeded());
+		assertEquals(NEW, doc.getContentType());
+		assertEquals(List.of("mine", "theirs"), V2.summaries(doc.getRoot()));
+		assertTrue(((VellumDocument) doc).isCommitNeeded(), "carried, not committed");
+		doc.close(UnsavedChanges.DISCARD, null, null);
+
+		// The local copy is the carried one now: it opens without upgrading again, and commits.
+		int upgrades = upgrader.upgrades;
+		doc = engine.open(uri, signedIn(Decision.CANCEL, asked), null);
+		assertEquals(upgrades, upgrader.upgrades);
+		assertEquals(List.of("mine", "theirs"), V2.summaries(doc.getRoot()));
+		((VellumDocument) doc).commit(null, null);
+		VellumDocumentEngine colleague = new VellumDocumentEngine(() -> engines, VellumDocumentEngine.HTTP,
+				() -> dir.resolve("colleague"), XmiUpgrading::new);
+		try {
+			assertEquals(List.of("mine", "theirs"),
+					V2.summaries(colleague.open(uri, signedIn(), null).getRoot()));
+		} finally {
+			colleague.dispose();
+		}
+	}
+
+	/** Opens twice, since the first Open must leave the copy as it was, and checks why the changes weren't carried. */
+	void opensTheKeptCopyReadOnly(URI uri, String why, String... summaries) throws Exception {
+		for (int time = 1; time <= 2; time++) {
+			List<EDocumentDiagnostic> asked = new ArrayList<>();
+			EDocument doc = engine.open(uri, signedIn(Decision.CONTINUE, asked), null);
+			assertTrue(doc.isReadOnly());
+			assertEquals(List.of(summaries), V2.summaries(doc.getRoot()));
+			assertEquals(1, asked.size());
+			assertEquals(EDocumentError.UPGRADE_NEEDED, asked.get(0).getError());
+			assertNotNull(asked.get(0).getException(), "the question says why the changes weren't carried");
+			assertTrue(asked.get(0).getException().getMessage().contains(why), asked.get(0).getException().getMessage());
 			doc.close(UnsavedChanges.DISCARD, null, null);
 		}
+	}
+
+	@Test
+	void spi05_changesThatConflictWithCommitsBeforeTheUpgradeAreKeptReadOnly() throws Exception {
+		URI uri = savedBeforeTheUpgrade();
+		anotherUserCommits(uri, 0, "theirs");
+		migrate(uri);
+
+		opensTheKeptCopyReadOnly(uri, "conflict", "mine", "b");
+	}
+
+	@Test
+	void spi05_changesTheNewVersionHasNoPlaceForAreKeptReadOnly() throws Exception {
+		URI uri = savedBeforeTheUpgrade();
+		upgrader.forgetsTitles = true;
+		migrate(uri, "tracker-2-forgetting");
+
+		opensTheKeptCopyReadOnly(uri, "no place for your changes to 1 element", "new", "new");
+	}
+
+	@Test
+	void spi05_changesAreKeptReadOnlyWhenThisApplicationsUpgradeIsNotTheServers() throws Exception {
+		URI uri = savedBeforeTheUpgrade();
+		migrate(uri, "tracker-2-forgetting");
+
+		opensTheKeptCopyReadOnly(uri, "is not what the server's made", "mine", "b");
+	}
+
+	@Test
+	void edoc202_cancellingWhileChangesAreCarriedFailsOpenAndKeepsThem() throws Exception {
+		URI uri = savedBeforeTheUpgrade();
+		migrate(uri);
+		upgrader.failure = new com.humanfactor.emf.upgrade.MigrationCancelledException("cancelled");
+
+		EDocumentException e = assertThrows(EDocumentException.class,
+				() -> engine.open(uri, signedIn(Decision.CONTINUE, new ArrayList<>()), null));
+
+		assertEquals(EDocumentError.UPGRADE_NEEDED, e.getError());
+		upgrader.failure = null;
+		assertEquals(List.of("mine", "b"),
+				V2.summaries(engine.open(uri, signedIn(Decision.CANCEL, new ArrayList<>()), null).getRoot()));
+	}
+
+	// --- While and after an operator upgrades, for a document that is open ---
+
+	@Test
+	void edoc604_aProjectClosedForMaintenanceRefusesCommitAndSyncAndKeepsTheChanges() throws Exception {
+		URI uri = shareOld("a");
+		EDocument doc = writer.open(uri, signedIn(), null);
+		set(doc, issues(doc.getRoot()).get(0), TITLE, "mine");
+		var operator = server.sessions().login(new com.humanfactor.emf.repository.security.Credentials("admin", "admin"))
+				.id();
+		server.admin().enterMaintenance(operator, uri.segment(0), "upgrading");
+		try {
+			for (org.junit.jupiter.api.function.Executable send : List.<org.junit.jupiter.api.function.Executable>of(
+					() -> ((VellumDocument) doc).commit(null, null), () -> ((VellumDocument) doc).sync(null, null))) {
+				EDocumentException e = assertThrows(EDocumentException.class, send);
+				assertEquals(EDocumentError.SERVER_IN_MAINTENANCE, e.getError());
+				assertTrue(e.getMessage().contains("closed for maintenance"), e.getMessage());
+				assertTrue(((VellumDocument) doc).isCommitNeeded());
+			}
+		} finally {
+			server.admin().exitMaintenance(operator, uri.segment(0));
+		}
+		((VellumDocument) doc).commit(null, null);
+		assertFalse(((VellumDocument) doc).isCommitNeeded());
+	}
+
+	@Test
+	void edoc301_updateOfADocumentOpenAcrossTheUpgradeSaysToOpenItAgain() throws Exception {
+		URI uri = shareOld("a");
+		EDocument doc = writer.open(uri, signedIn(), null);
+		migrate(uri);
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> ((VellumDocument) doc).update(null, null));
+
+		assertEquals(EDocumentError.UNREADABLE, e.getError());
+		assertTrue(e.getMessage().contains("open it again"), e.getMessage());
+		assertEquals(List.of("a"), titles(doc));
 	}
 }

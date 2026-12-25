@@ -32,6 +32,7 @@ import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.Usersession;
 import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
+import org.eclipse.emf.emfstore.internal.server.admin.ServerCalls;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
 import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
@@ -147,6 +148,11 @@ final class TestServer {
 			}
 		}
 		return forgotten;
+	}
+
+	/** Puts the server in maintenance, as its operator does, or ends it if {@code reason} is null. */
+	static void maintenance(String reason) {
+		ServerCalls.getInstance().setMaintenance(reason);
 	}
 
 	/** @return a session of the super user, signed in on first call */

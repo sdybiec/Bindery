@@ -144,6 +144,7 @@ The editor tab shows the Pending commit, Out of date and Conflict overlays, and 
 | [EDOC-501](../reference/errors.md#edoc-501) | The sign-in was refused or not given |
 | [EDOC-503](../reference/errors.md#edoc-503) | The session expired |
 | [EDOC-601](../reference/errors.md#edoc-601) | The server can't be reached |
+| [EDOC-604](../reference/errors.md#edoc-604) | The server is in maintenance and takes no changes. Update still works; commit later |
 | [EDOC-702](../reference/errors.md#edoc-702) | Update or Sync found conflicts to resolve |
 | [EDOC-703](../reference/errors.md#edoc-703) | Commit from a copy behind the server |
 | [EDOC-707](../reference/errors.md#edoc-707) | Another user was syncing the whole time Sync or Commit could wait |

@@ -58,6 +58,7 @@ import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESLockExpiredException;
 import org.eclipse.emf.emfstore.server.exceptions.ESLockTimeoutException;
 import org.eclipse.emf.emfstore.server.exceptions.ESNotLockOwnerException;
+import org.eclipse.emf.emfstore.server.exceptions.ESServerMaintenanceException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 
@@ -972,6 +973,13 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof ESUpdateRequiredException) {
 				return diagnostic(EDocumentError.OUT_OF_DATE, uri).cause(e).toException();
+			}
+			if (t instanceof ESServerMaintenanceException) {
+				// The operator's own text, which the message ends with a period.
+				String reason = String.valueOf(t.getMessage()).strip();
+				return diagnostic(EDocumentError.SERVER_IN_MAINTENANCE, uri).value("server", address.serverName())
+						.value("detail", reason.endsWith(".") ? reason.substring(0, reason.length() - 1) : reason)
+						.cause(e).toException();
 			}
 			// OperationCanceledException: canceled while waiting in line for a project another user holds
 			if (t instanceof ESLockTimeoutException || t instanceof ESLockExpiredException

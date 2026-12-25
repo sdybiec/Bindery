@@ -26,11 +26,14 @@ import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileDownloadStatus;
 import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileTransferCacheManager;
+import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileTransferManager;
+import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileUploadJob;
 import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.server.exceptions.FileTransferException;
 import org.eclipse.emf.emfstore.internal.server.model.FileIdentifier;
 import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
+import org.eclipse.emf.emfstore.server.exceptions.ESServerMaintenanceException;
 import org.eclipse.core.runtime.NullProgressMonitor;
 
 import com.humanfactor.emf.bindery.core.EDocumentAttachment;
@@ -165,23 +168,60 @@ final class EmfStoreAttachments extends EDocumentAttachments {
 		}
 	}
 
+	/** An upload that says why it failed. EMFStore's own loop over the queue only logs it. */
+	private static final class Upload extends FileUploadJob {
+
+		Upload(FileTransferManager manager, FileIdentifier id) throws FileTransferException {
+			super(manager, id, false);
+		}
+
+		Exception upload() {
+			run(new NullProgressMonitor());
+			return getException();
+		}
+	}
+
 	/**
-	 * Commit, Sync and Share, before they commit: uploads the content EMFStore has queued. EMFStore logs an upload
-	 * that fails and goes on, so whatever is still queued afterwards fails the action, and nothing is committed.
+	 * Commit, Sync and Share, before they commit: uploads the content EMFStore has queued. Content that didn't upload
+	 * fails the action, and nothing is committed.
 	 *
-	 * @throws EDocumentException EDOC-404 naming the first content still queued
+	 * @throws EDocumentException EDOC-604 if the server is in maintenance; EDOC-404 naming the first content that
+	 *                            didn't upload otherwise
 	 */
 	void upload() throws EDocumentException {
 		ProjectSpace space = space();
 		if (space.getWaitingUploads().isEmpty()) {
 			return;
 		}
-		((ProjectSpaceBase) space).getFileTransferManager().uploadQueuedFiles(new NullProgressMonitor());
-		if (!space.getWaitingUploads().isEmpty()) {
-			String digest = space.getWaitingUploads().get(0).getIdentifier();
-			throw engine.diagnostic(EDocumentError.ATTACHMENT_NOT_SAVED, uri.get()).value("name", digest)
-					.toException();
+		FileTransferManager manager = ((ProjectSpaceBase) space).getFileTransferManager();
+		FileTransferCacheManager cache = new FileTransferCacheManager(space);
+		for (FileIdentifier id : List.copyOf(space.getWaitingUploads())) {
+			if (cache.hasCachedFile(id)) {
+				Exception failure;
+				try {
+					failure = new Upload(manager, id).upload();
+				} catch (FileTransferException e) {
+					failure = e;
+				}
+				if (failure != null) {
+					throw notUploaded(id, failure);
+				}
+			}
 		}
+		manager.uploadQueuedFiles(new NullProgressMonitor()); // drops those whose content is gone from the queue
+		if (!space.getWaitingUploads().isEmpty()) {
+			throw notUploaded(space.getWaitingUploads().get(0), null);
+		}
+	}
+
+	private EDocumentException notUploaded(FileIdentifier id, Exception cause) {
+		for (Throwable t = cause; t != null; t = t.getCause()) {
+			if (t instanceof ESServerMaintenanceException) {
+				return engine.failure(cause, EmfStoreAddress.parse(uri.get()), EDocumentError.ATTACHMENT_NOT_SAVED, "write");
+			}
+		}
+		return engine.diagnostic(EDocumentError.ATTACHMENT_NOT_SAVED, uri.get()).value("name", id.getIdentifier())
+				.cause(cause).toException();
 	}
 
 	/** Discard and Close: content created since the last Save is dropped with the changes. */

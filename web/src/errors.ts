@@ -51,6 +51,7 @@ export type EDocumentCode =
   | "EDOC-601"
   | "EDOC-602"
   | "EDOC-603"
+  | "EDOC-604"
   | "EDOC-701"
   | "EDOC-702"
   | "EDOC-703"
@@ -490,6 +491,17 @@ export const EDocumentError = {
     message: "{server} did not respond in {seconds} seconds.",
     recovery: "Retry",
     placeholders: ["seconds", "server"],
+  },
+  SERVER_IN_MAINTENANCE: {
+    code: "EDOC-604",
+    constant: "SERVER_IN_MAINTENANCE",
+    name: "Server in maintenance",
+    category: "Connection",
+    severity: "error",
+    engines: ["emfstore"],
+    message: "{server} isn't accepting changes right now: {detail}.",
+    recovery: "Try again later; changes in a local copy are kept",
+    placeholders: ["detail", "server"],
   },
   COMMIT_REFUSED: {
     code: "EDOC-701",

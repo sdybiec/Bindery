@@ -45,6 +45,9 @@ export type EDocumentCode =
   | "EDOC-501"
   | "EDOC-502"
   | "EDOC-503"
+  | "EDOC-504"
+  | "EDOC-505"
+  | "EDOC-506"
   | "EDOC-601"
   | "EDOC-602"
   | "EDOC-603"
@@ -421,6 +424,39 @@ export const EDocumentError = {
     message: "Your session on {server} has expired.",
     recovery: "Sign in again",
     placeholders: ["server"],
+  },
+  LAST_ADMINISTRATOR: {
+    code: "EDOC-504",
+    constant: "LAST_ADMINISTRATOR",
+    name: "Last administrator",
+    category: "Access",
+    severity: "error",
+    engines: ["vellum", "emfstore"],
+    message: "{user} is the only administrator of {uri}.",
+    recovery: "Make someone else an administrator first",
+    placeholders: ["uri", "user"],
+  },
+  UNKNOWN_USER: {
+    code: "EDOC-505",
+    constant: "UNKNOWN_USER",
+    name: "Unknown user",
+    category: "Access",
+    severity: "error",
+    engines: ["emfstore"],
+    message: "{server} has no user named {user}.",
+    recovery: "Check the name, or ask {server}'s administrator to add the user",
+    placeholders: ["server", "user"],
+  },
+  ACCESS_NOT_CHANGED: {
+    code: "EDOC-506",
+    constant: "ACCESS_NOT_CHANGED",
+    name: "Access not changed",
+    category: "Access",
+    severity: "error",
+    engines: ["vellum", "emfstore"],
+    message: "{user}'s access to {uri} could not be changed: {detail}.",
+    recovery: "Fix the cause, then try again",
+    placeholders: ["detail", "uri", "user"],
   },
   SERVER_UNREACHABLE: {
     code: "EDOC-601",

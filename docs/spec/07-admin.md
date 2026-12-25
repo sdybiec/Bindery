@@ -1,6 +1,6 @@
 # Administration
 
-**Status: details and deletion are built, access is not.** ADM-01, ADM-02 and ADM-04, with EDOC-110 and EDOC-111, are now in [02-engines.md](02-engines.md) (Administering stored documents) and [03-errors.md](03-errors.md), which say what Bindery does. This page keeps the reasons, and the design of access (ADM-03, EDOC-504 to EDOC-506), which enters those files in the pull request that builds it.
+**Status: built.** ADM-01 to ADM-04 and their error codes are in [02-engines.md](02-engines.md) (Administering stored documents) and [03-errors.md](03-errors.md), which say what Bindery does. This page keeps the reasons.
 
 People who look after shared documents need to delete the ones nobody uses, see who changed a document last, and decide who may read and change it. `EDocumentNamespace` (SPI-01) only lists documents and says whether one exists, so a small, optional SPI covers the rest.
 
@@ -44,7 +44,7 @@ Checked against Vellum 1.3.1, the EMFStore fork's 2.0.0 bundles, and CDO's bundl
 | Deleting | Public client call, which must repeat the project's name | Public client call (`ESRemoteProject.delete`) | Deleting the resource in a transaction and committing |
 | What goes | Every version, every branch and the grants | The project and its versions; its files stay on the server's disk unless a server administrator deletes it | The resource; a repository with audits keeps its past states |
 | Roles on a document | Reader, writer, administrator | Reader, writer, project administrator | None without CDO's security bundles, which Bindery doesn't use |
-| Changing roles | Public client calls, for the project's administrators | `AdminBroker`, an internal class, for the project's administrators, unless the server's settings forbid it (`emfstore.accesscontrol.projectadmin`) | None |
+| Changing roles | Public client calls, for the project's administrators | Public client calls since 2.1.0 (`AdminBroker`, an internal class, before), for the project's administrators, unless the server's settings forbid it (`emfstore.accesscontrol.projectadmin`) | None |
 | Demoting or removing an administrator | The project's administrators, themselves included | Server administrators only | Not applicable |
 | Last administrator | Can't be removed or demoted | No such rule was found | Not applicable |
 
@@ -137,11 +137,11 @@ There is no size: neither Vellum nor CDO keeps one, and measuring means reading 
 | Administrator | `ADMIN` | `ProjectAdminRole` | Also delete the document and change access |
 
 - **The last administrator** can't be revoked or given a lower role: EDOC-504. Vellum enforces this. On EMFStore the engine checks before it sends the change, so two server administrators who each remove a different project administrator at the same moment could still leave none.
-- **Unknown users.** EMFStore only grants to users it has, and an unknown name is EDOC-505. Vellum's server doesn't check the name in the code read, so a misspelled name gets a grant nobody can use. Ordinary users can't list Vellum's accounts, so the engine can't check either.
+- **Unknown users.** EMFStore only grants to users it has, and an unknown name is EDOC-505. Vellum's server doesn't check the name in the code read, so a misspelled name gets a grant nobody can use. Ordinary users can't list Vellum's accounts, so the engine can't check either. A name with a space or a slash is refused with EDOC-506, because Vellum 1.5.0's client would send another one.
 - **EMFStore groups and server administrators** can also have access. `getAccess` reports only roles given directly to a user, so the UI says that others may have access too.
 - **Administrators, yourself included.** On Vellum, a document's administrators may lower or revoke each other's role and their own, while another administrator remains. On EMFStore only a server administrator may do that, so a project administrator can make someone else an administrator but can't undo it or step down. The server refuses, and the engine reports EDOC-502 with "server administrator" as its `{permission}`. A UI should say so before it makes someone an administrator.
 - **EMFStore servers can forbid it altogether.** With `AssignRoleToOrgUnit` left out of `emfstore.accesscontrol.projectadmin`, project administrators see roles but can't change them. That refusal is the same EDOC-502.
-- **EMFStore needs a public API first.** `AdminBroker` is internal. The fork is ours to change, so the calls this page needs would be made public there, rather than having Bindery depend on internals. The fork's new administration interface doesn't replace them: only server administrators may change a project's roles through it, not the project's own administrators, and by default only programs on the server's machine reach it.
+- **EMFStore's public API.** `AdminBroker` is internal, so the calls were made public in the fork (`ESRemoteProject.getUserRoles`, `setUserRole` and `removeUserRole`, from 2.1.0), rather than having Bindery depend on internals. The fork's administration interface doesn't replace them: only server administrators may change a project's roles through it, not the project's own administrators, and by default only programs on the server's machine reach it.
 
 ## Errors
 
@@ -183,9 +183,9 @@ Run in December 2026 against Vellum 1.3.1, EMFStore 2.0.0 and CDO servers in the
 ## Order of work
 
 1. Make the three fixes under "Fix first", each with a test. *Done.*
-2. Build details and deletion in the core and the three engines, checked by one contract test that every engine runs. The same pull request moves ADM-01, ADM-02 and ADM-04 into 02-engines.md, with a capability matrix row, and EDOC-110 and EDOC-111 into 03-errors.md. *Done,* without `hasAccess()` and the access methods, which come with step 4.
+2. Build details and deletion in the core and the three engines, checked by one contract test that every engine runs. The same pull request moves ADM-01, ADM-02 and ADM-04 into 02-engines.md, with a capability matrix row, and EDOC-110 and EDOC-111 into 03-errors.md. *Done.*
 3. Make the access calls public in the EMFStore fork's client, and release it. *Done* in 2.1.0: `ESRemoteProject.getUserRoles`, `setUserRole` and `removeUserRole`. The administration interface, also in 2.1.0, is for operators and isn't this.
-4. Build access on Vellum and EMFStore, moving ADM-03 and its codes into the spec.
+4. Build access on Vellum and EMFStore, moving ADM-03 and its codes into the spec. *Done.*
 5. Decide on a UI, a command-line tool and the browser once an application uses the SPI.
 
 The operator runbooks can start at any time.

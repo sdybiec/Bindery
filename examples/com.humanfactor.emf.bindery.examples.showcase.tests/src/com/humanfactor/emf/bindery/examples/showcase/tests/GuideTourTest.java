@@ -39,6 +39,7 @@ import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentDetails;
 import com.humanfactor.emf.bindery.core.EDocumentAdministration;
+import com.humanfactor.emf.bindery.core.EDocumentAdministration.Role;
 import com.humanfactor.emf.bindery.core.EDocument.UnsavedChanges;
 import com.humanfactor.emf.bindery.core.EDocumentAttachment;
 import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
@@ -306,5 +307,28 @@ class GuideTourTest {
 		// docs:end administration
 		assertEquals(1, shown.size());
 		assertFalse(engine.getNamespace().exists(uri));
+	}
+
+	@Test
+	void adm03_anAdministratorGivesAndTakesAccess() throws Exception {
+		URI uri = DemoServer.VELLUM.newDocument("shared-" + System.nanoTime());
+		EDocumentEngines.getDefault().create(uri, LibraryFactory.eINSTANCE.createLibrary(), demoSignIn(), monitor)
+				.close(UnsavedChanges.DISCARD, Map.of(), monitor);
+		EDocumentAdministration administration = EDocumentEngines.getDefault().getEngine(uri).getAdministration();
+		Map<String, Object> options = demoSignIn();
+		List<String> shown = new ArrayList<>();
+
+		// docs:start access
+		if (administration != null && administration.hasAccess()) { // Vellum and EMFStore
+			administration.grant(uri, "ana", Role.WRITER, options, monitor);
+			for (Map.Entry<String, Role> entry : administration.getAccess(uri, options, monitor).entrySet()) {
+				shown.add(entry.getKey() + ": " + entry.getValue());
+			}
+			administration.revoke(uri, "ana", options, monitor);
+		}
+		// docs:end access
+		assertEquals(2, shown.size(), shown.toString());
+		assertEquals("ana: WRITER", shown.get(0));
+		assertEquals(1, administration.getAccess(uri, options, monitor).size());
 	}
 }

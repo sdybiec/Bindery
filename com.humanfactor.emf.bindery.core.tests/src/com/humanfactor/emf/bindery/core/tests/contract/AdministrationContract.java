@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.eclipse.emf.common.util.URI;
 import org.junit.jupiter.api.AfterEach;
@@ -35,6 +36,8 @@ import org.junit.jupiter.api.function.Executable;
 
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocument.UnsavedChanges;
+import com.humanfactor.emf.bindery.core.EDocumentAdministration;
+import com.humanfactor.emf.bindery.core.EDocumentAdministration.Role;
 import com.humanfactor.emf.bindery.core.EDocumentDetails;
 import com.humanfactor.emf.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.emf.bindery.core.EDocumentEngine;
@@ -44,7 +47,7 @@ import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler.Decision;
 
 /**
- * What every engine that administers stored documents must do (ADM-01, ADM-02, ADM-04). Each engine's test bundle has
+ * What every engine that administers stored documents must do (ADM-01 to ADM-04). Each engine's test bundle has
  * a subclass that says how to connect a client. A test an engine's storage gives no meaning to is skipped.
  */
 @Timeout(180)
@@ -91,6 +94,19 @@ public abstract class AdministrationContract {
 
 	/** @return whether the server lets only a document's administrators delete it, so {@link #WRITER} may not */
 	protected abstract boolean hasAdministrators();
+
+	/** @return whether users have roles on a document */
+	protected abstract boolean hasAccess();
+
+	/** @return the name the server knows {@code account} by */
+	protected String user(String account) {
+		return account;
+	}
+
+	/** Makes sure the server has {@link #WRITER}, without giving it access to anything. */
+	protected void createWriter() throws Exception {
+		// most servers in these tests start with it
+	}
 
 	/** @return whether the engine keeps local copies, which hold changes the server doesn't have */
 	protected abstract boolean hasLocalCopies();
@@ -338,5 +354,120 @@ public abstract class AdministrationContract {
 		assertEquals("administrator", e.getDiagnostic().getValues().get("permission"));
 		assertTrue(mine.getNamespace().exists(uri));
 		assertTrue(hasLocalCopy(theirs, uri), "a refused deletion removes no copy");
+	}
+
+	// --- Access ---
+
+	private Map<String, Role> access(EDocumentEngine engine, URI uri) throws EDocumentException {
+		return engine.getAdministration().getAccess(uri, options(OWNER), null);
+	}
+
+	private void grant(EDocumentEngine engine, URI uri, String user, Role role) throws EDocumentException {
+		engine.getAdministration().grant(uri, user, role, options(OWNER), null);
+	}
+
+	@Test
+	void adm03_rolesDecideWhatAUserMayDo() throws Exception {
+		assumeTrue(hasAccess(), "the engine's documents have no roles");
+		createWriter();
+		EDocumentEngine mine = client(OWNER);
+		URI uri = create(mine, "One");
+		URI other = create(mine, "Other");
+		Map<String, Role> alone = Map.of(user(OWNER), Role.ADMINISTRATOR);
+		assertEquals(alone, access(mine, uri));
+
+		grant(mine, uri, WRITER, Role.READER);
+		assertEquals(Map.of(user(OWNER), Role.ADMINISTRATOR, WRITER, Role.READER), access(mine, uri));
+		assertEquals(alone, access(mine, other), "only that document");
+		EDocument document = client(WRITER).open(uri, options(WRITER), null);
+		addIssue(document, "Two");
+		assertEquals(EDocumentError.ACCESS_DENIED, error(() -> commit(document)), "a reader");
+
+		grant(mine, uri, WRITER, Role.WRITER);
+		assertEquals(Role.WRITER, access(mine, uri).get(WRITER));
+		commit(document);
+		assertEquals(List.of("One", "Two"), titles(client(OWNER).open(uri, options(OWNER), null)));
+
+		mine.getAdministration().revoke(uri, WRITER, options(OWNER), null);
+		assertEquals(alone, access(mine, uri));
+		addIssue(document, "Three");
+		// EMFStore doesn't list a project to a user without a role on it, so there it's "not found".
+		EDocumentError refused = error(() -> commit(document));
+		assertTrue(Set.of(EDocumentError.ACCESS_DENIED, EDocumentError.NOT_FOUND).contains(refused), refused.toString());
+		mine.getAdministration().revoke(uri, WRITER, options(OWNER), null);
+		assertEquals(alone, access(mine, uri), "nothing left to take away");
+	}
+
+	@Test
+	void edoc504_aDocumentKeepsAnAdministrator() throws Exception {
+		assumeTrue(hasAccess(), "the engine's documents have no roles");
+		createWriter();
+		EDocumentEngine mine = client(OWNER);
+		URI uri = create(mine, "One");
+		grant(mine, uri, WRITER, Role.WRITER);
+
+		for (Executable change : List.<Executable>of(() -> grant(mine, uri, user(OWNER), Role.WRITER),
+				() -> mine.getAdministration().revoke(uri, user(OWNER), options(OWNER), null))) {
+			EDocumentException e = assertThrows(EDocumentException.class, change);
+			assertEquals(EDocumentError.LAST_ADMINISTRATOR, e.getError(), e.getMessage());
+			assertTrue(e.getMessage().startsWith(user(OWNER) + " is the only administrator of "), e.getMessage());
+		}
+		grant(mine, uri, user(OWNER), Role.ADMINISTRATOR);
+		assertEquals(Map.of(user(OWNER), Role.ADMINISTRATOR, WRITER, Role.WRITER), access(mine, uri));
+
+		grant(mine, uri, WRITER, Role.ADMINISTRATOR);
+		grant(mine, uri, user(OWNER), Role.READER);
+		EDocumentEngine theirs = client(WRITER);
+		assertEquals(Map.of(user(OWNER), Role.READER, WRITER, Role.ADMINISTRATOR),
+				theirs.getAdministration().getAccess(uri, options(WRITER), null));
+	}
+
+	@Test
+	void adm04_onlyAnAdministratorMaySeeOrChangeAccess() throws Exception {
+		assumeTrue(hasAccess(), "the engine's documents have no roles");
+		createWriter();
+		EDocumentEngine mine = client(OWNER);
+		URI uri = create(mine, "One");
+		grant(mine, uri, WRITER, Role.WRITER);
+		EDocumentAdministration theirs = client(WRITER).getAdministration();
+
+		for (Executable call : List.<Executable>of(() -> theirs.getAccess(uri, options(WRITER), null),
+				() -> theirs.grant(uri, WRITER, Role.ADMINISTRATOR, options(WRITER), null),
+				() -> theirs.revoke(uri, user(OWNER), options(WRITER), null))) {
+			EDocumentException e = assertThrows(EDocumentException.class, call);
+			assertEquals(EDocumentError.ACCESS_DENIED, e.getError(), e.getMessage());
+			assertEquals("administrator", e.getDiagnostic().getValues().get("permission"));
+		}
+		assertEquals(Map.of(user(OWNER), Role.ADMINISTRATOR, WRITER, Role.WRITER), access(mine, uri));
+	}
+
+	@Test
+	void adm03_accessNeedsADocumentAServerAndAName() throws Exception {
+		assumeTrue(hasAccess(), "the engine's documents have no roles");
+		EDocumentEngine engine = client(OWNER);
+		Map<URI, EDocumentError> expected = Map.of(missing(), EDocumentError.NOT_FOUND, container(),
+				EDocumentError.INVALID_URI, unreachable(), EDocumentError.SERVER_UNREACHABLE);
+		for (Map.Entry<URI, EDocumentError> entry : expected.entrySet()) {
+			URI uri = entry.getKey();
+			assertEquals(entry.getValue(), error(() -> access(engine, uri)));
+			assertEquals(entry.getValue(), error(() -> grant(engine, uri, WRITER, Role.READER)));
+			assertEquals(entry.getValue(),
+					error(() -> engine.getAdministration().revoke(uri, WRITER, options(OWNER), null)));
+		}
+		assertThrows(IllegalArgumentException.class, () -> grant(engine, missing(), " ", Role.READER));
+		assertThrows(IllegalArgumentException.class,
+				() -> engine.getAdministration().revoke(missing(), "", options(OWNER), null));
+	}
+
+	@Test
+	void adm03_anEngineWithoutRolesSaysSo() throws Exception {
+		EDocumentEngine engine = client(OWNER);
+		assertEquals(hasAccess(), engine.getAdministration().hasAccess());
+		assumeTrue(!hasAccess(), "the engine's documents have roles");
+		URI uri = missing();
+		assertThrows(UnsupportedOperationException.class, () -> access(engine, uri));
+		assertThrows(UnsupportedOperationException.class, () -> grant(engine, uri, WRITER, Role.READER));
+		assertThrows(UnsupportedOperationException.class,
+				() -> engine.getAdministration().revoke(uri, WRITER, options(OWNER), null));
 	}
 }

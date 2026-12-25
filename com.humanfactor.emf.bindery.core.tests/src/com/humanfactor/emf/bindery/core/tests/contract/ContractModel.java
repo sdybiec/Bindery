@@ -83,7 +83,7 @@ public final class ContractModel {
 		return reference;
 	}
 
-	static EObject tracker(String... titles) {
+	public static EObject tracker(String... titles) {
 		EObject tracker = PACKAGE.getEFactoryInstance().create(TRACKER);
 		for (String title : titles) {
 			list(tracker, ISSUES).add(issue(title));

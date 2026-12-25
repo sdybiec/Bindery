@@ -1,6 +1,6 @@
 # Error catalog (SPI-07)
 
-Every engine reports persistence failures with the 43 codes below, so applications handle the same situation the same way on any engine. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
+Every engine reports persistence failures with the 46 codes below, so applications handle the same situation the same way on any engine. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
 
 ## Rules for every error
 
@@ -68,6 +68,9 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-501 | Sign-in needed | Error | Shared | Sign in to {server} to use {uri}. | Sign in |
 | EDOC-502 | Access denied | Error | All | You don't have {permission} access to {uri}. | Request access |
 | EDOC-503 | Session expired | Error | Shared | Your session on {server} has expired. | Sign in again |
+| EDOC-504 | Last administrator | Error | Vellum, EMFStore | {user} is the only administrator of {uri}. | Make someone else an administrator first |
+| EDOC-505 | Unknown user | Error | EMFStore | {server} has no user named {user}. | Check the name, or ask {server}'s administrator to add the user |
+| EDOC-506 | Access not changed | Error | Vellum, EMFStore | {user}'s access to {uri} could not be changed: {detail}. | Fix the cause, then try again |
 
 ## Connection (6xx)
 

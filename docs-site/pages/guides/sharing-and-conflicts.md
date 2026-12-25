@@ -73,6 +73,36 @@ if (administration != null) { // null on XMI
 
 Both calls need the server, and fail with [EDOC-601](../reference/errors.md#edoc-601) without it.
 
+## Who has access to a stored document (ADM-03)
+
+On Vellum and EMFStore, a document's administrators can see and change its users' roles, with their ordinary sign-in. `hasAccess()` is `false` on CDO, where the three calls below throw `UnsupportedOperationException`.
+
+<!-- source: examples/com.humanfactor.emf.bindery.examples.showcase.tests/src/com/humanfactor/emf/bindery/examples/showcase/tests/GuideTourTest.java#access -->
+```java
+if (administration != null && administration.hasAccess()) { // Vellum and EMFStore
+    administration.grant(uri, "ana", Role.WRITER, options, monitor);
+    for (Map.Entry<String, Role> entry : administration.getAccess(uri, options, monitor).entrySet()) {
+        shown.add(entry.getKey() + ": " + entry.getValue());
+    }
+    administration.revoke(uri, "ana", options, monitor);
+}
+```
+
+| Role | May |
+| --- | --- |
+| `READER` | Open the document and Update |
+| `WRITER` | Also Commit |
+| `ADMINISTRATOR` | Also delete the document and change who has access |
+
+- `grant` replaces any role the user had. `revoke` does nothing if the user has none.
+- Others get [EDOC-502](../reference/errors.md#edoc-502), also for `getAccess`.
+- A document keeps at least one administrator ([EDOC-504](../reference/errors.md#edoc-504)).
+- **On EMFStore, only an administrator of the server can lower or remove an administrator,** themselves included. Tell the user before they make someone an administrator, because they can't undo it. The server's settings can also stop project administrators from changing any role.
+- **On Vellum, check the spelling.** Vellum accepts names it doesn't know, so a misspelled name gets a role nobody can use. EMFStore refuses them ([EDOC-505](../reference/errors.md#edoc-505)).
+- Bindery can't send Vellum a user name with a space or a slash, and refuses it with [EDOC-506](../reference/errors.md#edoc-506).
+- `getAccess` lists only roles given to a user directly. On EMFStore, members of a group and the server's administrators can have access too.
+- Someone whose role was taken away keeps their local copy, but can't commit or update it.
+
 ## Element states (SH-08)
 
 `EDocument.getObjectState(element)` returns an `EDocumentObjectState`, which editors show as element overlays:

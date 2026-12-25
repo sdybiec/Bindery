@@ -395,12 +395,13 @@ Commit, Update, Sync and Checkout connect to the server for the action and disco
 
 ## Administering stored documents
 
-`EDocumentEngine.getAdministration()` returns an `EDocumentAdministration` on Vellum, EMFStore and CDO, and null on XMI, whose documents are ordinary files. It works on documents without opening them. Access control (ADM-03) isn't built yet; [07-admin.md](07-admin.md) has its design and the reasons behind this one.
+`EDocumentEngine.getAdministration()` returns an `EDocumentAdministration` on Vellum, EMFStore and CDO, and null on XMI, whose documents are ordinary files. It works on documents without opening them. [07-admin.md](07-admin.md) has the reasons behind it.
 
 | ID | Requirement |
 | --- | --- |
 | ADM-01 | Reports a stored document's details, such as when and by whom it was last changed, without opening it. |
 | ADM-02 | Deletes a stored document for everyone, only after the caller confirms. |
+| ADM-03 | Lists the roles users have on a stored document, and gives and takes them, on Vellum and EMFStore. |
 | ADM-04 | Relies on the server's own permissions, and reports a refusal as EDOC-502. |
 
 **Every call** takes a document's URI and the options of Open; a server, repository or folder fails with EDOC-102, and a document the server doesn't have with EDOC-101. It signs in as Open does (SH-07), and needs the server: without it, it fails with EDOC-601 and nothing is queued.
@@ -424,6 +425,23 @@ Other users aren't asked, because no server says who has a copy.
 - **Vellum and EMFStore.** Only an administrator of the project may delete it, or on EMFStore one of the server. Other users' copies stay on their machines, and an open document stays open with its changes: Commit, Update and Sync fail with EDOC-101, and Save On... keeps the work elsewhere. EMFStore's server refuses an ordinary user's call on a project it no longer has as it refuses one without access, so the engine reports EDOC-101 for a project the server doesn't list for the user. When a project administrator who isn't a server administrator deletes an EMFStore project, its files stay on the server's disk.
 - **CDO.** Anyone who may write the document may delete it. It is deleted on `MAIN`; other branches, and past states in a repository with audits, keep it. The call always works on the server, whatever `OPTION_OFFLINE` says. Offline copies hold a whole repository, so they stay, and Update brings the deletion in. An open document is emptied at once (Deleted by another user, above). A lock another user holds in the document fails with EDOC-704. Deleting loads the whole document first. Attachment content stays in `.bindery`, because other documents may use it.
 - **References from other CDO documents.** A repository with `ensureReferentialIntegrity` refuses to delete a document others refer to. In any repository, CDO refuses if another document's reference to it is two-way (has an opposite). Both are EDOC-111. Other references break: CDO shows each as a stale reference when it is followed.
+
+**Access (ADM-03).** `getAccess(uri, options, monitor)` returns the role of each user, by name; `grant(uri, user, role, options, monitor)` gives a user a role in place of any they had; `revoke(uri, user, options, monitor)` takes it away, and does nothing if the user has none. `hasAccess()` is false on CDO, whose three methods throw `UnsupportedOperationException`. A blank user name is a programming error (`IllegalArgumentException`).
+
+| Role | Vellum | EMFStore | May |
+| --- | --- | --- | --- |
+| `READER` | `READER` | `ReaderRole` | Open the document and Update |
+| `WRITER` | `WRITER` | `WriterRole` | Also Commit |
+| `ADMINISTRATOR` | `ADMIN` | `ProjectAdminRole` | Also delete the document and change access |
+
+- **Who may.** Only the document's administrators, or on EMFStore also the server's. Others get EDOC-502 with "administrator" as its `{permission}`, for `getAccess` too.
+- **The last administrator** can't be revoked or given a lower role: EDOC-504. Vellum's server enforces this. On EMFStore the engine checks the roles before it sends the change, so two server administrators who each remove a different one at the same moment could still leave none.
+- **Lowering or removing an administrator.** On Vellum any of the document's administrators may, themselves included. On EMFStore only an administrator of the server may, and a server without `AssignRoleToOrgUnit` in `emfstore.accesscontrol.projectadmin` keeps every role change to them. The engine reports either refusal as EDOC-502 with "server administrator". A UI should say so before it makes someone an administrator.
+- **Unknown users.** EMFStore refuses a name it has no user for: EDOC-505. Vellum accepts it, so a misspelled name gets a role nobody can use.
+- **Names Vellum can't be sent.** Vellum 1.5.0's client sends a space in a name as a plus sign, so the change would be made for another name. The engine refuses a name with a space or a slash, `.` and `..` with EDOC-506.
+- **Not everyone is listed.** `getAccess` has only roles given to a user directly. On EMFStore, members of a group and the server's administrators can have access too, so a UI should say that others may.
+- **Anything else** that keeps the server from making the change is EDOC-506.
+- **Local copies stay.** A user whose role was taken away can still open theirs. Commit, Update and Sync fail with EDOC-502, or on EMFStore with EDOC-101, because it doesn't list the project to them.
 
 ## Closing with unsaved changes
 
@@ -454,6 +472,7 @@ Close never discards changes silently. When a document has unsaved changes, Clos
 | Blobs and images | Yes | Yes | Yes | Yes | Yes |
 | Removing unused attachment content | Yes | Yes; frees no server storage while history keeps it | Not yet | No | No |
 | Details and deletion of stored documents (ADM-01, ADM-02) | No | Yes | Yes | On the server, through the online mode | Yes; not who changed it last |
+| Roles of a stored document's users (ADM-03) | No | Yes | Yes | No | No |
 | Version history | No | Yes, up to the local copy's version, with past versions checked out read-only (ON-06) | Yes, up to the local copy's version, with past versions fetched read-only (ON-06) | On the server, through the online mode | Yes, through audit views (ON-06) |
 | Branches | No | Not specified | Not specified | `MAIN` only | Yes (ON-06) |
 | Queries run on the server | No | Not specified | No | No | Yes, in OCL (ON-05) |

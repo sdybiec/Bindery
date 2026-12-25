@@ -34,7 +34,6 @@ BUNDLES=(
   com.humanfactor.emf.bindery.engine.cdo.offline
   com.humanfactor.emf.bindery.engine.cdo.ui
   com.humanfactor.emf.bindery.engine.emfstore
-  com.humanfactor.emf.bindery.engine.emfstore.migration
 )
 
 rm -rf "$out"

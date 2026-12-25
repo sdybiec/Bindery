@@ -7,16 +7,21 @@ The EMFStore engine keeps each document as a project on an EMFStore server. It u
 ## Get the server
 
 Download the server for Linux, Windows or macOS from the fork's
-[release 2.0.0](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/releases/tag/v2.0.0). To build it into a product
-of your own, take its bundles from the release's p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.0.0/`.
+[release 2.1.0](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/releases/tag/v2.1.0). To build it into a product
+of your own, take its bundles from the release's p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.1.0/`.
 Use the client and server of the same version.
+
+A 2.0.0 server stored commits as links that are empty after a restart, though not those of clients that use Bindery's
+engine, which keeps pending changes in memory. If other clients commit to your server, read
+[Versions that 2.0.0 damaged](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/master/docs/administration.md#versions-that-200-damaged)
+before you upgrade it.
 
 Their own dependencies come from the Eclipse 2025-09 release, `https://download.eclipse.org/releases/2025-09/`.
 Bindery's prototype found that the client and server resolve against Eclipse 2025-09 with nothing else. The server
 answers over HTTPS through the Jetty it embeds, so it doesn't need a servlet container.
 
-To upgrade stored projects when the metamodel changes, you also install Bindery's migrator on the server, with the
-application's upgraders (see [Upgrades](#upgrades)).
+To upgrade stored projects when the metamodel changes, you also install EMFStore's Cambium migration on the server,
+with the application's upgraders (see [Upgrades](#upgrades)).
 
 ## Configure the server
 
@@ -94,23 +99,26 @@ a copy that is behind the server fails with [EDOC-703](../reference/errors.md#ed
 
 When the application ships a new metamodel version, the projects stored on the server must be upgraded on the
 server: a client never upgrades and commits a project, because EMFStore would send the whole upgrade as change
-operations. Bindery's migrator bundle, `com.humanfactor.emf.bindery.engine.emfstore.migration`, does this with
-Cambium. It plugs into EMFStore's extension point `org.eclipse.emf.emfstore.migration.migrator`; EMFStore uses the
-first migrator it finds.
+operations. The fork's optional feature *EMFStore Cambium Migration*,
+`org.eclipse.emf.emfstore.migration.cambium.feature`, does this with Cambium. It plugs into EMFStore's extension point
+`org.eclipse.emf.emfstore.migration.migrator`; EMFStore uses the first migrator it finds, so install only one.
 
 1. Stop the server.
-2. Install the migrator bundle, Cambium, and the application's upgraders (its Cambium evolution, registered with
+2. Install the feature, which includes Cambium, and the application's upgraders (its Cambium evolution, registered with
    Cambium's extension points) on the server.
-3. Start the server once in EMFStore's migration mode, with `-Demfstore.migration=true`. It upgrades every stored
-   project, its states and the operations in its history, recomputes each version's checksum, and stops without
-   serving.
-4. Start the server as usual.
+3. Try the upgrade with `-Demfstore.migration=dry-run`. It changes nothing and reports what would fail.
+4. Start the server once in EMFStore's migration mode, with `-Demfstore.migration=true`. It upgrades every stored
+   project, its states and the operations in its history, recomputes each version's checksum, makes a backup before it
+   replaces the files, and stops without serving.
+5. Start the server as usual.
 
-A project the migrator can't read or upgrade is left as it was, and EMFStore logs the failure. The migrator works
-with change packages kept in memory, EMFStore's default; a server that keeps them in files
-(`emfstore.server.fileBasedChangePackage`) is refused whole.
+If a project can't be read or upgraded, the run ends with an error and the projects are as they were. If an upgrade step
+computes values, the log names the versions whose history no longer leads to the upgraded state: users with a copy of an
+older version have to check the project out again.
+[Upgrading stored models](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/master/docs/administration.md#upgrading-stored-models)
+in EMFStore's documentation has the details.
 
-Install the same migrator bundle in the application too. Before EMFStore's client workspace starts, the engine runs
+Install the bundle `org.eclipse.emf.emfstore.migration.cambium` in the application too. Before EMFStore's client workspace starts, the engine runs
 it over each local copy, so copies with uncommitted changes keep updating and committing against the upgraded
 server. Until the server is upgraded, users of the new application see an upgraded read-only copy; see
 [Upgrade stored documents](upgrades.md#emfstore).
@@ -122,5 +130,5 @@ server. Until the server is upgraded, users of the new application see an upgrad
 writes `es.properties` from EMFStore's defaults, starts the server, and calls `addServer` with the exported
 certificate. The engine's tests do the same in
 [`TestServer.java`](../../../com.humanfactor.emf.bindery.engine.emfstore.tests/src/com/humanfactor/emf/bindery/engine/emfstore/tests/TestServer.java),
-and the migrator's tests restart the server in migration mode in
+and the tests of upgrading restart the server in migration mode in
 [their `TestServer.java`](../../../com.humanfactor.emf.bindery.engine.emfstore.migration.tests/src/com/humanfactor/emf/bindery/engine/emfstore/migration/tests/TestServer.java).

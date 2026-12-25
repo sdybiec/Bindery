@@ -26,10 +26,9 @@ After New, the document's URI is the one with the project's global ID, so read i
 | Bundle | What it adds |
 | --- | --- |
 | `com.humanfactor.emf.bindery.engine.emfstore` | The engine, registered for `emfstore` |
-| `com.humanfactor.emf.bindery.engine.emfstore.migration` | Optional: a Cambium migrator for EMFStore, for servers and clients ([Upgrading](#upgrading)) |
 | `com.humanfactor.emf.bindery.engine.emfstore.ui` | Commit, Update, Sync, Checkout and Share commands, and the Pending commit, Out of date and Conflict overlays ([Commands and overlays](#commands-and-overlays)) |
 
-None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product by bundle ID. The engine requires the fork's client bundles, from its p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.0.0/`.
+None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product by bundle ID. The engine requires the fork's client bundles, from its p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.1.0/`. To upgrade stored projects, add the fork's `org.eclipse.emf.emfstore.migration.cambium` too ([Upgrading](#upgrading)).
 
 ## Setting up the client
 
@@ -119,7 +118,7 @@ Attachment content is kept as files of the project through EMFStore's file trans
 
 ## Upgrading
 
-`com.humanfactor.emf.bindery.engine.emfstore.migration` contributes `CambiumMigrator`, which runs the Cambium upgraders registered with `XmiUpgrading.getDefault()` on EMFStore's migrator extension point (SPI-05). EMFStore uses the first migrator it finds, so leave the bundle out if your runtime has its own.
+The EMFStore fork's bundle `org.eclipse.emf.emfstore.migration.cambium` upgrades stored projects with Cambium (SPI-05). It finds the evolutions registered with Cambium's extension points. If your application registers an upgrader in code with `XmiUpgrading.getDefault()`, register it with `CambiumUpgraders.getDefault()` too. EMFStore uses the first migrator it finds, so leave the bundle out if your runtime has its own.
 
 - **On the server**, an operator starts the server once in EMFStore's migration mode, which upgrades every stored project and its history ([EMFStore server](../operate/emfstore-server.md)).
 - **On a client**, the bundle upgrades each local copy before EMFStore's workspace starts, so it goes on updating and committing against the upgraded server.

@@ -196,12 +196,29 @@ class VellumAdministrationTest extends AdministrationContract {
 
 	/** Vellum's client would send another name, and the change would be made for that one. */
 	@Test
+	void adm03_aRoleReachesAUserWhoseNameHasASpace() throws Exception {
+		EDocumentEngine engine = connect(OWNER);
+		try {
+			URI uri = newUri();
+			engine.create(uri, tracker("One"), options(OWNER), null).close(UnsavedChanges.DISCARD, null, null);
+			engine.getAdministration().grant(uri, "Zo\u00eb Example", Role.READER, options(OWNER), null);
+			assertEquals(Map.of(OWNER, Role.ADMINISTRATOR, "Zo\u00eb Example", Role.READER),
+					engine.getAdministration().getAccess(uri, options(OWNER), null));
+			engine.getAdministration().revoke(uri, "Zo\u00eb Example", options(OWNER), null);
+			assertEquals(Map.of(OWNER, Role.ADMINISTRATOR),
+					engine.getAdministration().getAccess(uri, options(OWNER), null));
+		} finally {
+			disconnect(engine);
+		}
+	}
+
+	@Test
 	void edoc506_aNameVellumCannotSendIsRefused() throws Exception {
 		EDocumentEngine engine = connect(OWNER);
 		try {
 			URI uri = newUri();
 			engine.create(uri, tracker("One"), options(OWNER), null).close(UnsavedChanges.DISCARD, null, null);
-			for (String name : List.of("Zo\u00eb Example", "a/b", "..")) {
+			for (String name : List.of("a/b", "..")) {
 				for (Executable call : List.<Executable>of(
 						() -> engine.getAdministration().grant(uri, name, Role.READER, options(OWNER), null),
 						() -> engine.getAdministration().revoke(uri, name, options(OWNER), null))) {

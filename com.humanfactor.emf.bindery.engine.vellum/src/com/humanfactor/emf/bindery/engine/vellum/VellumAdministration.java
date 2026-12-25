@@ -119,7 +119,7 @@ final class VellumAdministration implements EDocumentAdministration {
 		VellumDocumentEngine.Server server = find(address, options);
 		if (!canSend(user)) {
 			throw engine.diagnostic(EDocumentError.ACCESS_NOT_CHANGED, address.toURI()).value("user", user)
-					.value("detail", "Bindery can't send Vellum a user name with a space or a slash, or one of only dots").toException();
+					.value("detail", "Bindery can't send Vellum a user name with a slash, or one of only dots").toException();
 		}
 		try {
 			change.accept(server, address.project());
@@ -132,11 +132,11 @@ final class VellumAdministration implements EDocumentAdministration {
 	}
 
 	/**
-	 * Vellum 1.6.0's client puts the name into the request's path with a space as "+", which the server takes for a
-	 * plus: the change would be made for another name, and nobody would be told. A slash or dots change the path.
+	 * Vellum's client puts the name into the request's path, and a slash or dots change the path: Vellum's server
+	 * finds no such request, or another one.
 	 */
 	private static boolean canSend(String user) {
-		return user.indexOf(' ') < 0 && user.indexOf('/') < 0 && !user.equals(".") && !user.equals("..");
+		return user.indexOf('/') < 0 && !user.equals(".") && !user.equals("..");
 	}
 
 	private static String checkUser(String user) {

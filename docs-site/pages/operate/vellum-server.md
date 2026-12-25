@@ -105,6 +105,13 @@ records nothing, and Bindery then reads that project's older versions with the n
 Until you migrate a project, users of the new application see it as an upgraded, read-only copy. See
 [Upgrade stored documents](upgrades.md#vellum).
 
+## Names with spaces
+
+Until Vellum 1.6.0, its Java client sent a space in a name as a plus sign. A project shared as `Spring Plan` by a Bindery
+application with an older Vellum client is therefore stored as `Spring+Plan`, and an application with Vellum 1.6.0 finds it
+only under that name: open `vellum://server/Spring+Plan/Spring+Plan`. A local copy made under the old address isn't found
+there, so have users commit before they get the new application.
+
 ## Browser apps
 
 Browser apps built on Bindery's browser Vellum engine reach the server from the user's browser, so a server on

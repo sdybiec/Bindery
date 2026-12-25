@@ -124,7 +124,9 @@ Attachment content is kept as Vellum blobs, named by the same SHA-256 digest as 
 
 ## Upgrading
 
-A Vellum project is upgraded on the server, by an operator, not by a client (SPI-05). When Open finds a project stored under an older metamodel version than your application's, it asks first (EDOC-202), then shows an upgraded copy, read-only, with no local copy. Save As... to a new project on the same server stores that copy at the current version. The server refuses commits from a different metamodel than the project records. See [Upgrading models](upgrading.md).
+A Vellum project is upgraded on the server, by an operator, not by a client (SPI-05). When Open finds a project stored under an older metamodel version than your application's, it asks first (EDOC-202), then shows an upgraded copy, read-only, with no local copy. Save As... to a new project on the same server stores that copy at the current version. The server refuses commits from a different metamodel than the project records.
+
+After the server is upgraded, Open checks the project out again if your local copy is from before and has no uncommitted changes. A copy with uncommitted changes is kept and opens as an upgraded copy, read-only: use Save As... to a new project to keep those changes, or Checkout to discard them. See [Upgrading models](upgrading.md).
 
 ## Moving documents in
 

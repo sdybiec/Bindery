@@ -79,11 +79,14 @@ migrates the project on the server instead (SPI-05):
    `node.admin().withMigration(name, strategy)` and a `CambiumMigrationStrategy` from one version to the next. A
    strategy is code built from the metamodels, so it is part of the server build, not a setting.
 2. List the registered migrations with the admin command `migrations`.
-3. Run `migrate <project> <branch> <migration>` for each project.
+3. Ask everyone to commit their changes and close their documents. A change that wasn't committed before the migration
+   can't be committed after it.
+4. Run `migrate <project> <branch> <migration>` for each project.
 
 The migration re-baselines the branch at the new version, under maintenance mode, and records the new metamodel.
 Clients at the new version then open and commit the project as usual, and clients still at the old one are refused.
-The migration is refused, with nothing written, if the branch moved while it ran; run it again.
+A local copy from before the migration is checked out again when it is next opened online; one with uncommitted changes is
+kept, and opens read-only. The migration is refused, with nothing written, if the branch moved while it ran; run it again.
 
 The versions before the migration stay in the project's history, stored under the older version, and Vellum 1.3.0
 records which metamodel each version was stored under. Bindery opens such a version from the history upgraded, so

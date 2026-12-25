@@ -37,6 +37,8 @@ its own `VellumDocumentEngine.Connector`; see [Configure the engines](configurat
 The engine first lists the server's projects; if the server asks for a sign-in, it asks the application's credential
 provider, up to three times (SH-07, OFF-04). Access is Vellum's: an operator grants each user a role on each project,
 `READER`, `WRITER` or `ADMIN`, with Vellum's admin API, console or CLI (`acl-grant <project> <user> <role>`).
+A project's administrators can also do it from an application
+([Who has access](../guides/sharing-and-conflicts.md#who-has-access-to-a-stored-document-adm-03)).
 
 | Server answer | Users see |
 | --- | --- |

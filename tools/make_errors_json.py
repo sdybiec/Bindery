@@ -2,6 +2,8 @@ import json, re, sys
 
 src, out = sys.argv[1], sys.argv[2]
 ENGINES = {
+    "EMFStore": ["emfstore"],
+    "Vellum, EMFStore": ["vellum", "emfstore"],
     "All": ["xmi", "vellum", "emfstore", "cdo"],
     "Shared": ["vellum", "emfstore", "cdo"],
     "Offline": ["vellum", "emfstore", "cdo"],
@@ -14,7 +16,7 @@ for line in open(src, encoding="utf-8"):
     if h:
         category = h.group(1)
         continue
-    m = re.match(r"^\| (EDOC-\d{3}) \| (.+?) \| (Error|Warning|Info) \| (\w+) \| (.+?) \| (.+?) \|\s*$", line)
+    m = re.match(r"^\| (EDOC-\d{3}) \| (.+?) \| (Error|Warning|Info) \| ([\w, ]+?) \| (.+?) \| (.+?) \|\s*$", line)
     if not m:
         continue
     code, name, sev, eng, msg, rec = m.groups()

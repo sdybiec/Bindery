@@ -9,11 +9,18 @@
  */
 package com.humanfactor.emf.bindery.engine.vellum.tests;
 
+import static com.humanfactor.emf.bindery.core.tests.contract.ContractModel.tracker;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -22,18 +29,23 @@ import java.util.stream.Stream;
 import org.eclipse.emf.common.util.URI;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.humanfactor.emf.bindery.core.EDocument;
+import com.humanfactor.emf.bindery.core.EDocument.UnsavedChanges;
+import com.humanfactor.emf.bindery.core.EDocumentAdministration.Role;
 import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
 import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
+import com.humanfactor.emf.bindery.core.EDocumentError;
+import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.tests.contract.AdministrationContract;
 import com.humanfactor.emf.bindery.core.tests.contract.ContractModel;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocument;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocumentEngine;
 import com.humanfactor.emf.repository.launch.ServerLauncher;
-import com.humanfactor.emf.repository.security.Role;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 
 /** The administration contract on Vellum, with a server in this Java runtime that asks for a sign-in. */
@@ -118,11 +130,17 @@ class VellumAdministrationTest extends AdministrationContract {
 		RepositoryHttpClient owner = new RepositoryHttpClient(java.net.URI.create("http://" + host()),
 				HttpClient.newHttpClient()).withRequestTimeout(Duration.ofSeconds(30));
 		owner.login(OWNER, OWNER);
-		owner.grantRole(uri.segment(0), WRITER, Role.WRITER);
+		owner.grantRole(uri.segment(0), WRITER,
+				com.humanfactor.emf.repository.security.Role.WRITER);
 	}
 
 	@Override
 	protected boolean hasAdministrators() {
+		return true;
+	}
+
+	@Override
+	protected boolean hasAccess() {
 		return true;
 	}
 
@@ -156,5 +174,46 @@ class VellumAdministrationTest extends AdministrationContract {
 	@Override
 	protected void commit(EDocument document) throws Exception {
 		((VellumDocument) document).commit(null, null);
+	}
+
+	/** Vellum's server doesn't check the name. The grant is of use once such a user signs in. */
+	@Test
+	void adm03_aNameTheServerDoesNotKnowIsAccepted() throws Exception {
+		EDocumentEngine engine = connect(OWNER);
+		try {
+			URI uri = newUri();
+			engine.create(uri, tracker("One"), options(OWNER), null).close(UnsavedChanges.DISCARD, null, null);
+			String name = "zo\u00eb+%41?@example.org";
+			engine.getAdministration().grant(uri, name, Role.READER, options(OWNER), null);
+			assertEquals(Role.READER, engine.getAdministration().getAccess(uri, options(OWNER), null).get(name));
+			engine.getAdministration().revoke(uri, name, options(OWNER), null);
+			assertEquals(Map.of(OWNER, Role.ADMINISTRATOR),
+					engine.getAdministration().getAccess(uri, options(OWNER), null));
+		} finally {
+			disconnect(engine);
+		}
+	}
+
+	/** Vellum's client would send another name, and the change would be made for that one. */
+	@Test
+	void edoc506_aNameVellumCannotSendIsRefused() throws Exception {
+		EDocumentEngine engine = connect(OWNER);
+		try {
+			URI uri = newUri();
+			engine.create(uri, tracker("One"), options(OWNER), null).close(UnsavedChanges.DISCARD, null, null);
+			for (String name : List.of("Zo\u00eb Example", "a/b", "..")) {
+				for (Executable call : List.<Executable>of(
+						() -> engine.getAdministration().grant(uri, name, Role.READER, options(OWNER), null),
+						() -> engine.getAdministration().revoke(uri, name, options(OWNER), null))) {
+					EDocumentException e = assertThrows(EDocumentException.class, call);
+					assertEquals(EDocumentError.ACCESS_NOT_CHANGED, e.getError(), e.getMessage());
+					assertTrue(e.getMessage().startsWith(name + "'s access to "), e.getMessage());
+				}
+			}
+			assertEquals(Map.of(OWNER, Role.ADMINISTRATOR),
+					engine.getAdministration().getAccess(uri, options(OWNER), null));
+		} finally {
+			disconnect(engine);
+		}
 	}
 }

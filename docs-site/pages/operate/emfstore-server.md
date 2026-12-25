@@ -60,11 +60,16 @@ to a server, up to three times, and fails with [EDOC-501](../reference/errors.md
 or not given (SH-07). EMFStore never keeps the password on the client. Users and their access to projects are EMFStore's
 own; Bindery adds none.
 
+Create users on the server. A project's administrators can then give them roles on that project from an application
+([Who has access](../guides/sharing-and-conflicts.md#who-has-access-to-a-stored-document-adm-03)). Only an administrator of the
+server can lower or remove a project administrator. To keep all role changes to the server's administrators, leave
+`AssignRoleToOrgUnit` out of `emfstore.accesscontrol.projectadmin`.
+
 | Server answer | Users see |
 | --- | --- |
 | Refused sign-in | [EDOC-501](../reference/errors.md#edoc-501) |
 | Session timed out or unknown | [EDOC-503](../reference/errors.md#edoc-503); the next call signs in again |
-| Access control refused the call | [EDOC-502](../reference/errors.md#edoc-502), naming read or write access |
+| Access control refused the call | [EDOC-502](../reference/errors.md#edoc-502), naming read, write, administrator or server administrator access |
 | Unknown project ID | [EDOC-101](../reference/errors.md#edoc-101) |
 | No answer within 10 minutes | [EDOC-603](../reference/errors.md#edoc-603) |
 | Another user holds the project while they sync | [EDOC-707](../reference/errors.md#edoc-707), once a Sync's time limit or, for Commit, two minutes (`emfstore.lease.commitWait`) are up |

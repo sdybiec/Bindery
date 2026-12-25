@@ -115,6 +115,11 @@ class CdoAdministrationTest extends AdministrationContract {
 	}
 
 	@Override
+	protected boolean hasAccess() {
+		return false;
+	}
+
+	@Override
 	protected boolean hasLocalCopies() {
 		return false;
 	}

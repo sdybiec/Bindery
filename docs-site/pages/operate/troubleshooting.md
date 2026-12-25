@@ -62,8 +62,11 @@ failures without Bindery's dialogs logs them with `EDocumentDialogs.log`. A few 
 | Code | Likely cause | Check |
 | --- | --- | --- |
 | [EDOC-501](../reference/errors.md#edoc-501) Sign-in needed | The sign-in was refused three times or cancelled, or the application passed no credential provider | The user's account on the server; that the application passes `OPTION_CREDENTIAL_PROVIDER` |
-| [EDOC-502](../reference/errors.md#edoc-502) Access denied | The user has no read or write access to the project or file, or isn't an administrator of the project they want to delete | Vellum project roles, EMFStore access control, file permissions |
+| [EDOC-502](../reference/errors.md#edoc-502) Access denied | The user has no read or write access to the project or file, or isn't an administrator of a project they want to delete or change access to. "Server administrator" means EMFStore lets only those make the change | Vellum project roles, EMFStore access control, file permissions |
 | [EDOC-503](../reference/errors.md#edoc-503) Session expired | The server ended the session | Nothing, usually: the next action signs in again |
+| [EDOC-504](../reference/errors.md#edoc-504) Last administrator | Lowering or removing the role would leave the document without an administrator | Make someone else an administrator first |
+| [EDOC-505](../reference/errors.md#edoc-505) Unknown user | EMFStore has no user with that name | Check the spelling, or create the user on the server |
+| [EDOC-506](../reference/errors.md#edoc-506) Access not changed | The server didn't make the change, or Vellum's user name has a space or a slash | The message says why |
 
 ### Connection: 6xx
 

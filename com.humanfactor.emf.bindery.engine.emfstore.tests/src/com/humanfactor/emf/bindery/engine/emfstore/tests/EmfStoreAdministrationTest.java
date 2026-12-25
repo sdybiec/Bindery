@@ -9,19 +9,27 @@
  */
 package com.humanfactor.emf.bindery.engine.emfstore.tests;
 
+import static com.humanfactor.emf.bindery.core.tests.contract.ContractModel.tracker;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
-import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.AdminConnectionManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESServerImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
+import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.server.model.ProjectId;
 import org.eclipse.emf.emfstore.internal.server.model.SessionId;
@@ -29,12 +37,19 @@ import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.ACOrgUnitId;
 import org.eclipse.emf.emfstore.internal.server.model.accesscontrol.roles.RolesPackage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.humanfactor.emf.bindery.core.EDocument;
+import com.humanfactor.emf.bindery.core.EDocument.UnsavedChanges;
+import com.humanfactor.emf.bindery.core.EDocumentAdministration;
+import com.humanfactor.emf.bindery.core.EDocumentAdministration.Role;
 import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
 import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
+import com.humanfactor.emf.bindery.core.EDocumentError;
+import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.tests.contract.AdministrationContract;
 import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocument;
 import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
@@ -67,7 +82,8 @@ class EmfStoreAdministrationTest extends AdministrationContract {
 		}
 	}
 
-	private static String user(String account) {
+	@Override
+	protected String user(String account) {
 		return OWNER.equals(account) ? TestServer.SUPER_USER : account;
 	}
 
@@ -120,22 +136,44 @@ class EmfStoreAdministrationTest extends AdministrationContract {
 	}
 
 	@Override
-	protected void admitWriter(URI uri) throws Exception {
-		ESUsersession session = server.superUser();
-		SessionId admin = ((ESUsersessionImpl) session).toInternalAPI().getSessionId();
-		AdminConnectionManager users = ESWorkspaceProviderImpl.getInstance().getAdminConnectionManager();
-		users.initConnection(((ESServerImpl) server.server()).toInternalAPI(), admin);
+	protected void createWriter() throws Exception {
 		if (writer == null) {
-			writer = users.createUser(admin, WRITER);
-			users.changeUser(admin, writer, WRITER, WRITER);
+			writer = createUser(WRITER);
 		}
+	}
+
+	private static SessionId adminSession() throws Exception {
+		return ((ESUsersessionImpl) server.superUser()).toInternalAPI().getSessionId();
+	}
+
+	private static AdminConnectionManager users() throws Exception {
+		AdminConnectionManager users = ESWorkspaceProviderImpl.getInstance().getAdminConnectionManager();
+		users.initConnection(((ESServerImpl) server.server()).toInternalAPI(), adminSession());
+		return users;
+	}
+
+	private static ACOrgUnitId createUser(String name) throws Exception {
+		AdminConnectionManager users = users();
+		ACOrgUnitId id = users.createUser(adminSession(), name);
+		users.changeUser(adminSession(), id, name, name);
+		return id;
+	}
+
+	@Override
+	protected void admitWriter(URI uri) throws Exception {
+		createWriter();
 		ProjectId project = ModelFactory.eINSTANCE.createProjectId();
 		project.setId(uri.segment(0));
-		users.addParticipant(admin, project, writer, RolesPackage.Literals.WRITER_ROLE);
+		users().addParticipant(adminSession(), project, writer, RolesPackage.Literals.WRITER_ROLE);
 	}
 
 	@Override
 	protected boolean hasAdministrators() {
+		return true;
+	}
+
+	@Override
+	protected boolean hasAccess() {
 		return true;
 	}
 
@@ -163,5 +201,92 @@ class EmfStoreAdministrationTest extends AdministrationContract {
 	@Override
 	protected void commit(EDocument document) throws Exception {
 		((EmfStoreDocument) document).commit(null, null);
+	}
+
+	/** @return the address of a new document, closed */
+	private URI create(EDocumentEngine engine) throws Exception {
+		EDocument document = engine.create(newUri(), tracker("One"), options(OWNER), null);
+		URI uri = document.getURI();
+		document.close(UnsavedChanges.DISCARD, null, null);
+		return uri;
+	}
+
+	private static void assertServerAdministratorNeeded(Executable call) {
+		EDocumentException e = assertThrows(EDocumentException.class, call);
+		assertEquals(EDocumentError.ACCESS_DENIED, e.getError(), e.getMessage());
+		assertEquals("server administrator", e.getDiagnostic().getValues().get("permission"));
+	}
+
+	@Test
+	void edoc505_aNameTheServerDoesNotKnow() throws Exception {
+		EDocumentEngine engine = connect(OWNER);
+		try {
+			URI uri = create(engine);
+			for (Executable call : List.<Executable>of(
+					() -> engine.getAdministration().grant(uri, "Nobody", Role.READER, options(OWNER), null),
+					() -> engine.getAdministration().revoke(uri, "Nobody", options(OWNER), null))) {
+				EDocumentException e = assertThrows(EDocumentException.class, call);
+				assertEquals(EDocumentError.UNKNOWN_USER, e.getError(), e.getMessage());
+				assertTrue(e.getMessage().endsWith(" has no user named Nobody."), e.getMessage());
+			}
+		} finally {
+			disconnect(engine);
+		}
+	}
+
+	@Test
+	void adm04_onlyAServerAdministratorLowersAnAdministrator() throws Exception {
+		createWriter();
+		String third = "third";
+		createUser(third);
+		EDocumentEngine mine = connect(OWNER);
+		EDocumentEngine theirs = connect(WRITER);
+		try {
+			URI uri = create(mine);
+			mine.getAdministration().grant(uri, WRITER, Role.ADMINISTRATOR, options(OWNER), null);
+			EDocumentAdministration project = theirs.getAdministration();
+
+			project.grant(uri, third, Role.READER, options(WRITER), null);
+			project.grant(uri, third, Role.ADMINISTRATOR, options(WRITER), null);
+			for (String name : List.of(third, WRITER)) {
+				assertServerAdministratorNeeded(
+						() -> project.grant(uri, name, Role.WRITER, options(WRITER), null));
+				assertServerAdministratorNeeded(() -> project.revoke(uri, name, options(WRITER), null));
+			}
+			mine.getAdministration().revoke(uri, third, options(OWNER), null);
+			assertEquals(Map.of(TestServer.SUPER_USER, Role.ADMINISTRATOR, WRITER, Role.ADMINISTRATOR),
+					project.getAccess(uri, options(WRITER), null));
+		} finally {
+			disconnect(mine);
+			disconnect(theirs);
+		}
+	}
+
+	@Test
+	void adm04_aServerCanKeepRolesToItsAdministrators() throws Exception {
+		createWriter();
+		EDocumentEngine mine = connect(OWNER);
+		EDocumentEngine theirs = connect(WRITER);
+		Properties settings = ServerConfiguration.getProperties();
+		String key = ServerConfiguration.PROJECT_ADMIN_PRIVILEGES_KEY;
+		Object before = settings.get(key);
+		try {
+			URI uri = create(mine);
+			mine.getAdministration().grant(uri, WRITER, Role.ADMINISTRATOR, options(OWNER), null);
+			settings.setProperty(key, "ShareProject");
+
+			assertEquals(Role.ADMINISTRATOR,
+					theirs.getAdministration().getAccess(uri, options(WRITER), null).get(WRITER));
+			assertServerAdministratorNeeded(
+					() -> theirs.getAdministration().grant(uri, "anyone", Role.READER, options(WRITER), null));
+		} finally {
+			if (before == null) {
+				settings.remove(key);
+			} else {
+				settings.put(key, before);
+			}
+			disconnect(mine);
+			disconnect(theirs);
+		}
 	}
 }

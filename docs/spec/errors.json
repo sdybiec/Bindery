@@ -558,6 +558,57 @@
       "recovery": "Sign in again"
     },
     {
+      "code": "EDOC-504",
+      "constant": "LAST_ADMINISTRATOR",
+      "name": "Last administrator",
+      "category": "Access",
+      "severity": "error",
+      "engines": [
+        "vellum",
+        "emfstore"
+      ],
+      "message": "{user} is the only administrator of {uri}.",
+      "placeholders": [
+        "uri",
+        "user"
+      ],
+      "recovery": "Make someone else an administrator first"
+    },
+    {
+      "code": "EDOC-505",
+      "constant": "UNKNOWN_USER",
+      "name": "Unknown user",
+      "category": "Access",
+      "severity": "error",
+      "engines": [
+        "emfstore"
+      ],
+      "message": "{server} has no user named {user}.",
+      "placeholders": [
+        "server",
+        "user"
+      ],
+      "recovery": "Check the name, or ask {server}'s administrator to add the user"
+    },
+    {
+      "code": "EDOC-506",
+      "constant": "ACCESS_NOT_CHANGED",
+      "name": "Access not changed",
+      "category": "Access",
+      "severity": "error",
+      "engines": [
+        "vellum",
+        "emfstore"
+      ],
+      "message": "{user}'s access to {uri} could not be changed: {detail}.",
+      "placeholders": [
+        "detail",
+        "uri",
+        "user"
+      ],
+      "recovery": "Fix the cause, then try again"
+    },
+    {
       "code": "EDOC-601",
       "constant": "SERVER_UNREACHABLE",
       "name": "Server unreachable",

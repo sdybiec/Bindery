@@ -84,6 +84,12 @@ public enum EDocumentError {
 	ACCESS_DENIED(502, Severity.ERROR, "Access denied", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-503 Session expired (Access): Your session on {server} has expired. */
 	SESSION_EXPIRED(503, Severity.ERROR, "Session expired", new String[] { "vellum", "emfstore", "cdo" }),
+	/** EDOC-504 Last administrator (Access): {user} is the only administrator of {uri}. */
+	LAST_ADMINISTRATOR(504, Severity.ERROR, "Last administrator", new String[] { "vellum", "emfstore" }),
+	/** EDOC-505 Unknown user (Access): {server} has no user named {user}. */
+	UNKNOWN_USER(505, Severity.ERROR, "Unknown user", new String[] { "emfstore" }),
+	/** EDOC-506 Access not changed (Access): {user}'s access to {uri} could not be changed: {detail}. */
+	ACCESS_NOT_CHANGED(506, Severity.ERROR, "Access not changed", new String[] { "vellum", "emfstore" }),
 	/** EDOC-601 Server unreachable (Connection): {server} can't be reached. */
 	SERVER_UNREACHABLE(601, Severity.ERROR, "Server unreachable", new String[] { "vellum", "emfstore", "cdo" }),
 	/** EDOC-602 Connection lost (Connection): The connection to {server} was lost. Your uncommitted changes are still open. */

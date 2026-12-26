@@ -28,7 +28,7 @@ After New, the document's URI is the one with the project's global ID, so read i
 | `com.humanfactor.emf.bindery.engine.emfstore` | The engine, registered for `emfstore` |
 | `com.humanfactor.emf.bindery.engine.emfstore.ui` | Commit, Update, Sync, Checkout and Share commands, and the Pending commit, Out of date and Conflict overlays ([Commands and overlays](#commands-and-overlays)) |
 
-None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product by bundle ID. The engine requires the fork's client bundles, from its p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.3.0/`. To upgrade stored projects, add the fork's `org.eclipse.emf.emfstore.migration.cambium` too ([Upgrading](#upgrading)).
+None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product by bundle ID. The engine requires the fork's client bundles, from its p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.4.0/`. To upgrade stored projects, add the fork's `org.eclipse.emf.emfstore.migration.cambium` too ([Upgrading](#upgrading)).
 
 ## Setting up the client
 
@@ -85,6 +85,7 @@ EMFStore's server always asks for a sign-in. The first call to a server asks the
 - **Out of date.** EMFStore never pushes changes, so the engine polls. When the server has a newer version, or refuses a Commit with EDOC-703, `EmfStoreDocument.isOutOfDate()` is true and listeners hear `serverChanged` (SPI-11). The document doesn't change until Update or Sync.
 - **Several users at once.** Users who sync at the same moment wait in line on the server, so your application needs no retry loop. After `EDocument.OPTION_SYNC_TIMEOUT`, 30 seconds by default, Sync fails with EDOC-707 or EDOC-703 and your changes stay pending. Sync blocks the calling thread while it waits: pass a monitor your user can cancel. A Commit during another user's Sync waits on the server for up to two minutes, and can't be canceled.
 - **Conflicts (SH-09).** After EDOC-702, `EmfStoreDocument.hasConflicts()` is true and `getConflicts().getConflicts()` lists each conflicting element with my value and the server's. EMFStore decides conflicting operations in groups, so `linked()` names the elements decided together. `resolve(choices, monitor)` runs Update again with your choices; it needs the server and leaves the kept changes pending for the next Commit. See [Sharing and conflicts](sharing-and-conflicts.md).
+- **Business keys (SH-10).** Elements with the same `eKeys` are merged without asking, unless the reference's key policy says `conflict` or `reject` ([Elements with the same key](sharing-and-conflicts.md#elements-with-the-same-key-sh-10)). Only Bindery checks: the server accepts a duplicate that another EMFStore client commits. Bindery turns off EMFStore's own report of duplicate keys; start your application with `-Demfstore.duplicateKeys=report` to have it in the log too.
 
 ## History
 
@@ -151,6 +152,7 @@ The editor tab shows the Pending commit, Out of date and Conflict overlays, and 
 | [EDOC-705](../reference/errors.md#edoc-705) | The server was upgraded or restored to an older state, and the local copy isn't a copy of that |
 | [EDOC-707](../reference/errors.md#edoc-707) | Another user was syncing the whole time Sync or Commit could wait |
 | [EDOC-706](../reference/errors.md#edoc-706) | Commit, Update or Sync of a document that isn't shared yet |
+| [EDOC-708](../reference/errors.md#edoc-708) | Commit or Sync would send a duplicate key that the key policy doesn't let through |
 
 ## See also
 

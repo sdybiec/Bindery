@@ -111,6 +111,9 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	/** EMFStore's setting that names the classes it may read as serialized values, besides Java's value types. */
 	private static final String ALLOWED_CLASSES = "emfstore.serialization.allow";
 
+	/** EMFStore's setting for its own report of duplicate {@code eKeys}. */
+	private static final String DUPLICATE_KEYS = "emfstore.duplicateKeys";
+
 	private static Path folder;
 	private static volatile boolean started;
 
@@ -120,6 +123,10 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		String allowed = System.getProperty(ALLOWED_CLASSES);
 		System.setProperty(ALLOWED_CLASSES,
 				allowed == null || allowed.isBlank() ? attachments : attachments + ';' + allowed);
+		// Bindery's key policies decide about duplicates (SH-10); EMFStore would also log those they allow.
+		if (System.getProperty(DUPLICATE_KEYS) == null) {
+			System.setProperty(DUPLICATE_KEYS, "off");
+		}
 	}
 
 	private final Supplier<EDocumentEngines> engines;

@@ -65,7 +65,7 @@ out of a runtime that ships its own EMFStore migrator.
 | Cambium (`com.humanfactor.emf:emodel`, `emodel-partitioning`) | 2.3.2, bundles require `[2.3.2,3.0.0)` | Maven Central |
 | Tessera (`com.humanfactor.emf:partitioning`) | 2.6.0, the XMI engine requires `[2.6.0,3.0.0)` | Maven Central |
 | Vellum client (`repository-core`, `repository-client`, `repository-clientkit`, `repository-clientkit-emf`) | 1.7.0 | Maven Central, group `com.humanfactor.emf` |
-| EMFStore client (and server, for the server you run) | The fork's 2.3.0 | `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.3.0/` |
+| EMFStore client (and server, for the server you run) | The fork's 2.4.0 | `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.4.0/` |
 
 The XMI engine requires Cambium and Tessera, and the CDO, Vellum and EMFStore engines all require the XMI engine
 (they upgrade an XMI copy of a document, SPI-05), so every installation needs Cambium and Tessera.

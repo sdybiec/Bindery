@@ -1,6 +1,6 @@
 # Business keys
 
-**Status: partly built.** `com.humanfactor.emf.bindery.keys` has the key policy and the check for duplicates, and the Vellum and CDO engines use them (SH-10 in [02-engines.md](02-engines.md), EDOC-708 in [03-errors.md](03-errors.md)). `com.humanfactor.emf.bindery.ui` has the dialog that asks the user (01-base-spi.md, Deciding duplicate keys). `com.humanfactor.emf.bindery.engine.cdo.server` has the check for a CDO server. EMFStore, XMI, project settings and the browser are still to come; those pages say what Bindery does now. "Decisions" and "To settle while building", at the end, list what was decided and what the work has to answer.
+**Status: partly built.** `com.humanfactor.emf.bindery.keys` has the key policy and the check for duplicates, and the Vellum, EMFStore and CDO engines use them (SH-10 in [02-engines.md](02-engines.md), EDOC-708 in [03-errors.md](03-errors.md)). `com.humanfactor.emf.bindery.ui` has the dialog that asks the user (01-base-spi.md, Deciding duplicate keys). `com.humanfactor.emf.bindery.engine.cdo.server` has the check for a CDO server. XMI, project settings and the browser are still to come; those pages say what Bindery does now. "Decisions" and "To settle while building", at the end, list what was decided and what the work has to answer.
 
 A business key is what people use to tell elements apart: a book's ISBN, or an employee's first and last name within a department. Ecore declares one with `EReference.eKeys`. This page says how Bindery's engines find two elements with the same key when users work at once, and how a project says what to do about it.
 
@@ -100,7 +100,7 @@ A mistake, such as a key that is missing or many-valued, a value that isn't in t
 | --- | --- | --- |
 | XMI | Before Save, as a warning | None |
 | Vellum | After Update and before Commit. Commit refuses a stale base (EDOC-703), so clients that check can't race each other. | `KeyedUniquenessConstraint`, extended with scope and composite keys. It reports duplicates after the commit; refusing them would be new. Its own `eKeys` check stays as it is: a project that refuses metamodel violations refuses a duplicate a commit introduces, whatever the policy says. |
-| EMFStore | As Vellum, with Bindery's policy in place of EMFStore's own report. EMFStore's sync updates and commits in one call, so there the check is an `ESCommitCheck`, which comes with the fork's version 2.4. Automatic repairs can run in an `ESSyncObserver`. | None at first |
+| EMFStore | As Vellum, with Bindery's policy in place of EMFStore's own report. EMFStore's sync updates and commits in one call, so there the check is an `ESCommitCheck`, which the fork has since version 2.4. Automatic repairs can run in an `ESSyncObserver`. | None at first |
 | CDO, online | Before Commit, on the lists that are loaded | A check in the repository's `WriteAccessHandler`, before the commit, in a repository that serializes its commits |
 | CDO, offline mode | As Vellum | As CDO online |
 
@@ -168,7 +168,7 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 1. Sapwood reads and writes keyed paths, with test documents written by Java EMF. *Done, to be published.*
 2. Vellum's merge and server check read `eKeys`, with the owner's scope and composite keys. *Done in Vellum 1.4.0.*
 3. Vellum's merge lets its caller say which references it asks about, so that `warn` and `allow` can be kept and a user isn't asked twice. *Done in Vellum 1.7.0.*
-4. Bindery gets the policy and the check, then `EDocumentKeyConflict`, with SH-10 and EDOC-708, on the Vellum engine, and the dialog that decides them. *Done.* Next, EMFStore.
+4. Bindery gets the policy and the check, then `EDocumentKeyConflict`, with SH-10 and EDOC-708, on the Vellum engine, and the dialog that decides them; then the EMFStore engine. *Done.*
 5. Check keys on CDO, on the client and in the repository. *Done.*
 6. Vernacular on the desktop: validation by the key policy, checks in forms and wizards, key conflicts in the conflict dialog, and the policy in the workbench.
 7. The browser packages, then Vernacular in the browser. They need step 1 on npm.

@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +43,7 @@ import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.edit.command.ChangeCommand;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
@@ -50,6 +52,7 @@ import org.eclipse.emf.emfstore.client.ESSyncResult;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
 import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
+import org.eclipse.emf.emfstore.client.exceptions.ESCommitRefusedException;
 import org.eclipse.emf.emfstore.client.observer.ESMergeObserver;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdToEObjectMapping;
@@ -94,6 +97,7 @@ import com.humanfactor.emf.bindery.core.EDocumentEditingDomainFactory;
 import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
+import com.humanfactor.emf.bindery.core.EDocumentKeyConflict;
 import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.EDocumentListeners;
 import com.humanfactor.emf.bindery.core.EDocumentObjectState;
@@ -148,6 +152,12 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	private int statesAt = -1;
 	/** The elements the last Update or Sync conflicted over (SH-09), until they are resolved or the copy moves on. */
 	private List<EmfStoreConflicts.Found> conflicts = List.of();
+	private final EmfStoreKeys keys;
+	/** Whether an Update, Sync, Commit or resolution found duplicates to decide (SH-10), until there are none left. */
+	private boolean keysToDecide;
+	/** The duplicates to decide, and the operation count they were worked out at; null until asked. */
+	private List<EmfStoreKeys.Found> keyConflicts;
+	private int keyConflictsAt = -1;
 	/** Whether the server holds a version the local copy isn't based on, as last polled or refused. */
 	private boolean outOfDate;
 	/** Whether listeners heard {@code serverChanged} for the document being out of date as it is now. */
@@ -192,6 +202,8 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		} else {
 			this.editingDomain = new Domain(adapterFactory, commandStack, resourceSet);
 		}
+		this.keys = new EmfStoreKeys(this.options);
+		keys.report(rootView);
 		provide();
 		this.savedOperations = operationCount();
 	}
@@ -344,11 +356,11 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 
 	/**
 	 * The Conflict overlay (04-icons.md): true from an Update or Sync that failed with EDOC-702 until another Commit,
-	 * Update or Sync succeeds.
+	 * Update or Sync succeeds, and while there are duplicates to decide (SH-10).
 	 */
 	@Override
 	public synchronized boolean hasConflicts() {
-		return open && !conflicts.isEmpty();
+		return open && (!conflicts.isEmpty() || !keyConflicts().isEmpty());
 	}
 
 	/**
@@ -450,6 +462,8 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		stack().flush();
 		savedOperations = operationCount();
 		attachments.setSource(copy.attachments);
+		keys.forget();
+		keys.report(rootView);
 		forgetSharing();
 		synchronized (this) {
 			conflicts = List.of();
@@ -532,9 +546,10 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	 * {@link EDocument#OPTION_COMMIT_COMMENT} gives.
 	 *
 	 * @throws EDocumentException EDOC-402 if read-only; EDOC-703 if the server has newer versions, so the user runs
-	 *                            Update first; EDOC-706 if the document was never shared; EDOC-501, EDOC-502,
-	 *                            EDOC-503, EDOC-601 or EDOC-603; EDOC-401 otherwise. The changes stay pending in
-	 *                            every case.
+	 *                            Update first; EDOC-708 if the changes make a duplicate key the policy doesn't let
+	 *                            through (SH-10), with nothing sent; EDOC-706 if the document was never shared;
+	 *                            EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603; EDOC-401 otherwise. The changes
+	 *                            stay pending in every case.
 	 */
 	@Override
 	public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
@@ -542,6 +557,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		checkShared();
 		attachments.store(getRoot());
 		keep();
+		checkKeys();
 		connect(options);
 		send(options, monitor);
 	}
@@ -561,6 +577,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		}
 		upToDate();
 		keep();
+		keys.forget();
 		forgetSharing();
 		if (pending) {
 			listeners.fire(l -> l.committed(this));
@@ -570,8 +587,9 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	/**
 	 * Update (OFF-01): brings in the server's newer versions and saves the local copy. Listeners hear
 	 * {@code updating} before the first change is applied and {@code updated} after the last (SPI-11). A conflict
-	 * with pending changes leaves the copy untouched and fails with EDOC-702. A document showing a past version
-	 * (ON-06) stays at it: Update does nothing.
+	 * with pending changes leaves the copy untouched and fails with EDOC-702. When the merge leaves duplicate keys to
+	 * decide (SH-10), it fails with EDOC-702 too, with the newer versions already in the document. A document showing
+	 * a past version (ON-06) stays at it: Update does nothing.
 	 *
 	 * @throws EDocumentException EDOC-702 on conflicts; EDOC-706 if the document was never shared; EDOC-501,
 	 *                            EDOC-502, EDOC-503, EDOC-601 or EDOC-603; EDOC-301 otherwise
@@ -584,14 +602,23 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		}
 		checkShared();
 		connect(options);
-		receive(monitor, null);
+		boolean undecided = hasKeysToDecide();
+		if (receive(monitor, null)) {
+			if (findKeyConflicts()) {
+				throw keysNeeded(EDocumentError.MERGE_NEEDED);
+			}
+		} else if (undecided) {
+			findKeyConflicts(); // nothing new, so they still are
+		}
 	}
 
 	/**
 	 * Brings in the server's newer versions. With {@code keepTheirs}, conflicts are resolved as it says rather than
 	 * failing (SH-09).
+	 *
+	 * @return whether there were any
 	 */
-	private void receive(Monitor monitor, Set<String> keepTheirs) throws EDocumentException {
+	private boolean receive(Monitor monitor, Set<String> keepTheirs) throws EDocumentException {
 		Incoming incoming = new Incoming(keepTheirs);
 		ESWorkspaceProviderImpl.getObserverBus().register(incoming, ESMergeObserver.class);
 		try {
@@ -616,6 +643,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		if (upgrade != null && incoming.started) {
 			showUpgraded(upgrade, temporaryCopy, monitor);
 		}
+		return incoming.started;
 	}
 
 	/** Update, Commit or Sync has brought the copy to the server's newest version, without a conflict. */
@@ -646,8 +674,10 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	 * until {@code monitor} is canceled, which it asks in the calling thread. Listeners hear {@code updated} once, when
 	 * Sync ends.
 	 *
-	 * @throws EDocumentException EDOC-702 on conflicts, with nothing committed; EDOC-707 if another user still holds the
-	 *                            project when the wait ends; otherwise as {@link #commit}
+	 * @throws EDocumentException EDOC-702 on conflicts, with nothing committed; EDOC-708 if the changes make a
+	 *                            duplicate key the policy doesn't let through before anything is merged, and EDOC-702 if
+	 *                            only the merge does (SH-10); EDOC-707 if another user still holds the project when the
+	 *                            wait ends; otherwise as {@link #commit}
 	 */
 	@Override
 	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
@@ -655,6 +685,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		checkShared();
 		attachments.store(getRoot());
 		keep();
+		checkKeys();
 		connect(options);
 		attachments.upload();
 		Incoming incoming = new Incoming(null);
@@ -667,6 +698,13 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		} catch (ChangeConflictException e) {
 			incoming.end();
 			throw mergeNeeded(incoming, e);
+		} catch (ESCommitRefusedException e) {
+			// The merge is done, and made a duplicate the user has to decide before the commit.
+			upToDate();
+			received(incoming);
+			forgetSharing();
+			findKeyConflicts();
+			throw keysNeeded(EDocumentError.MERGE_NEEDED);
 		} catch (ESException | RuntimeException e) {
 			EDocumentException failure = engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
 			try {
@@ -685,6 +723,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		upToDate();
 		received(incoming);
 		keep();
+		keys.forget();
 		forgetSharing();
 		if (result.isCommitted()) {
 			listeners.fire(l -> l.committed(this));
@@ -703,7 +742,8 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			long left = Math.max(0, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()));
 			try {
 				return project.sync(new ESSyncOptions().setLogMessage(comment).setUpdateCallback(incoming)
-						.setMaxLeaseWaitMs(left).setMaxAttempts(1), monitor);
+						.setCommitCheck((synced, duplicates, progress) -> refuseDuplicates()).setMaxLeaseWaitMs(left)
+						.setMaxAttempts(1), monitor);
 			} catch (ESLockExpiredException | ESNotLockOwnerException | ESUpdateRequiredException e) {
 				if (System.nanoTime() - deadline >= 0 || monitor.isCanceled()) {
 					throw e;
@@ -717,6 +757,13 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 				}
 				pause = Math.min(2 * pause, SYNC_LONGEST_PAUSE_MILLIS);
 			}
+		}
+	}
+
+	/** Runs between Sync's update and its commit, while the server holds the project (SH-10). */
+	private void refuseDuplicates() throws ESCommitRefusedException {
+		if (!keys.find(space().getProject(), space().getLocalChangePackage()).isEmpty()) {
+			throw new ESCommitRefusedException(EDocumentError.DUPLICATE_KEY.getCode());
 		}
 	}
 
@@ -752,6 +799,11 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		}
 		for (EmfStoreConflicts.Found conflict : conflicts) {
 			if (conflict.id().equals(id.getId())) {
+				return EDocumentObjectState.CONFLICT;
+			}
+		}
+		for (EmfStoreKeys.Found duplicate : keyConflicts()) {
+			if (duplicate.duplicate().elements().contains(object)) {
 				return EDocumentObjectState.CONFLICT;
 			}
 		}
@@ -964,6 +1016,47 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	private synchronized void forgetSharing() {
 		states = null;
 		statesAt = -1;
+		keysToDecide = false;
+		keyConflicts = null;
+	}
+
+	/** The duplicates to decide (SH-10): none until an action found some, and then as the model is now. */
+	private synchronized List<EmfStoreKeys.Found> keyConflicts() {
+		if (!open || readOnly || !keysToDecide) {
+			return List.of();
+		}
+		int count = operationCount();
+		if (keyConflicts == null || keyConflictsAt != count) {
+			keyConflicts = keys.find(space().getProject(), space().getLocalChangePackage());
+			keyConflictsAt = count;
+		}
+		return keyConflicts;
+	}
+
+	private synchronized boolean hasKeysToDecide() {
+		return keysToDecide;
+	}
+
+	/** Looks for duplicates to decide, which {@link #getConflicts()} then lists; @return whether there are any */
+	private synchronized boolean findKeyConflicts() {
+		keyConflicts = null;
+		keysToDecide = true;
+		return !keyConflicts().isEmpty();
+	}
+
+	/** @throws EDocumentException EDOC-708 if there are duplicates to decide */
+	private void checkKeys() throws EDocumentException {
+		if (findKeyConflicts()) {
+			throw keysNeeded(EDocumentError.DUPLICATE_KEY);
+		}
+	}
+
+	/** EDOC-702 counts the duplicates; EDOC-708, which says that nothing was sent, counts my elements in them. */
+	private EDocumentException keysNeeded(EDocumentError error) {
+		List<EmfStoreKeys.Found> found = keyConflicts();
+		long count = error == EDocumentError.MERGE_NEEDED ? found.size()
+				: found.stream().flatMap(f -> f.conflict().mine().stream()).distinct().count();
+		return engine.diagnostic(error, getURI()).value("count", (int) count).toException();
 	}
 
 	private String comment(Map<String, ?> options) {
@@ -1204,6 +1297,63 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			stack().flush();
 			keep();
 			forgetSharing();
+			findKeyConflicts();
+		}
+
+		@Override
+		public List<EDocumentKeyConflict> getKeyConflicts() {
+			return keyConflicts().stream().map(EmfStoreKeys.Found::conflict).toList();
+		}
+
+		@Override
+		public void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices) {
+			Map<EmfStoreKeys.Found, EDocumentKeyConflict.Resolution> chosen = new LinkedHashMap<>();
+			for (EmfStoreKeys.Found found : keyConflicts()) {
+				EDocumentKeyConflict.Resolution choice = choices.get(found.conflict());
+				if (choice != null) {
+					chosen.put(found, choice);
+				}
+			}
+			Resource resource = projectResource();
+			List<Runnable> changes = new ArrayList<>();
+			for (Map.Entry<EmfStoreKeys.Found, EDocumentKeyConflict.Resolution> each : chosen.entrySet()) {
+				EDocumentKeyConflict conflict = each.getKey().conflict();
+				if (each.getValue() == EDocumentKeyConflict.Resolution.KEEP_ALL) {
+					continue;
+				}
+				if (conflict.theirs().isEmpty()) {
+					throw new IllegalArgumentException("All the elements with this key are mine");
+				}
+				boolean mine = each.getValue() == EDocumentKeyConflict.Resolution.KEEP_MINE;
+				EObject kept = (mine ? conflict.mine() : conflict.theirs()).get(0);
+				List<EObject> dropped = mine ? conflict.theirs() : conflict.mine();
+				if (conflict.reference().isContainment() && EcoreUtil.isAncestor(dropped, kept)) {
+					throw new IllegalArgumentException("The element to keep is in one that would be deleted");
+				}
+				changes.add(() -> {
+					// Another choice may have deleted some of them, or something they were in.
+					List<EObject> left = dropped.stream().filter(project::contains).toList();
+					if (project.contains(kept)) {
+						each.getKey().duplicate().keep(kept, left, project.getModelElements());
+					}
+				});
+			}
+			if (!changes.isEmpty()) {
+				stack().execute(new ChangeCommand(resource) {
+					@Override
+					protected void doExecute() {
+						changes.forEach(Runnable::run);
+					}
+				});
+			}
+			chosen.forEach((found, choice) -> {
+				if (choice == EDocumentKeyConflict.Resolution.KEEP_ALL) {
+					keys.keep(found, space().getProject());
+				}
+			});
+			synchronized (EmfStoreDocument.this) {
+				keyConflicts = null;
+			}
 		}
 	}
 

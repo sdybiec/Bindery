@@ -66,9 +66,13 @@ stop the server, start it once with `-Demfstore.migration=true`, which upgrades 
 start it as usual. Elements keep their IDs, and each version's checksum is recomputed, so history and local copies
 stay valid. [Run an EMFStore server](emfstore-server.md#upgrades) has the details and limits.
 
-Install the migrator in the application too: before EMFStore's client workspace starts, the engine runs it over each
-local copy, so copies with uncommitted changes keep working against the upgraded server. A local copy the migrator
-fails on stays as it was and opens upgraded, read-only (EDOC-202).
+Install the migrator in the application too: EMFStore's client upgrades each local copy with it as its workspace
+starts, so copies with uncommitted changes keep working against the upgraded server. Each copy is kept as it was in the
+folder `before-upgrade` in the workspace.
+
+**Test this with copies of real users' workspaces.** If one local copy can't be upgraded, EMFStore doesn't open the
+workspace, and every EMFStore document fails with [EDOC-301](../reference/errors.md#edoc-301), which names the copy. That
+copy stays as it was. The documents open again once the application has an upgrader that can handle it.
 
 ## Vellum
 

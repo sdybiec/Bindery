@@ -36,7 +36,7 @@ Bindery identifies the metamodel by its versioned EPackage namespace URI. Cambiu
 | **XMI (plain or partitioned)** | EDOC-202 asks before migration. Upgrade creates an in-memory upgraded document; Save writes the new version. Cancel leaves the original alone. |
 | **Online CDO** | Cambium upgrades a copy in memory and replaces the transaction's objects; Save commits the upgrade. Rollback or discard leaves server state unchanged. |
 | **Vellum** | Shows an upgraded read-only copy. A repository operator must migrate the project server-side; clients cannot commit a changed metamodel. |
-| **EMFStore** | With the optional migrator, an operator upgrades stored projects and history. Clients with the migrator upgrade local copies before the workspace starts. An unupgraded server is viewed through a read-only upgraded copy. |
+| **EMFStore** | With the optional migrator, an operator upgrades stored projects and history. Clients with the migrator upgrade local copies as the workspace starts. An unupgraded server is viewed through a read-only upgraded copy. |
 | **CDO offline / browser** | CDO offline does not upgrade (EDOC-109); open online. The browser does not execute Cambium migrations; old XMI can be opened read-only at its own version where supported. |
 
 ### Recommended upgrade workflow

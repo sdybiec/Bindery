@@ -28,7 +28,7 @@ After New, the document's URI is the one with the project's global ID, so read i
 | `com.humanfactor.emf.bindery.engine.emfstore` | The engine, registered for `emfstore` |
 | `com.humanfactor.emf.bindery.engine.emfstore.ui` | Commit, Update, Sync, Checkout and Share commands, and the Pending commit, Out of date and Conflict overlays ([Commands and overlays](#commands-and-overlays)) |
 
-None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product by bundle ID. The engine requires the fork's client bundles, from its p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.1.0/`. To upgrade stored projects, add the fork's `org.eclipse.emf.emfstore.migration.cambium` too ([Upgrading](#upgrading)).
+None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product by bundle ID. The engine requires the fork's client bundles, from its p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.2.0/`. To upgrade stored projects, add the fork's `org.eclipse.emf.emfstore.migration.cambium` too ([Upgrading](#upgrading)).
 
 ## Setting up the client
 
@@ -118,10 +118,10 @@ Attachment content is kept as files of the project through EMFStore's file trans
 
 ## Upgrading
 
-The EMFStore fork's bundle `org.eclipse.emf.emfstore.migration.cambium` upgrades stored projects with Cambium (SPI-05). It finds the evolutions registered with Cambium's extension points. If your application registers an upgrader in code with `XmiUpgrading.getDefault()`, register it with `CambiumUpgraders.getDefault()` too. EMFStore uses the first migrator it finds, so leave the bundle out if your runtime has its own.
+The EMFStore fork's bundle `org.eclipse.emf.emfstore.migration.cambium` upgrades stored projects with Cambium (SPI-05). It finds the evolutions registered with Cambium's extension points. If your application registers an upgrader in code with `XmiUpgrading.getDefault()`, register it with `CambiumUpgraders.getDefault()` too, before the first New, Open, Checkout or `addServer`: local copies are upgraded when EMFStore's workspace starts. EMFStore uses the first migrator it finds, so leave the bundle out if your runtime has its own.
 
 - **On the server**, an operator starts the server once in EMFStore's migration mode, which upgrades every stored project and its history ([EMFStore server](../operate/emfstore-server.md)).
-- **On a client**, the bundle upgrades each local copy before EMFStore's workspace starts, so it goes on updating and committing against the upgraded server.
+- **On a client**, EMFStore upgrades each local copy with the bundle as its workspace starts, so it goes on updating and committing against the upgraded server. If one copy can't be upgraded, no EMFStore document opens (EDOC-301), and the message names the copy.
 - **Before the server is upgraded**, Open of an older project asks first (EDOC-202) and shows an upgraded copy, read-only. Save As... to a new project stores it at the current version.
 
 See [Upgrading models](upgrading.md).
@@ -140,13 +140,15 @@ The editor tab shows the Pending commit, Out of date and Conflict overlays, and 
 | --- | --- |
 | [EDOC-102](../reference/errors.md#edoc-102) | A URI form the action doesn't take, or Save As... to another server |
 | [EDOC-108](../reference/errors.md#edoc-108) | Open with checking out on Open off, and no local copy |
+| [EDOC-301](../reference/errors.md#edoc-301) | A local copy can't be upgraded, so EMFStore's workspace doesn't start |
 | [EDOC-404](../reference/errors.md#edoc-404) | Attachment content isn't at hand, or didn't upload |
 | [EDOC-501](../reference/errors.md#edoc-501) | The sign-in was refused or not given |
 | [EDOC-503](../reference/errors.md#edoc-503) | The session expired |
 | [EDOC-601](../reference/errors.md#edoc-601) | The server can't be reached |
-| [EDOC-604](../reference/errors.md#edoc-604) | The server is in maintenance and takes no changes. Update still works; commit later |
+| [EDOC-604](../reference/errors.md#edoc-604) | The server is in maintenance, or its disk is almost full, and it takes no changes. Update still works; commit later |
 | [EDOC-702](../reference/errors.md#edoc-702) | Update or Sync found conflicts to resolve |
 | [EDOC-703](../reference/errors.md#edoc-703) | Commit from a copy behind the server |
+| [EDOC-705](../reference/errors.md#edoc-705) | The server was upgraded or restored to an older state, and the local copy isn't a copy of that |
 | [EDOC-707](../reference/errors.md#edoc-707) | Another user was syncing the whole time Sync or Commit could wait |
 | [EDOC-706](../reference/errors.md#edoc-706) | Commit, Update or Sync of a document that isn't shared yet |
 

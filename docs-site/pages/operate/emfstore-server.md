@@ -7,8 +7,8 @@ The EMFStore engine keeps each document as a project on an EMFStore server. It u
 ## Get the server
 
 Download the server for Linux, Windows or macOS from the fork's
-[release 2.1.0](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/releases/tag/v2.1.0). To build it into a product
-of your own, take its bundles from the release's p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.1.0/`.
+[release 2.2.0](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/releases/tag/v2.2.0). To build it into a product
+of your own, take its bundles from the release's p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.2.0/`.
 Use the client and server of the same version.
 
 A 2.0.0 server stored commits as links that are empty after a restart, though not those of clients that use Bindery's
@@ -75,6 +75,8 @@ server can lower or remove a project administrator. To keep all role changes to 
 | Another user holds the project while they sync | [EDOC-707](../reference/errors.md#edoc-707), once a Sync's time limit or, for Commit, two minutes (`emfstore.lease.commitWait`) are up |
 | Can't connect | [EDOC-601](../reference/errors.md#edoc-601); users keep working on their local copies |
 | The server is in maintenance | [EDOC-604](../reference/errors.md#edoc-604) with your message |
+| The server's disk is almost full | [EDOC-604](../reference/errors.md#edoc-604), saying so |
+| The project was upgraded or restored to an older state, and the local copy isn't of it | [EDOC-705](../reference/errors.md#edoc-705); nothing is sent |
 
 ## Projects and addresses
 
@@ -85,10 +87,12 @@ is `emfstore://<host>[:port]/local/<localId>`.
 Attachments (SH-05) are files of the project, through EMFStore's file transfer, named by their SHA-256 digest.
 Bindery can't remove unused attachment content on EMFStore.
 
-When an application deletes a document ([Details and deletion](../guides/sharing-and-conflicts.md#details-and-deletion-of-stored-documents-adm-01-adm-02)), the server deletes the project. If the user
-is an administrator of that project but not of the server, the project's files stay on the server's disk. If the
-content must be gone, for example for privacy, have a server administrator do the deletion, or remove the files
-from the server yourself.
+When an application deletes a document ([Details and deletion](../guides/sharing-and-conflicts.md#details-and-deletion-of-stored-documents-adm-01-adm-02)), the server moves the project to its trash. For 30 days
+(`emfstore.trash.keepDays`) you can bring it back with `trash-restore`. If the content must be gone, for example for
+privacy, have a server administrator do the deletion, then run `trash-purge`. When the user is an administrator of
+that project but not of the server, its attachments stay on the server's disk until you remove them. Backups still
+hold the project
+([Deleted projects](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.2.0/docs/administration.md#deleted-projects)).
 
 EMFStore keeps a whole project in memory, on the server and the client. Update and Checkout fetch large change sets in
 pages of at most 10,000 operations. Documents too large for memory belong on Vellum or CDO.
@@ -97,13 +101,24 @@ pages of at most 10,000 operations. Documents too large for memory belong on Vel
 
 To stop changes for a while, for example before you move the server, put it in maintenance with
 `maintenance on --message "Back at 5 pm."` and end it with `maintenance off`
-([EMFStore's administration guide](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.1.0/docs/administration.md#maintenance-and-stopping)).
+([EMFStore's administration guide](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.2.0/docs/administration.md#maintenance-and-stopping)).
 A restart ends it too. Meanwhile:
 
 - Users can sign in, open, check out and update documents, and save to their local copies.
 - Commit, Sync, sharing a new document, deleting one and changing who has access fail with
   [EDOC-604](../reference/errors.md#edoc-604), which shows your message. Say in it when users can try again.
 - Nothing is committed later by itself. Users commit again once maintenance ends.
+
+## Backups and the disk
+
+EMFStore's command line backs up a running server, restores one project from a backup (`project-restore`), and checks
+that every stored version can still be read (`check`). See
+[EMFStore's administration guide](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.2.0/docs/administration.md#backup-and-restore).
+After you restore an older state, users whose local copies are ahead of it get
+[EDOC-705](../reference/errors.md#edoc-705). They save their work with Save On... and check the document out again.
+
+Below 100 MB of free disk space the server refuses changes, and users see [EDOC-604](../reference/errors.md#edoc-604)
+until there is space again.
 
 ## Out of date
 
@@ -136,9 +151,9 @@ older version have to check the project out again.
 [Upgrading stored models](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/master/docs/administration.md#upgrading-stored-models)
 in EMFStore's documentation has the details.
 
-Install the bundle `org.eclipse.emf.emfstore.migration.cambium` in the application too. Before EMFStore's client workspace starts, the engine runs
-it over each local copy, so copies with uncommitted changes keep updating and committing against the upgraded
-server. Until the server is upgraded, users of the new application see an upgraded read-only copy; see
+Install the bundle `org.eclipse.emf.emfstore.migration.cambium` in the application too. EMFStore's client upgrades
+each local copy with it as its workspace starts, so copies with uncommitted changes keep updating and committing
+against the upgraded server. Until the server is upgraded, users of the new application see an upgraded read-only copy; see
 [Upgrade stored documents](upgrades.md#emfstore).
 
 ## A reference setup

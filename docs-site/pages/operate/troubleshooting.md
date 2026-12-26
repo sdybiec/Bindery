@@ -39,8 +39,8 @@ failures without Bindery's dialogs logs them with `EDocumentDialogs.log`. A few 
 - An engine that can't be registered, because another already owns its URI scheme, is logged through Java's
   `System.Logger` as "Bindery engine '...' was not registered".
 - Cambium logs through the SLF4J API; without an SLF4J provider in the application, its messages are dropped.
-- The EMFStore engine logs through EMFStore when upgrading local copies fails ("Upgrading the local copies in ...
-  failed").
+- EMFStore's client logs each local copy it upgraded ("Upgraded the local copy ..."), and where it keeps the copy as it
+  was.
 
 ## Common codes
 

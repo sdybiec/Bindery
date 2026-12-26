@@ -977,7 +977,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			if (t instanceof ESServerMaintenanceException) {
 				// The operator's own text, which the message ends with a period.
 				String reason = String.valueOf(t.getMessage()).strip();
-				return diagnostic(EDocumentError.SERVER_IN_MAINTENANCE, uri).value("server", address.serverName())
+				return diagnostic(EDocumentError.IN_MAINTENANCE, uri).value("server", address.serverName())
 						.value("detail", reason.endsWith(".") ? reason.substring(0, reason.length() - 1) : reason)
 						.cause(e).toException();
 			}

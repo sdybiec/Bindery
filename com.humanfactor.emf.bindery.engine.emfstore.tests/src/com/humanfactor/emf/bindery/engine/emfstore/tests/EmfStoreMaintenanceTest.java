@@ -130,8 +130,9 @@ class EmfStoreMaintenanceTest {
 
 	private static void assertRefused(Executable action) {
 		EDocumentException e = assertThrows(EDocumentException.class, action);
-		assertEquals(EDocumentError.SERVER_IN_MAINTENANCE, e.getError(), e.getMessage());
-		assertTrue(e.getMessage().endsWith(" isn't accepting changes right now: " + REASON), e.getMessage());
+		assertEquals(EDocumentError.IN_MAINTENANCE, e.getError(), e.getMessage());
+		assertTrue(e.getMessage().matches("(?s).+ isn't accepting changes to .+ right now: \\Q" + REASON + "\\E"),
+				e.getMessage());
 	}
 
 	@Test

@@ -1269,8 +1269,11 @@ function failure(
       return new EDocumentException(EDocumentError.OUT_OF_DATE, { uri: name }, { cause: e });
     case "UnavailableError":
       if ((e as { kind?: unknown }).kind === "maintenance") {
-        const detail = "the project is closed for maintenance";
-        return new EDocumentException(EDocumentError.SERVER_IN_MAINTENANCE, { server, detail }, { cause: e });
+        return new EDocumentException(
+          EDocumentError.IN_MAINTENANCE,
+          { server, uri: name, detail: maintenanceReason(detail) },
+          { cause: e },
+        );
       }
       return new EDocumentException(EDocumentError.SERVER_UNREACHABLE, { server }, { cause: e });
     case "NetworkError":
@@ -1280,6 +1283,12 @@ function failure(
     return new EDocumentException(EDocumentError.NOT_FOUND, { uri: name }, { cause: e });
   }
   return new EDocumentException(otherwise, { uri: name, detail }, { cause: e });
+}
+
+/** What the operator wrote when closing the project, which Vellum's message has in parentheses, or that it is closed. */
+function maintenanceReason(message: string): string {
+  const reason = / is closed for maintenance \((.+)\)\. Nothing was changed/s.exec(message)?.[1].trim().replace(/\.$/, "");
+  return reason || "the project is closed for maintenance";
 }
 
 function kindOf(e: unknown): string {

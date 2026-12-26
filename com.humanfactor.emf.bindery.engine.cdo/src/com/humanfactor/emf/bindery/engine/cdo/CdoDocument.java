@@ -884,6 +884,11 @@ public final class CdoDocument implements EDocument {
 		if (!open || readOnly || !keysToDecide) {
 			return List.of();
 		}
+		if (isDeleted()) {
+			// By another user (SPI-11): there is nothing left to compare. What was found before says otherwise until
+			// CDO reports the deletion, which is after the document is invalid.
+			return List.of();
+		}
 		List<CdoKeys.Found> found = keyConflicts;
 		if (found == null) {
 			int before = changes.get();
@@ -900,9 +905,6 @@ public final class CdoDocument implements EDocument {
 	 * in elements that are loaded (ON-04), unless the server found a duplicate that this didn't.
 	 */
 	private List<CdoKeys.Found> findOnline() {
-		if (isDeleted()) {
-			return List.of(); // by another user (SPI-11): there is nothing left to compare
-		}
 		CDOTransaction transaction = transaction();
 		Set<EObject> touched = new LinkedHashSet<>();
 		for (Collection<CDOObject> objects : List.of(transaction.getNewObjects().values(),

@@ -33,6 +33,7 @@ BUNDLES=(
   com.humanfactor.emf.bindery.engine.vellum.ui
   com.humanfactor.emf.bindery.engine.cdo
   com.humanfactor.emf.bindery.engine.cdo.offline
+  com.humanfactor.emf.bindery.engine.cdo.server
   com.humanfactor.emf.bindery.engine.cdo.ui
   com.humanfactor.emf.bindery.engine.emfstore
 )

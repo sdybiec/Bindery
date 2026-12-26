@@ -95,6 +95,23 @@ public final class EDocumentKeyCheck {
 		return duplicates;
 	}
 
+	/**
+	 * The duplicates among these elements, for an engine that reads the lists itself, such as one that shouldn't load
+	 * the whole document.
+	 *
+	 * @param policy   the policy to compare them by
+	 * @param owner    the element whose list they are, or null if they are the reference's elements across the document
+	 * @param elements the elements, in order; one that is there twice counts once
+	 */
+	public static List<EDocumentDuplicateKey> checkElements(EDocumentKeyPolicy policy, EObject owner,
+			Collection<? extends EObject> elements) {
+		List<EDocumentDuplicateKey> duplicates = new ArrayList<>();
+		if (policy.onDuplicate() != OnDuplicate.ALLOW) {
+			find(policy, owner, new LinkedHashSet<>(elements), duplicates);
+		}
+		return duplicates;
+	}
+
 	private List<EDocumentKeyPolicy> policies(EObject owner) {
 		List<EDocumentKeyPolicy> found = new ArrayList<>(2);
 		for (EReference reference : owner.eClass().getEAllReferences()) {

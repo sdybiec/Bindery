@@ -14,6 +14,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Function;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
@@ -35,6 +36,32 @@ public record EDocumentDuplicateKey(EDocumentKeyPolicy policy, EObject owner, Li
 	public EDocumentDuplicateKey {
 		values = Collections.unmodifiableList(new ArrayList<>(values));
 		elements = List.copyOf(elements);
+	}
+
+	/**
+	 * The elements that got this key by changes that aren't committed: at the committed version they weren't in the
+	 * list, or had another key.
+	 *
+	 * @param committedKey an element's values for the policy's keys at the committed version; null if it wasn't there,
+	 *                     or, where one owner's list is compared, wasn't in the owner's list
+	 * @return the elements, in the document's order; empty if the changes have no part in the duplicate, as when the
+	 *         elements shared another key before and were changed together
+	 */
+	public List<EObject> getNew(Function<? super EObject, ? extends List<?>> committedKey) {
+		List<EObject> changed = new ArrayList<>();
+		List<?> first = null;
+		boolean sameBefore = true;
+		for (EObject element : elements) {
+			List<?> before = committedKey.apply(element);
+			List<Object> now = new ArrayList<>();
+			policy.keys().forEach(key -> now.add(element.eGet(key)));
+			if (before == null || !policy.isSameKey(before, now)) {
+				changed.add(element);
+			}
+			first = first == null ? before : first;
+			sameBefore &= before != null && policy.isSameKey(first, before);
+		}
+		return sameBefore ? List.of() : changed;
 	}
 
 	/**

@@ -10,6 +10,8 @@
    <bundle id="com.humanfactor.emf.bindery.codegen"/>
    <!-- The CDO engine's offline mode, which needs CDO's workspace and server and H2 (02-engines.md). -->
    <bundle id="com.humanfactor.emf.bindery.engine.cdo.offline"/>
+   <!-- The check for duplicate business keys in a CDO server (02-engines.md, CDO engine). -->
+   <bundle id="com.humanfactor.emf.bindery.engine.cdo.server"/>
    <!-- The EMFStore engine, and its Eclipse UI, which need the EMFStore fork (02-engines.md,
         EMFStore engine). -->
    <bundle id="com.humanfactor.emf.bindery.engine.emfstore"/>

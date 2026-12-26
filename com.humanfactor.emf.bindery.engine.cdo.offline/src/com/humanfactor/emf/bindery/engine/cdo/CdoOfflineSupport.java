@@ -19,8 +19,11 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
 
@@ -28,10 +31,15 @@ import org.eclipse.emf.cdo.CDOObject;
 import org.eclipse.emf.cdo.common.CDOCommonRepository.IDGenerationLocation;
 import org.eclipse.emf.cdo.common.CDOCommonSession.Options.PassiveUpdateMode;
 import org.eclipse.emf.cdo.common.branch.CDOBranch;
+import org.eclipse.emf.cdo.common.commit.CDOChangeSetData;
+import org.eclipse.emf.cdo.common.commit.CDOCommitInfo;
 import org.eclipse.emf.cdo.common.id.CDOID;
 import org.eclipse.emf.cdo.common.model.CDOPackageRegistry;
+import org.eclipse.emf.cdo.common.revision.CDOIDAndVersion;
+import org.eclipse.emf.cdo.common.revision.CDORevision;
 import org.eclipse.emf.cdo.common.revision.delta.CDOFeatureDelta;
 import org.eclipse.emf.cdo.common.revision.delta.CDORevisionDelta;
+import org.eclipse.emf.cdo.eresource.CDOResourceNode;
 import org.eclipse.emf.cdo.net4j.CDONet4jSession;
 import org.eclipse.emf.cdo.net4j.CDONet4jSessionConfiguration;
 import org.eclipse.emf.cdo.server.IStore;
@@ -42,6 +50,7 @@ import org.eclipse.emf.cdo.transaction.CDOMerger;
 import org.eclipse.emf.cdo.transaction.CDOTransaction;
 import org.eclipse.emf.cdo.util.CDOUtil;
 import org.eclipse.emf.cdo.util.CommitException;
+import org.eclipse.emf.cdo.util.ObjectNotFoundException;
 import org.eclipse.emf.cdo.view.CDOView;
 import org.eclipse.emf.cdo.workspace.CDOWorkspace;
 import org.eclipse.emf.cdo.workspace.CDOWorkspaceConfiguration;
@@ -49,7 +58,9 @@ import org.eclipse.emf.cdo.workspace.CDOWorkspaceUtil;
 import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.spi.cdo.DefaultCDOMerger;
 import org.eclipse.net4j.db.DBUtil;
 import org.eclipse.net4j.db.h2.H2Adapter;
@@ -67,6 +78,7 @@ import com.humanfactor.emf.bindery.core.EDocumentConflict;
 import com.humanfactor.emf.bindery.core.EDocumentConflicts;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
+import com.humanfactor.emf.bindery.core.EDocumentKeyConflict;
 import com.humanfactor.emf.bindery.core.EDocumentObjectState;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.emf.bindery.core.types.BinderyTypes;
@@ -509,6 +521,7 @@ final class CdoOfflineSupport implements CdoOffline {
 			if (copy.serverHead() > copy.workspace.getTimeStamp()) {
 				throw engine.diagnostic(EDocumentError.OUT_OF_DATE, uri()).toException();
 			}
+			document.checkKeys();
 			Object comment = options == null ? null : options.get(EDocument.OPTION_COMMIT_COMMENT);
 			try {
 				copy.onServer(() -> {
@@ -523,6 +536,10 @@ final class CdoOfflineSupport implements CdoOffline {
 				if (cause(e, "ChangeSetOutdatedException")) {
 					throw engine.diagnostic(EDocumentError.OUT_OF_DATE, uri()).cause(e).toException();
 				}
+				OptionalInt refused = CdoKeys.refused(e);
+				if (refused.isPresent()) {
+					throw document.keysRefused(refused.getAsInt(), e);
+				}
 				if (e.getError() == EDocumentError.UNREADABLE) { // the server refused the commit: nothing was sent
 					String detail = e.getCause() == null || e.getCause().getMessage() == null ? "the server refused it"
 							: e.getCause().getMessage();
@@ -533,6 +550,7 @@ final class CdoOfflineSupport implements CdoOffline {
 			}
 			for (OfflineDocument each : copy.documents) {
 				each.conflicts.clear();
+				each.document.forgetKeys();
 				each.document.fire(l -> l.committed(each.document));
 			}
 		}
@@ -540,7 +558,52 @@ final class CdoOfflineSupport implements CdoOffline {
 		@Override
 		public void update(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 			saveFirst(options, monitor);
+			long before = copy.workspace.getTimeStamp();
 			merge(null, monitor);
+			if (copy.workspace.getTimeStamp() != before) {
+				document.checkMergedKeys();
+			}
+		}
+
+		/** Looks in every document of the local copy that has changes, because Commit sends them all. */
+		@Override
+		public List<CdoKeys.Found> findKeys(CdoKeys keys) {
+			CDOView view = document.view();
+			Set<Resource> documents = new LinkedHashSet<>();
+			if (document.getRoot() != null) { // null if an Update brought in its deletion (SPI-11)
+				documents.add(document.getRoot().eResource());
+			}
+			CDOChangeSetData changes = copy.workspace.getLocalChanges();
+			for (List<? extends CDOIDAndVersion> changed : List.of(changes.getNewObjects(), changes.getChangedObjects())) {
+				for (CDOIDAndVersion each : changed) {
+					if (object(view, each.getID()) instanceof CDOObject object && !(object instanceof CDOResourceNode)
+							&& object.cdoResource() != null) {
+						documents.add(object.cdoResource());
+					}
+				}
+			}
+			Set<EObject> all = new LinkedHashSet<>();
+			for (Resource each : documents) {
+				EcoreUtil.getAllContents(each.getContents()).forEachRemaining(element -> all.add((EObject) element));
+			}
+			return keys.find(view, all, all, this::committed);
+		}
+
+		private static CDOObject object(CDOView view, CDOID id) {
+			try {
+				return view.getObject(id);
+			} catch (ObjectNotFoundException e) {
+				return null; // deleted here, and not saved yet
+			}
+		}
+
+		/** @return the element's revision as the server had it when the local copy last took its commits, or null */
+		private CDORevision committed(CDOObject object) {
+			return switch (copy.workspace.getState(object)) {
+			case NEW -> null;
+			case DIRTY -> copy.workspace.getBase().getRevision(object.cdoID());
+			default -> document.committed(object);
+			};
 		}
 
 		/**
@@ -562,7 +625,12 @@ final class CdoOfflineSupport implements CdoOffline {
 				throw e;
 			}
 			try {
-				merged.commit();
+				CDOCommitInfo info = merged.commit();
+				if (info != null) {
+					for (OfflineDocument each : copy.documents) {
+						each.document.view().waitForUpdate(info.getTimeStamp(), 5000);
+					}
+				}
 			} catch (CommitException e) {
 				throw engine.failure(e, uri(), copy.address.server());
 			} finally {
@@ -760,6 +828,17 @@ final class CdoOfflineSupport implements CdoOffline {
 			}
 			offline.merge(byId, progress);
 			offline.document.flushStack();
+			offline.document.findKeyConflicts();
+		}
+
+		@Override
+		public List<EDocumentKeyConflict> getKeyConflicts() {
+			return offline.document.getKeyConflicts();
+		}
+
+		@Override
+		public void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices) {
+			offline.document.resolveKeys(choices);
 		}
 
 		private EObject object(CDOView view, CDOID id) {

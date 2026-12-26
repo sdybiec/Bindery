@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -70,6 +71,7 @@ import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentKeyConflict;
 import com.humanfactor.emf.bindery.core.EDocumentKeyConflict.Resolution;
+import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.EDocumentObjectState;
 import com.humanfactor.emf.bindery.engine.cdo.CdoDocument;
 import com.humanfactor.emf.bindery.engine.cdo.CdoDocumentEngine;
@@ -357,6 +359,29 @@ class CdoKeysTest {
 		assertEquals(List.of(), mine.getConflicts().getKeyConflicts());
 		assertEquals(EDocumentError.NOT_FOUND,
 				assertThrows(EDocumentException.class, () -> mine.save(null, null)).getError());
+	}
+
+	@Test
+	void sh10_aListenerThatHearsOfADeletionFindsNothingToDecide() throws Exception {
+		start(false, policy(model.staff, "conflict"));
+		open();
+		rename(mine, 0, 0, "Bob");
+		refused(mine);
+		List<Integer> found = new CopyOnWriteArrayList<>();
+		mine.addListener(new EDocumentListener() {
+			@Override
+			public void updating(EDocument document) {
+				// The deletion is in the model by now, before the engine looks at what it changes.
+				found.add(mine.getConflicts().getKeyConflicts().size());
+			}
+		});
+		CDOTransaction raw = raw();
+		raw.getResource("/company").delete(null);
+		raw.commit();
+		raw.close();
+		await(mine, () -> !found.isEmpty());
+
+		assertEquals(List.of(0), found);
 	}
 
 	// --- Other lists ---

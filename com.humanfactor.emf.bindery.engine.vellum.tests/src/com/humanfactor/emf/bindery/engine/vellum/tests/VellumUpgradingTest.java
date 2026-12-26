@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -65,10 +66,24 @@ import com.humanfactor.emf.bindery.core.EDocumentWarningHandler.Decision;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocument;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocumentEngine;
 import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
+import com.humanfactor.emf.repository.admin.health.MaintenanceMode;
+import com.humanfactor.emf.repository.blob.InMemoryBlobStore;
+import com.humanfactor.emf.repository.change.ChangePackage;
+import com.humanfactor.emf.repository.change.LogMessage;
 import com.humanfactor.emf.repository.launch.ServerLauncher;
 import com.humanfactor.emf.repository.migration.AttributeRenameMigration;
+import com.humanfactor.emf.repository.migration.MigrationService;
 import com.humanfactor.emf.repository.migration.MigrationStrategy;
 import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
+import com.humanfactor.emf.repository.security.InMemoryAuthenticationStrategy;
+import com.humanfactor.emf.repository.security.SessionManager;
+import com.humanfactor.emf.repository.server.RepositoryService;
+import com.humanfactor.emf.repository.server.SecuredRepositoryService;
+import com.humanfactor.emf.repository.server.VersioningEngine;
+import com.humanfactor.emf.repository.server.persistence.InMemoryPersistenceProvider;
+import com.humanfactor.emf.repository.transport.http.server.RepositoryHttpServer;
+import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.upgrade.IModelUpgrader;
 import com.humanfactor.emf.upgrade.ModelEvolutionException;
 import com.humanfactor.emf.upgrade.NewerVersionException;
@@ -565,6 +580,115 @@ class VellumUpgradingTest {
 			assertSame(V2.issuesOf(now.getRoot()).get(0), history.getCounterpart(issues(past.getRoot()).get(0), now));
 		} finally {
 			plain.dispose();
+		}
+	}
+
+	/** A server of its own, whose store a test can make forget which metamodel each version was stored under. */
+	static final class ForgetfulServer implements AutoCloseable {
+
+		final InMemoryPersistenceProvider store = new InMemoryPersistenceProvider();
+		final VersioningEngine versions;
+		final RepositoryHttpServer http;
+
+		/** @param snapshotInterval how many versions apart the server stores one whole */
+		ForgetfulServer(int snapshotInterval) throws Exception {
+			versions = new VersioningEngine(store, snapshotInterval);
+			SessionManager sessions = new SessionManager(
+					new InMemoryAuthenticationStrategy().addUser("admin", "admin"));
+			http = new RepositoryHttpServer(
+					new SecuredRepositoryService(new RepositoryService(versions), sessions, new AclAuthorizationStrategy()), sessions, 0)
+							.withBlobStore(new InMemoryBlobStore()).start();
+		}
+
+		URI uri(String name) {
+			return URI.createURI("vellum://localhost:" + http.port() + "/" + name + "/" + name);
+		}
+
+		/** Migrates the project from 1.0.0 to 2.0.0, as an operator would. */
+		void migrate(String project) {
+			MaintenanceMode maintenance = new MaintenanceMode();
+			maintenance.enter(project);
+			new MigrationService(versions, maintenance).migrate(project, "trunk", new ToV2(),
+					new LogMessage("admin", Instant.now(), "Migrated"));
+		}
+
+		/** Leaves the project as a server older than Vellum 1.3.0 left it: no version says its metamodel. */
+		void forget(String project) {
+			for (String id : store.versionMetamodels(project).keySet()) {
+				store.setVersionMetamodel(project, VersionId.of(id), null);
+			}
+			assertTrue(store.versionMetamodels(project).isEmpty());
+		}
+
+		@Override
+		public void close() throws Exception {
+			http.stop();
+		}
+	}
+
+	@Test
+	void edoc301_aVersionWithNoRecordedMetamodelIsntOpenedAcrossAMigration() throws Exception {
+		try (ForgetfulServer old = new ForgetfulServer(100)) {
+			URI uri = old.uri(project);
+			EDocument before = writer.create(uri, tracker("Orders", "a"), signedIn(), null);
+			set(before, issues(before.getRoot()).get(0), TITLE, "b");
+			((VellumDocument) before).commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Retitled"), null);
+			old.forget(project);
+
+			// Nothing was migrated yet, so the document's metamodel is the right one.
+			EDocumentHistory earlier = before.getHistory();
+			assertEquals(List.of("a"),
+					titles(earlier.open(commented(earlier, "Created by Bindery"), signedIn(), null)));
+			before.close(UnsavedChanges.DISCARD, null, null);
+
+			old.migrate(project);
+			EDocument doc = engine.open(uri, signedIn(Decision.CANCEL, new ArrayList<>()), null);
+			set(doc, V2.issuesOf(doc.getRoot()).get(0), V2.summary(), "c");
+			((VellumDocument) doc).commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Summarized"), null);
+			EDocumentHistory history = doc.getHistory();
+			EDocument recorded = history.open(commented(history, "Retitled"), null, null);
+			assertEquals(List.of("b"), V2.summaries(recorded.getRoot()), "recorded, so it opens upgraded");
+			old.forget(project);
+
+			for (String comment : List.of("Retitled", "Created by Bindery")) {
+				EDocumentCommit commit = commented(history, comment);
+				EDocumentException e = assertThrows(EDocumentException.class, () -> history.open(commit, null, null));
+				assertEquals(EDocumentError.UNREADABLE, e.getError());
+				assertTrue(e.getMessage().contains("the server didn't record"), e.getMessage());
+			}
+			// From the migration on, the document's metamodel is the right one.
+			assertEquals(List.of("b"),
+					V2.summaries(history.open(commented(history, "Migrated"), null, null).getRoot()));
+			assertEquals(List.of("c"),
+					V2.summaries(history.open(commented(history, "Summarized"), null, null).getRoot()));
+			// Between two versions from before it nothing was migrated either.
+			EDocumentHistory past = recorded.getHistory();
+			assertNotNull(past.open(commented(past, "Created by Bindery"), null, null).getRoot());
+		}
+	}
+
+	@Test
+	void on06_aVersionStoredWholeOrWithoutOperationsIsntTakenForAMigration() throws Exception {
+		for (int snapshotInterval : new int[] { 1, 100 }) {
+			try (ForgetfulServer old = new ForgetfulServer(snapshotInterval)) {
+				URI uri = old.uri(project + snapshotInterval);
+				EDocument doc = writer.create(uri, tracker("Orders", "a"), signedIn(), null);
+				if (snapshotInterval == 1) {
+					set(doc, issues(doc.getRoot()).get(0), TITLE, "b");
+					((VellumDocument) doc).commit(null, null); // stored whole
+				} else {
+					LogMessage empty = new LogMessage("admin", Instant.now(), "Empty");
+					old.versions.commit(uri.segment(0), new ChangePackage(List.of(), empty), empty);
+					((VellumDocument) doc).update(null, null);
+				}
+				old.forget(uri.segment(0));
+				EDocumentHistory history = doc.getHistory();
+				assertEquals(2, history.getCommits(null).size());
+
+				EDocument first = history.open(commented(history, "Created by Bindery"), null, null);
+
+				assertEquals(List.of("a"), titles(first));
+			}
 		}
 	}
 

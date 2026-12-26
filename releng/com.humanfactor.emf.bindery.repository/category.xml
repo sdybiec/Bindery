@@ -4,6 +4,7 @@
    <!-- Installs the core, UI, and XMI engine (00-overview.md, Bundles and build artifacts). -->
    <feature id="com.humanfactor.emf.bindery.feature"/>
    <bundle id="com.humanfactor.emf.bindery.core"/>
+   <bundle id="com.humanfactor.emf.bindery.keys"/>
    <bundle id="com.humanfactor.emf.bindery.engine.xmi"/>
    <bundle id="com.humanfactor.emf.bindery.ui"/>
    <bundle id="com.humanfactor.emf.bindery.codegen"/>

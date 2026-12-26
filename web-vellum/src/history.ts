@@ -42,6 +42,14 @@ export interface VellumVersionRow {
   readonly message?: string | null;
   /** When the committing client committed, as an ISO 8601 time; none from an older server. */
   readonly time?: string | null;
+  /** The namespace URI of the metamodel the version was stored under; none when the server didn't record it. */
+  readonly metamodel?: string | null;
+  /** How many operations the version has. */
+  readonly operations?: number;
+  /** Whether the server stored the version's whole state. */
+  readonly hasSnapshot?: boolean;
+  /** For a merge, the version merged in. */
+  readonly mergedFrom?: string | null;
 }
 
 /**
@@ -65,7 +73,10 @@ export interface HistoryHost {
   readonly server: string;
   readonly project: string;
   readonly branch: string;
+  /** The metamodel the document is read with. */
   readonly pkg: EPackage;
+  /** The package the app has for a namespace URI (EDOC-201). */
+  installed(nsUri: string): EPackage;
   readonly resource: Resource;
   /** The version the document shows: the local copy's base, or a past version's own. */
   base(): Promise<string>;
@@ -137,20 +148,22 @@ export class VellumHistory implements EDocumentHistory {
 
   async open(commit: EDocumentCommit, _options: EDocumentOptions = {}): Promise<EDocument> {
     let project: unknown;
+    let pkg: EPackage;
     try {
+      pkg = await this.#packageOf(commit);
       project = (await this.#source.checkoutVersion(this.#host.project, commit.id)).project;
     } catch (e) {
       throw this.#fail(e);
     }
     const resource = new ResourceSet().createResource(this.#host.uri, { useUUIDs: true });
     try {
-      writeBack(resource, this.#host.pkg, project as never);
+      writeBack(resource, pkg, project as never);
     } catch (e) {
       throw new EDocumentException(EDocumentError.UNREADABLE, { uri: this.#host.displayName, detail: detailOf(e) }, { cause: e });
     }
     const host = this.#host;
     markPast(resource, host.server, host.project);
-    const history = new VellumHistory({ ...host, resource, base: async () => commit.id }, this.#source, this.#fail);
+    const history = new VellumHistory({ ...host, pkg, resource, base: async () => commit.id }, this.#source, this.#fail);
     const past = new VellumPastDocument(host.engine, host.uri, host.displayName, resource, history);
     onModel(past, host.server, host.project);
     return past;
@@ -173,6 +186,31 @@ export class VellumHistory implements EDocumentHistory {
       ? pastElementsById(other.rootResource).get(id) ?? null
       : other.rootResource.getEObject(id);
     return found !== null && found.eResource() === other.rootResource ? found : null;
+  }
+
+  /**
+   * The metamodel to read a version with (SPI-05): the one the server recorded for it, or, when it recorded none, the
+   * document's own, unless the project was upgraded between the two. Then nothing says which one is right (EDOC-301).
+   */
+  async #packageOf(commit: EDocumentCommit): Promise<EPackage> {
+    const { pkg, installed, displayName } = this.#host;
+    const rows = await this.#source.history(this.#host.project, this.#host.branch); // one line of versions, oldest first
+    const at = rows.findIndex((row) => row.id === commit.id);
+    if (at < 0) {
+      return pkg; // the server says what is wrong when asked for the version
+    }
+    const recorded = rows[at].metamodel;
+    if (recorded) {
+      return recorded === pkg.nsURI ? pkg : installed(recorded);
+    }
+    const base = await this.#host.base();
+    const shown = rows.findIndex((row) => row.id === base);
+    if (rows.slice(Math.min(at, shown) + 1, Math.max(at, shown) + 1).some(isUpgrade)) {
+      const detail = "the model was upgraded since this version, and the server didn't record which version of its" +
+        " metamodel this one uses";
+      throw new EDocumentException(EDocumentError.UNREADABLE, { uri: displayName, detail });
+    }
+    return pkg;
   }
 
   /** The versions from the one the document shows back to the first, newest first (EDOC-705 if it isn't there). */
@@ -304,6 +342,11 @@ export class VellumPastDocument implements EDocument {
 /** @internal Marks a past version's resource as showing the model of `server` and `project`. */
 export function markPast(resource: Resource, server: string, project: string): void {
   PAST.set(resource, `${server}\u0000${project}`);
+}
+
+/** Whether a version is a model upgrade: Vellum stores one as a whole state with no operations leading to it. */
+function isUpgrade(row: VellumVersionRow): boolean {
+  return row.operations === 0 && row.hasSnapshot === true && !!row.previous && !row.mergedFrom;
 }
 
 function commitOf(row: VellumVersionRow): EDocumentCommit {

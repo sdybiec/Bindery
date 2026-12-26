@@ -32,7 +32,7 @@ So `eKeys` says what should be unique, but doesn't enforce it, and a path made f
 | Project | Today |
 | --- | --- |
 | Vellum 1.4.0 | Reads `eKeys`, within one owner's list and with all of a composite key. A merge that would leave two elements with one key, when neither user had such a pair, is a hard conflict; keys that are both unset are not. Its server records a duplicate, or refuses one a commit introduces where the project refuses metamodel violations, and there unset keys do count, as in EMF. Its older key rule, one attribute compared across the project, is separate. |
-| EMFStore 2.0 | Doesn't use `eKeys`. An `ESSyncObserver` can repair the model between a sync's update and its commit. |
+| EMFStore 2.3 (the fork) | Its client reports duplicate `eKeys` after an update, before a commit and in a sync, within one owner's list and compared exactly, and says which elements each side added or changed. It never stops anything, and doesn't read the annotation. An `ESSyncObserver` can repair the model between a sync's update and its commit. |
 | CDO | No use of `eKeys` found in the bundles checked. It has merge hooks on the client and a write access handler on the server. |
 | Bindery | Doesn't use `eKeys` itself. A conflict (SH-09) is about one element, so it can't describe two elements that share a key: on Vellum, one is listed as a conflict on my element with no feature in common. |
 | Vernacular | Shows EMF's validation error for a duplicate. Its own `uniqueBy` rule takes one attribute and is separate from `eKeys`. |
@@ -100,7 +100,7 @@ A mistake, such as a key that is missing or many-valued, a value that isn't in t
 | --- | --- | --- |
 | XMI | Before Save, as a warning | None |
 | Vellum | After Update and before Commit. Commit refuses a stale base (EDOC-703), so clients that check can't race each other. | `KeyedUniquenessConstraint`, extended with scope and composite keys. It reports duplicates after the commit; refusing them would be new. Its own `eKeys` check stays as it is: a project that refuses metamodel violations refuses a duplicate a commit introduces, whatever the policy says. |
-| EMFStore | As Vellum. Automatic repairs can run in an `ESSyncObserver`. | None at first |
+| EMFStore | As Vellum, with Bindery's policy in place of EMFStore's own report. EMFStore's sync updates and commits in one call, so there the check is an `ESCommitCheck`, which comes with the fork's version 2.4. Automatic repairs can run in an `ESSyncObserver`. | None at first |
 | CDO, online | Before Commit, on the lists that are loaded | A check in the repository's `WriteAccessHandler`, before the commit |
 | CDO, offline mode | As Vellum | As CDO online |
 

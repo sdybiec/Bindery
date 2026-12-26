@@ -1235,6 +1235,7 @@ export class VellumDocument implements EDocument {
           project: this.#project,
           branch: this.engine.branch,
           pkg: this.#pkg,
+          installed: (nsUri) => installed(document.#uri, nsUri),
           resource: this.#binding.resource,
           base: () => document.#workspace.baseVersion(),
         },

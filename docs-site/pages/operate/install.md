@@ -79,6 +79,7 @@ Bundles that plain Java and Maven builds can use are also published to Maven Cen
 it also works in OSGi. [`releng/central/bundles.txt`](../../../releng/central/bundles.txt) lists them; today they
 are:
 
+- `com.humanfactor.emf.bindery.keys`
 - `com.humanfactor.emf.bindery.core`
 - `com.humanfactor.emf.bindery.codegen`
 

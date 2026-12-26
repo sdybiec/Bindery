@@ -215,6 +215,7 @@ class EDocumentKeyConflictDialogTest {
 	void sh10_cancelingTheConflictsAsksNothingMore() {
 		EDocument document = document(List.of(new EDocumentConflict(head, false, List.of())), List.of(eve));
 		driver.press("Resolve Conflicts", "Cancel");
+		driver.never("Duplicate Keys");
 		EDocumentDialogs.resolve(parent, document);
 		assertEquals(List.of(), resolved);
 	}

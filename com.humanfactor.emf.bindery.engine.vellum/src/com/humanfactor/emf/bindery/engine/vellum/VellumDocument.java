@@ -1236,14 +1236,24 @@ public final class VellumDocument implements EDocument {
 		 * metamodel, such as one from before an operator migrated the project, opens upgraded (SPI-05), without
 		 * asking.
 		 *
-		 * @throws EDocumentException as {@link VellumDocumentEngine#openPast}
+		 * @throws EDocumentException as {@link VellumDocumentEngine#openPast}, and EDOC-301 if the server recorded no
+		 *                            metamodel for the version and the project was upgraded since
 		 * @throws IllegalArgumentException if {@code commit} isn't one of this document's
 		 */
 		@Override
 		public EDocument open(EDocumentCommit commit, Map<String, ?> options, Monitor monitor)
 				throws EDocumentException {
 			checkOpen();
-			VersionSummary version = find(versions(), commit);
+			List<VersionSummary> versions = versions();
+			VersionSummary version = find(versions, commit);
+			if (version.metamodel() == null
+					&& versions.subList(0, versions.indexOf(version)).stream().anyMatch(this::isUpgrade)) {
+				// Read with the document's metamodel, values of renamed features would be missing.
+				throw engine.diagnostic(EDocumentError.UNREADABLE, getURI())
+						.value("detail", "the model was upgraded since this version, and the server didn't record which"
+								+ " version of its metamodel this one uses")
+						.toException();
+			}
 			// Without options of its own, the past document signs in as this one does.
 			Map<String, Object> pastOptions = new HashMap<>(
 					options == null || options.isEmpty() ? VellumDocument.this.options : options);
@@ -1317,6 +1327,12 @@ public final class VellumDocument implements EDocument {
 				at = version.previous();
 			}
 			return chain;
+		}
+
+		/** @return whether {@code version} is a migration: Vellum stores one whole, with no operations leading to it */
+		private boolean isUpgrade(VersionSummary version) {
+			return version.operations() == 0 && version.hasSnapshot() && version.previous() != null
+					&& version.mergedFrom() == null;
 		}
 
 		/** @return the operations {@code version} committed on top of its parent */

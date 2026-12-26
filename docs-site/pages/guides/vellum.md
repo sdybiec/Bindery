@@ -116,7 +116,7 @@ After an operator migrates a project to a newer version of its metamodel, the ve
 
 - A failed upgrade fails `open` with [EDOC-203](../reference/errors.md#edoc-203), a version newer than your upgraders know with [EDOC-204](../reference/errors.md#edoc-204), and cancelling the upgrade's progress with EDOC-202.
 - With no upgrader for that version, the version opens as stored if its metamodel is installed, and fails with [EDOC-201](../reference/errors.md#edoc-201) if not.
-- A version the server recorded no metamodel for is read with the project's current one. Only versions written before the server ran Vellum 1.3.0 lack the record, and a migration records the metamodel it migrates from on them, so this guess is wrong only for a project migrated before its server ran 1.3.0.
+- A version the server recorded no metamodel for is read with the document's own, unless the project was migrated since; then `open` fails with [EDOC-301](../reference/errors.md#edoc-301). That happens only for a project migrated on a server older than Vellum 1.3.0: later ones record the metamodel they migrate from.
 
 ## Attachments
 

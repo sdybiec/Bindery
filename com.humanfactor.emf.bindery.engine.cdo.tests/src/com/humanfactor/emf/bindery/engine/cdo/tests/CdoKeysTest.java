@@ -11,6 +11,7 @@ package com.humanfactor.emf.bindery.engine.cdo.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -236,7 +237,11 @@ class CdoKeysTest {
 		open();
 		department(theirs, 1).eSet(model.head, staff(theirs, 0).get(1));
 		theirs.save(null, null);
-		await(mine, () -> department(mine, 1).eGet(model.head) != null);
+		// Not once the new head shows: an element loaded now has it already, and changing it before CDO reports theirs
+		// is a conflict.
+		assertTrue(CDOUtil.getCDOObject(mine.getRoot()).cdoView().waitForUpdate(
+				CDOServerUtil.getRepository(container, "repo").getLastCommitTimeStamp(), 10_000));
+		assertNotNull(department(mine, 1).eGet(model.head));
 		EObject ann = staff(mine, 0).get(0);
 		ann.eSet(model.name, "Bob");
 		refused(mine);

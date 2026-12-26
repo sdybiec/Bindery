@@ -19,6 +19,7 @@ import static com.humanfactor.emf.bindery.core.tests.contract.ContractModel.titl
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -54,6 +55,7 @@ import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentListener;
+import com.humanfactor.emf.bindery.core.EDocumentSynchronization;
 
 /**
  * What Commit, Update and Sync (OFF-01, OFF-02) must do on every engine with a server, so an application can switch
@@ -67,23 +69,12 @@ import com.humanfactor.emf.bindery.core.EDocumentListener;
 @Timeout(180)
 public abstract class SynchronizationContract {
 
-	/** The actions engines have in common. {@link EDocument} has no type for them, so each subclass adapts its own. */
-	public interface Synchronization {
-		boolean isCommitNeeded();
-
-		void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException;
-
-		void update(Map<String, ?> options, Monitor monitor) throws EDocumentException;
-
-		void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException;
-	}
-
 	/** One user's application: an engine with local copies of its own, and the document it has open. */
 	protected static final class Client {
 		public final EDocumentEngine engine;
 		final String account;
 		public EDocument document;
-		public Synchronization actions;
+		public EDocumentSynchronization actions;
 
 		Client(EDocumentEngine engine, String account) {
 			this.engine = engine;
@@ -108,8 +99,10 @@ public abstract class SynchronizationContract {
 	/** @return the address of a new document no other test uses */
 	protected abstract URI newUri();
 
-	/** @return the document's Commit, Update and Sync */
-	protected abstract Synchronization synchronization(EDocument document);
+	/** Update, after which the document has every change the server had, on an engine that is told of them later too. */
+	protected void update(EDocument document) throws Exception {
+		document.getSynchronization().update(null, null);
+	}
 
 	/** Opens the document in a local copy of the engine's own. */
 	protected EDocument open(EDocumentEngine engine, URI uri, Map<String, Object> options) throws Exception {
@@ -212,7 +205,7 @@ public abstract class SynchronizationContract {
 		List<String> expected = IntStream.range(0, accounts.length).mapToObj(i -> "Issue " + i + " round " + rounds)
 				.toList();
 		for (Client user : users) {
-			user.actions.update(null, null);
+			update(user.document);
 			assertEquals(expected, titles(user.document));
 			assertFalse(user.actions.isCommitNeeded());
 		}
@@ -350,6 +343,21 @@ public abstract class SynchronizationContract {
 		assertTrue(heard.get(), "SPI-11: the document's listeners heard updated");
 	}
 
+	@Test
+	void off01_theQuestionsFollowTheDocument() throws Exception {
+		Client mine = share(new String[] { "One" }, "u1").get(0);
+		assertTrue(mine.actions.isShared());
+		assertFalse(mine.actions.isCommitNeeded());
+		assertFalse(mine.actions.isOutOfDate());
+		assertFalse(mine.actions.hasConflicts());
+
+		rename(mine.document, 0, "Mine");
+		assertTrue(mine.actions.isCommitNeeded(), "an unsaved change counts");
+		mine.actions.share(null, null); // already shared
+		mine.actions.commit(null, null);
+		assertFalse(mine.actions.isCommitNeeded());
+	}
+
 	// --- Refused commits and conflicts ---
 
 	@Test
@@ -367,7 +375,7 @@ public abstract class SynchronizationContract {
 		assertTrue(mine.actions.isCommitNeeded());
 		assertEquals(List.of("Mine", "Two"), titles(mine.document));
 		mine.actions.sync(null, null);
-		theirs.actions.update(null, null);
+		update(theirs.document);
 		assertEquals(List.of("Mine", "Theirs"), titles(theirs.document));
 	}
 
@@ -385,7 +393,8 @@ public abstract class SynchronizationContract {
 
 		assertEquals(EDocumentError.MERGE_NEEDED, e.getError());
 		assertTrue(mine.actions.isCommitNeeded());
-		theirs.actions.update(null, null);
+		assertTrue(mine.actions.hasConflicts());
+		update(theirs.document);
 		assertEquals(List.of("Theirs", "Two"), titles(theirs.document), "nothing was committed");
 		rename(theirs.document, 0, "Theirs again");
 		theirs.actions.sync(null, null); // the project isn't held while I decide
@@ -393,8 +402,9 @@ public abstract class SynchronizationContract {
 		assertEquals(1, mine.document.getConflicts().getConflicts().size());
 		mine.document.getConflicts().resolve(
 				Map.of(issue(mine.document, 0), EDocumentConflict.Resolution.KEEP_MINE), null);
+		assertFalse(mine.actions.hasConflicts());
 		mine.actions.sync(null, null);
-		theirs.actions.update(null, null);
+		update(theirs.document);
 		assertEquals(List.of("Mine", "Mine too"), titles(theirs.document));
 	}
 
@@ -413,7 +423,7 @@ public abstract class SynchronizationContract {
 		assertFalse(mine.actions.isCommitNeeded());
 		assertEquals(List.of("One", "Mine"), titles(mine.document));
 		Client theirs = users.get(1);
-		theirs.actions.update(null, null);
+		update(theirs.document);
 		assertEquals(List.of("One", "Mine"), titles(theirs.document));
 	}
 
@@ -430,7 +440,7 @@ public abstract class SynchronizationContract {
 		assertThrows(EDocumentException.class, () -> mine.actions.update(null, null));
 
 		assertEquals(List.of("One", "Two"), titles(mine.document));
-		mine.actions.update(null, null);
+		update(mine.document);
 		assertEquals(List.of("Theirs", "Two", "Three"), titles(mine.document));
 	}
 
@@ -455,16 +465,16 @@ public abstract class SynchronizationContract {
 			addIssue(mine.document, "Added " + i);
 			block(mine.document, i + 1, i);
 			mine.actions.sync(null, null);
-			theirs.actions.update(null, null);
+			update(theirs.document);
 			rename(theirs.document, i, "Renamed " + i);
 			theirs.actions.sync(null, null);
-			mine.actions.update(null, null);
+			update(mine.document);
 		}
 		for (int i = 12; i > 1; i -= 2) { // not the order the issues have in the document
 			block(mine.document, i, 0);
 			mine.actions.sync(null, null);
 		}
-		theirs.actions.update(null, null);
+		update(theirs.document);
 		Client late = client("u1");
 		open(late, mine.document.getURI());
 
@@ -485,7 +495,7 @@ public abstract class SynchronizationContract {
 		set(mine.document, issue(mine.document, 0), ContractModel.SCREENSHOT, shot);
 		mine.actions.commit(null, null);
 
-		theirs.actions.update(null, null);
+		update(theirs.document);
 
 		EDocumentAttachment received = (EDocumentAttachment) issue(theirs.document, 0).eGet(ContractModel.SCREENSHOT);
 		assertEquals(shot, received);
@@ -525,7 +535,8 @@ public abstract class SynchronizationContract {
 
 	private void use(Client client, EDocument document) {
 		client.document = document;
-		client.actions = synchronization(document);
+		client.actions = document.getSynchronization();
+		assertNotNull(client.actions, "an engine with a server has Commit, Update and Sync");
 	}
 
 	@AfterEach

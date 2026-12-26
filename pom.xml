@@ -55,6 +55,7 @@
     <module>com.humanfactor.emf.bindery.engine.xmi.tests</module>
     <module>com.humanfactor.emf.bindery.engine.cdo</module>
     <module>com.humanfactor.emf.bindery.engine.cdo.offline</module>
+    <module>com.humanfactor.emf.bindery.engine.cdo.server</module>
     <module>com.humanfactor.emf.bindery.engine.cdo.tests</module>
     <module>com.humanfactor.emf.bindery.engine.vellum</module>
     <module>com.humanfactor.emf.bindery.engine.vellum.tests</module>

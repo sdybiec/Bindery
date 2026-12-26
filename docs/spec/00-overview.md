@@ -131,6 +131,7 @@ Bundles use the `com.humanfactor.emf.bindery` prefix. The Maven group ID is `com
 | `com.humanfactor.emf.bindery.engine.emfstore` | EMFStore engine |
 | `com.humanfactor.emf.bindery.engine.cdo` | CDO engine |
 | `com.humanfactor.emf.bindery.engine.cdo.offline` | The CDO engine's offline mode, on CDO workspaces; a fragment of the CDO engine |
+| `com.humanfactor.emf.bindery.engine.cdo.server` | The check for duplicate business keys that an administrator adds to a CDO server. Needs CDO's server and `com.humanfactor.emf.bindery.keys`, not the engine |
 | `com.humanfactor.emf.bindery.engine.<id>.ui` | One engine's extra actions and icons, such as Vellum's Commit |
 | `com.humanfactor.emf.bindery.feature` | Feature that installs the core, the UI, the XMI engine, and the CDO and Vellum engines with their UIs. The CDO engine's offline mode, the EMFStore engine and its migrator are in the p2 repository for applications to install on their own |
 

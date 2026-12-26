@@ -39,8 +39,9 @@ Save writes the local copy and commits nothing, so it works offline. The changes
 <!-- source: examples/com.humanfactor.emf.bindery.examples.showcase.tests/src/com/humanfactor/emf/bindery/examples/showcase/tests/GuideTourTest.java#vellum-commit -->
 ```java
 shared.save(Map.of(), monitor); // keeps the change on this computer; works offline
-if (shared instanceof VellumDocument vellumDocument && vellumDocument.isCommitNeeded()) {
-    vellumDocument.commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Rename the library"), monitor);
+EDocumentSynchronization synchronization = shared.getSynchronization(); // null on XMI
+if (synchronization != null && synchronization.isCommitNeeded()) {
+    synchronization.commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Rename the library"), monitor);
 }
 ```
 

@@ -16,13 +16,14 @@ CDO's offline mode is turned on per document with `CdoDocumentEngine.OPTION_OFFL
 
 ## Commit, Update and Sync
 
-The engine-specific actions are methods of each engine's document class, so cast to `VellumDocument`, `EmfStoreDocument` or `CdoDocument`. Each takes an options map and a monitor:
+`EDocument.getSynchronization()` returns an `EDocumentSynchronization` with these actions, so your code doesn't name an engine. It is `null` on an engine without a server, such as XMI. Each action takes an options map and a monitor:
 
 <!-- source: examples/com.humanfactor.emf.bindery.examples.showcase.tests/src/com/humanfactor/emf/bindery/examples/showcase/tests/GuideTourTest.java#vellum-commit -->
 ```java
 shared.save(Map.of(), monitor); // keeps the change on this computer; works offline
-if (shared instanceof VellumDocument vellumDocument && vellumDocument.isCommitNeeded()) {
-    vellumDocument.commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Rename the library"), monitor);
+EDocumentSynchronization synchronization = shared.getSynchronization(); // null on XMI
+if (synchronization != null && synchronization.isCommitNeeded()) {
+    synchronization.commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Rename the library"), monitor);
 }
 ```
 
@@ -30,11 +31,11 @@ if (shared instanceof VellumDocument vellumDocument && vellumDocument.isCommitNe
 | --- | --- | --- |
 | Commit | `commit(options, monitor)` | Saves, then sends the pending changes as a new version, with the comment `EDocument.OPTION_COMMIT_COMMENT` gives. A copy behind the server fails with [EDOC-703](../reference/errors.md#edoc-703): Update or Sync first. |
 | Update | `update(options, monitor)` | Brings in the server's newer versions. Changes to different elements merge; a conflict leaves the copy untouched and fails with [EDOC-702](../reference/errors.md#edoc-702). |
-| Sync | `sync(options, monitor)` | Update, then Commit. Nothing is committed if the Update conflicts. On Vellum and EMFStore it waits its turn while other users sync, up to `EDocument.OPTION_SYNC_TIMEOUT`, then fails with [EDOC-707](../reference/errors.md#edoc-707) or EDOC-703. |
+| Sync | `sync(options, monitor)` | Update, then Commit. Nothing is committed if the Update conflicts. While other users sync or commit first, it waits or tries again, up to `EDocument.OPTION_SYNC_TIMEOUT`, then fails with [EDOC-707](../reference/errors.md#edoc-707) or EDOC-703. |
 | Share | `share(options, monitor)` | Publishes a document that exists only locally. `isShared()` says whether it has been. |
 | Checkout | `checkout(uri, options, monitor)` on the engine | Copies a document from the server into the local workspace and opens it. A local copy already there is replaced after asking ([EDOC-103](../reference/errors.md#edoc-103)). |
 
-`isCommitNeeded()` says whether the document has changes the server hasn't received. Commit, Update and Sync of a document that was never shared fail with [EDOC-706](../reference/errors.md#edoc-706); a server that can't be reached fails them with [EDOC-601](../reference/errors.md#edoc-601), and the local copy is unchanged. On Vellum, a copy opened offline is checked against the server's history before the first Commit, Update or Sync sends anything, and a copy from another history fails with [EDOC-705](../reference/errors.md#edoc-705).
+`isCommitNeeded()` says whether the document has changes the server hasn't received, `isOutOfDate()` whether the engine knows of newer ones on the server, and `hasConflicts()` whether there are conflicts to resolve; none of them asks the server. Commit, Update and Sync of a document that was never shared fail with [EDOC-706](../reference/errors.md#edoc-706); a server that can't be reached fails them with [EDOC-601](../reference/errors.md#edoc-601), and the local copy is unchanged. On Vellum, a copy opened offline is checked against the server's history before the first Commit, Update or Sync sends anything, and a copy from another history fails with [EDOC-705](../reference/errors.md#edoc-705).
 
 On an online CDO document, Commit is the same as Save, `update` does nothing and `sync` commits, since other users' commits arrive on their own. `rollback()` discards every uncommitted change.
 
@@ -168,6 +169,7 @@ for (EDocumentKeyConflict duplicate : conflicts.getKeyConflicts()) {
 - `KEEP_ALL` keeps every element with the key. `KEEP_MINE` and `KEEP_THEIRS` delete the others, with everything in them, and point references to them at the one kept. Ask the user: equal keys don't prove that two elements are the same thing.
 - Deciding is a command, so Undo takes it back, and the result stays uncommitted.
 - `theirs()` is empty when all the elements are mine. Then only `KEEP_ALL` or another key settles it.
+- Vellum, EMFStore and CDO check keys. On CDO, a [check in the server](../operate/cdo-server.md#business-keys) also refuses duplicates under `reject` when two users commit at the same moment.
 - Duplicates that were committed already never stop a Commit, so adding a policy locks nobody out.
 - To make a policy stricter for one application, give New and Open `EDocumentKeyPolicies.OPTION_KEY_SETTINGS`.
 

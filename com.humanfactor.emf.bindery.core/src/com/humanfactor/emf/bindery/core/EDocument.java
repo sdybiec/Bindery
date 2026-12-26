@@ -215,6 +215,15 @@ public interface EDocument {
 	}
 
 	/**
+	 * Share, Commit, Update and Sync (OFF-01), the same on every engine with a server.
+	 *
+	 * @return the actions, or null if this engine has no server, as XMI doesn't
+	 */
+	default EDocumentSynchronization getSynchronization() {
+		return null;
+	}
+
+	/**
 	 * Conflicts (SH-09): the elements in conflict, with my values and theirs, and resolving them.
 	 *
 	 * @return the conflicts, or null if this engine doesn't share, as XMI doesn't

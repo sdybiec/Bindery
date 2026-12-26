@@ -17,6 +17,7 @@ An `EDocumentException` carries an `EDocumentDiagnostic`, an EMF `Diagnostic` wi
 | Method | Gives |
 | --- | --- |
 | `getError()` | The `EDocumentError` constant, such as `NOT_FOUND`; `getError().getCode()` is `"EDOC-101"` |
+| `getError().isRetryable()` | Whether trying again can succeed although nothing changes in the document, for a Try Again button: true for EDOC-601, EDOC-603, EDOC-703 and EDOC-707. After EDOC-703 from Commit, Sync instead. |
 | `getMessage()` | The message, filled in and following the message voice rules, such as "Orders was not found." |
 | `getRecovery()` | What the user can do, such as "Choose another document" |
 | `getURI()` | The document's full URI |

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <!-- Lets a repository in cdo-server.xml turn the check on with <keyCheck/> (02-engines.md, CDO engine). -->
+   <extension point="org.eclipse.net4j.util.factories">
+      <simpleFactory
+            productGroup="org.eclipse.emf.cdo.server.repositoryConfiguratorExtensions"
+            type="keyCheck"
+            productClass="com.humanfactor.emf.bindery.engine.cdo.server.CdoKeyCheckConfiguration"/>
+   </extension>
+</plugin>

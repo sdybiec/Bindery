@@ -10,6 +10,7 @@
 package com.humanfactor.emf.bindery.engine.cdo;
 
 import java.io.File;
+import java.util.List;
 import java.util.Map;
 
 import org.eclipse.emf.cdo.CDOObject;
@@ -92,6 +93,9 @@ interface CdoOffline {
 
 		/** @return the conflicts the last Update found (SH-09) */
 		EDocumentConflicts conflicts();
+
+		/** @return the duplicates to decide before the local copy's changes are committed (SH-10) */
+		List<CdoKeys.Found> findKeys(CdoKeys keys);
 
 		/** The document is closing. */
 		void closed();

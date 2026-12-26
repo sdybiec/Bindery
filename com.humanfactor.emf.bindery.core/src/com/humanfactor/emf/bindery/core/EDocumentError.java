@@ -23,103 +23,103 @@ import java.util.List;
 public enum EDocumentError {
 
 	/** EDOC-101 Not found (Location and identity): {uri} was not found. */
-	NOT_FOUND(101, Severity.ERROR, "Not found", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	NOT_FOUND(101, Severity.ERROR, "Not found", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-102 Invalid URI (Location and identity): {uri} is not a valid {engine} document address. */
-	INVALID_URI(102, Severity.ERROR, "Invalid URI", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	INVALID_URI(102, Severity.ERROR, "Invalid URI", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-103 Already exists (Location and identity): A document already exists at {uri}. */
-	ALREADY_EXISTS(103, Severity.WARNING, "Already exists", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	ALREADY_EXISTS(103, Severity.WARNING, "Already exists", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-104 No engine for scheme (Location and identity): No persistence engine is configured for {scheme} addresses. */
-	NO_ENGINE_FOR_SCHEME(104, Severity.ERROR, "No engine for scheme", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	NO_ENGINE_FOR_SCHEME(104, Severity.ERROR, "No engine for scheme", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-105 Already open (Location and identity): {uri} is already open. */
-	ALREADY_OPEN(105, Severity.INFO, "Already open", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	ALREADY_OPEN(105, Severity.INFO, "Already open", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-106 Branch not found (Location and identity): Branch {branch} of {uri} was not found. */
-	BRANCH_NOT_FOUND(106, Severity.ERROR, "Branch not found", new String[] { "cdo" }),
+	BRANCH_NOT_FOUND(106, Severity.ERROR, "Branch not found", new String[] { "cdo" }, false),
 	/** EDOC-107 Branch exists (Location and identity): {uri} already has a branch named {branch}. */
-	BRANCH_EXISTS(107, Severity.ERROR, "Branch exists", new String[] { "cdo" }),
+	BRANCH_EXISTS(107, Severity.ERROR, "Branch exists", new String[] { "cdo" }, false),
 	/** EDOC-108 No local copy (Location and identity): There's no local copy of {uri}. */
-	NO_LOCAL_COPY(108, Severity.ERROR, "No local copy", new String[] { "vellum", "emfstore", "cdo" }),
+	NO_LOCAL_COPY(108, Severity.ERROR, "No local copy", new String[] { "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-109 Offline unavailable (Location and identity): {uri} can't be opened offline. */
-	OFFLINE_UNAVAILABLE(109, Severity.ERROR, "Offline unavailable", new String[] { "cdo" }),
+	OFFLINE_UNAVAILABLE(109, Severity.ERROR, "Offline unavailable", new String[] { "cdo" }, false),
 	/** EDOC-110 Delete document (Location and identity): {uri} will be deleted from {server} for everyone. This can't be undone. */
-	DELETE_DOCUMENT(110, Severity.WARNING, "Delete document", new String[] { "vellum", "emfstore", "cdo" }),
+	DELETE_DOCUMENT(110, Severity.WARNING, "Delete document", new String[] { "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-111 Not deleted (Location and identity): {uri} could not be deleted: {detail}. */
-	NOT_DELETED(111, Severity.ERROR, "Not deleted", new String[] { "vellum", "emfstore", "cdo" }),
+	NOT_DELETED(111, Severity.ERROR, "Not deleted", new String[] { "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-201 Unknown content type (Content type and migration): {uri} uses metamodel {nsUri}, which is not installed. */
-	UNKNOWN_CONTENT_TYPE(201, Severity.ERROR, "Unknown content type", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	UNKNOWN_CONTENT_TYPE(201, Severity.ERROR, "Unknown content type", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-202 Upgrade needed (Content type and migration): {uri} uses version {from} of its metamodel. The current version is {to}. */
-	UPGRADE_NEEDED(202, Severity.WARNING, "Upgrade needed", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	UPGRADE_NEEDED(202, Severity.WARNING, "Upgrade needed", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-203 Upgrade failed (Content type and migration): Upgrading {uri} from {from} to {to} failed: {detail}. */
-	UPGRADE_FAILED(203, Severity.ERROR, "Upgrade failed", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	UPGRADE_FAILED(203, Severity.ERROR, "Upgrade failed", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-204 Newer version (Content type and migration): {uri} uses version {version}, newer than this application supports. */
-	NEWER_VERSION(204, Severity.ERROR, "Newer version", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	NEWER_VERSION(204, Severity.ERROR, "Newer version", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-206 Changes not carried (Content type and migration): Your uncommitted changes to {uri} can't move to version {to} of its metamodel: {detail}. */
-	CHANGES_NOT_CARRIED(206, Severity.WARNING, "Changes not carried", new String[] { "vellum" }),
+	CHANGES_NOT_CARRIED(206, Severity.WARNING, "Changes not carried", new String[] { "vellum" }, false),
 	/** EDOC-301 Unreadable (Loading): {uri} could not be read: {detail}. */
-	UNREADABLE(301, Severity.ERROR, "Unreadable", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	UNREADABLE(301, Severity.ERROR, "Unreadable", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-302 Missing root (Loading): {uri} has no root element. */
-	MISSING_ROOT(302, Severity.ERROR, "Missing root", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	MISSING_ROOT(302, Severity.ERROR, "Missing root", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-303 Unresolved references (Loading): {count} {count:reference/references} in {uri} could not be resolved. */
-	UNRESOLVED_REFERENCES(303, Severity.WARNING, "Unresolved references", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	UNRESOLVED_REFERENCES(303, Severity.WARNING, "Unresolved references", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-304 Missing partition (Loading): Partition {partition} of {uri} is missing. */
-	MISSING_PARTITION(304, Severity.ERROR, "Missing partition", new String[] { "xmi" }),
+	MISSING_PARTITION(304, Severity.ERROR, "Missing partition", new String[] { "xmi" }, false),
 	/** EDOC-305 Missing attachment (Loading): Attachment {name} of {uri} is missing. */
-	MISSING_ATTACHMENT(305, Severity.ERROR, "Missing attachment", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	MISSING_ATTACHMENT(305, Severity.ERROR, "Missing attachment", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-306 Query failed (Loading): A query on {uri} could not run: {detail}. */
-	QUERY_FAILED(306, Severity.ERROR, "Query failed", new String[] { "cdo" }),
+	QUERY_FAILED(306, Severity.ERROR, "Query failed", new String[] { "cdo" }, false),
 	/** EDOC-307 Element unloaded (Loading): The change to {element} in {uri} wasn't made, because it was unloaded to save memory. */
-	ELEMENT_UNLOADED(307, Severity.ERROR, "Element unloaded", new String[] { "xmi" }),
+	ELEMENT_UNLOADED(307, Severity.ERROR, "Element unloaded", new String[] { "xmi" }, false),
 	/** EDOC-401 Save failed (Saving): {uri} could not be saved: {detail}. */
-	SAVE_FAILED(401, Severity.ERROR, "Save failed", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	SAVE_FAILED(401, Severity.ERROR, "Save failed", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-402 Read-only (Saving): {uri} is read-only. */
-	READ_ONLY(402, Severity.ERROR, "Read-only", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	READ_ONLY(402, Severity.ERROR, "Read-only", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-403 Changed elsewhere (Saving): {uri} changed on disk after it was opened. */
-	CHANGED_ELSEWHERE(403, Severity.WARNING, "Changed elsewhere", new String[] { "xmi" }),
+	CHANGED_ELSEWHERE(403, Severity.WARNING, "Changed elsewhere", new String[] { "xmi" }, false),
 	/** EDOC-404 Attachment not saved (Saving): Attachment {name} could not be stored with {uri}. */
-	ATTACHMENT_NOT_SAVED(404, Severity.ERROR, "Attachment not saved", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	ATTACHMENT_NOT_SAVED(404, Severity.ERROR, "Attachment not saved", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-405 Invalid model (Saving): {uri} has {count} validation {count:error/errors} and was not saved. */
-	INVALID_MODEL(405, Severity.ERROR, "Invalid model", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	INVALID_MODEL(405, Severity.ERROR, "Invalid model", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-406 Content not removed (Saving): {count} unused {count:attachment/attachments} of {uri} could not be removed. */
-	CONTENT_NOT_REMOVED(406, Severity.ERROR, "Content not removed", new String[] { "xmi" }),
+	CONTENT_NOT_REMOVED(406, Severity.ERROR, "Content not removed", new String[] { "xmi" }, false),
 	/** EDOC-501 Sign-in needed (Access): Sign in to {server} to use {uri}. */
-	SIGN_IN_NEEDED(501, Severity.ERROR, "Sign-in needed", new String[] { "vellum", "emfstore", "cdo" }),
+	SIGN_IN_NEEDED(501, Severity.ERROR, "Sign-in needed", new String[] { "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-502 Access denied (Access): You don't have {permission} access to {uri}. */
-	ACCESS_DENIED(502, Severity.ERROR, "Access denied", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	ACCESS_DENIED(502, Severity.ERROR, "Access denied", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-503 Session expired (Access): Your session on {server} has expired. */
-	SESSION_EXPIRED(503, Severity.ERROR, "Session expired", new String[] { "vellum", "emfstore", "cdo" }),
+	SESSION_EXPIRED(503, Severity.ERROR, "Session expired", new String[] { "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-504 Last administrator (Access): {user} is the only administrator of {uri}. */
-	LAST_ADMINISTRATOR(504, Severity.ERROR, "Last administrator", new String[] { "vellum", "emfstore" }),
+	LAST_ADMINISTRATOR(504, Severity.ERROR, "Last administrator", new String[] { "vellum", "emfstore" }, false),
 	/** EDOC-505 Unknown user (Access): {server} has no user named {user}. */
-	UNKNOWN_USER(505, Severity.ERROR, "Unknown user", new String[] { "emfstore" }),
+	UNKNOWN_USER(505, Severity.ERROR, "Unknown user", new String[] { "emfstore" }, false),
 	/** EDOC-506 Access not changed (Access): {user}'s access to {uri} could not be changed: {detail}. */
-	ACCESS_NOT_CHANGED(506, Severity.ERROR, "Access not changed", new String[] { "vellum", "emfstore" }),
+	ACCESS_NOT_CHANGED(506, Severity.ERROR, "Access not changed", new String[] { "vellum", "emfstore" }, false),
 	/** EDOC-601 Server unreachable (Connection): {server} can't be reached. */
-	SERVER_UNREACHABLE(601, Severity.ERROR, "Server unreachable", new String[] { "vellum", "emfstore", "cdo" }),
+	SERVER_UNREACHABLE(601, Severity.ERROR, "Server unreachable", new String[] { "vellum", "emfstore", "cdo" }, true),
 	/** EDOC-602 Connection lost (Connection): The connection to {server} was lost. Your uncommitted changes are still open. */
-	CONNECTION_LOST(602, Severity.ERROR, "Connection lost", new String[] { "cdo" }),
+	CONNECTION_LOST(602, Severity.ERROR, "Connection lost", new String[] { "cdo" }, false),
 	/** EDOC-603 Timed out (Connection): {server} did not respond in {seconds} seconds. */
-	TIMED_OUT(603, Severity.ERROR, "Timed out", new String[] { "vellum", "emfstore", "cdo" }),
+	TIMED_OUT(603, Severity.ERROR, "Timed out", new String[] { "vellum", "emfstore", "cdo" }, true),
 	/** EDOC-604 In maintenance (Connection): {server} isn't accepting changes to {uri} right now: {detail}. */
-	IN_MAINTENANCE(604, Severity.ERROR, "In maintenance", new String[] { "vellum", "emfstore" }),
+	IN_MAINTENANCE(604, Severity.ERROR, "In maintenance", new String[] { "vellum", "emfstore" }, false),
 	/** EDOC-701 Commit refused (Conflicts and locks): Your changes to {uri} conflict with changes committed by {user}. */
-	COMMIT_REFUSED(701, Severity.ERROR, "Commit refused", new String[] { "cdo" }),
+	COMMIT_REFUSED(701, Severity.ERROR, "Commit refused", new String[] { "cdo" }, false),
 	/** EDOC-702 Merge needed (Conflicts and locks): Update found {count} {count:conflict/conflicts} in {uri}. */
-	MERGE_NEEDED(702, Severity.WARNING, "Merge needed", new String[] { "vellum", "emfstore", "cdo" }),
+	MERGE_NEEDED(702, Severity.WARNING, "Merge needed", new String[] { "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-703 Out of date (Conflicts and locks): {uri} is behind the server. */
-	OUT_OF_DATE(703, Severity.ERROR, "Out of date", new String[] { "vellum", "emfstore", "cdo" }),
+	OUT_OF_DATE(703, Severity.ERROR, "Out of date", new String[] { "vellum", "emfstore", "cdo" }, true),
 	/** EDOC-704 Locked (Conflicts and locks): {element} in {uri} is locked by {user}. */
-	LOCKED(704, Severity.ERROR, "Locked", new String[] { "cdo" }),
+	LOCKED(704, Severity.ERROR, "Locked", new String[] { "cdo" }, false),
 	/** EDOC-705 Different history (Conflicts and locks): Your local copy of {uri} isn't a copy of what {server} holds. Nothing was sent. */
-	DIFFERENT_HISTORY(705, Severity.ERROR, "Different history", new String[] { "vellum", "emfstore", "cdo" }),
+	DIFFERENT_HISTORY(705, Severity.ERROR, "Different history", new String[] { "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-706 Not shared (Conflicts and locks): {uri} isn't on {server} yet. Nothing was sent. */
-	NOT_SHARED(706, Severity.ERROR, "Not shared", new String[] { "vellum", "emfstore", "cdo" }),
+	NOT_SHARED(706, Severity.ERROR, "Not shared", new String[] { "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-707 Busy (Conflicts and locks): {uri} is being synced by another user. Your changes were not sent. */
-	BUSY(707, Severity.ERROR, "Busy", new String[] { "vellum", "emfstore", "cdo" }),
+	BUSY(707, Severity.ERROR, "Busy", new String[] { "vellum", "emfstore", "cdo" }, true),
 	/** EDOC-708 Duplicate key (Conflicts and locks): {uri} has {count} {count:element/elements} with a key already in use. Nothing was sent. */
-	DUPLICATE_KEY(708, Severity.ERROR, "Duplicate key", new String[] { "vellum", "emfstore", "cdo" }),
+	DUPLICATE_KEY(708, Severity.ERROR, "Duplicate key", new String[] { "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-801 Feature not carried (Moving between engines): {target} can't keep the {feature} of {uri}. */
-	FEATURE_NOT_CARRIED(801, Severity.WARNING, "Feature not carried", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	FEATURE_NOT_CARRIED(801, Severity.WARNING, "Feature not carried", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-802 Move failed (Moving between engines): {uri} could not be moved to {target}: {detail}. */
-	MOVE_FAILED(802, Severity.ERROR, "Move failed", new String[] { "xmi", "vellum", "emfstore", "cdo" });
+	MOVE_FAILED(802, Severity.ERROR, "Move failed", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false);
 
 	/** How an error affects the action that raised it (03-errors.md, Rules for every error). */
 	public enum Severity {
@@ -135,12 +135,15 @@ public enum EDocumentError {
 	private final Severity severity;
 	private final String catalogName;
 	private final List<String> engineIds;
+	private final boolean retryable;
 
-	EDocumentError(int number, Severity severity, String catalogName, String[] engineIds) {
+	EDocumentError(int number, Severity severity, String catalogName, String[] engineIds,
+			boolean retryable) {
 		this.number = number;
 		this.severity = severity;
 		this.catalogName = catalogName;
 		this.engineIds = List.of(engineIds);
+		this.retryable = retryable;
 	}
 
 	/** @return the numeric part of the code, such as 101 for EDOC-101 */
@@ -165,6 +168,15 @@ public enum EDocumentError {
 	/** @return the short IDs of the engines that can report this error, such as {@code xmi} */
 	public List<String> getEngineIds() {
 		return engineIds;
+	}
+
+	/**
+	 * Whether trying again can succeed although nothing changes in the document, because the server or other users
+	 * stood in the way (03-errors.md, Trying again), for an application that offers Try Again. After EDOC-703 from
+	 * Commit, that means Sync, or Update and then Commit; the same Commit is refused again.
+	 */
+	public boolean isRetryable() {
+		return retryable;
 	}
 
 	/** @return the constant for a code such as {@code EDOC-101}, or {@code null} if the catalog has none */

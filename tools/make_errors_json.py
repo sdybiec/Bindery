@@ -11,11 +11,16 @@ ENGINES = {
     "FS": ["xmi"],
     "CDO": ["cdo"],
 }
-entries, category = [], None
+entries, category, retryable = [], None, set()
 for line in open(src, encoding="utf-8"):
     h = re.match(r"^## (.+) \((\d)xx\)\s*$", line)
     if h:
         category = h.group(1)
+        continue
+    # The rule that names the codes after which trying again can succeed (EDocumentError.isRetryable).
+    t = re.match(r"^- \*\*Trying again\.\*\* .*?can succeed after ([^:]+):", line)
+    if t:
+        retryable = set(re.findall(r"EDOC-\d{3}", t.group(1)))
         continue
     m = re.match(r"^\| (EDOC-\d{3}) \| (.+?) \| (Error|Warning|Info) \| ([\w, ]+?) \| (.+?) \| (.+?) \|\s*$", line)
     if not m:
@@ -34,6 +39,11 @@ for line in open(src, encoding="utf-8"):
         "placeholders": sorted(set(re.findall(r"\{(\w+)(?::[^}]*)?\}", msg + " " + rec))),
         "recovery": rec,
     })
+
+assert retryable, "no Trying again rule"
+assert retryable <= {e["code"] for e in entries}, "Trying again names an unknown code"
+for e in entries:
+    e["retryable"] = e["code"] in retryable
 
 doc = {
     "$comment": "Generated from docs/spec/03-errors.md. Keep both in step; 03-errors.md is the reviewed text.",

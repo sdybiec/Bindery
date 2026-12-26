@@ -54,7 +54,7 @@ Vellum, EMFStore and the CDO engine's offline mode keep a local copy of each doc
 | Update | Brings the server's newer changes into the local copy |
 | Sync | Runs Update, then Commit |
 
-The online CDO engine adds Commit and Rollback for its transaction. These actions are methods of each engine's document type, such as `VellumDocument.commit(options, monitor)`. The Vellum, EMFStore and CDO engines' UI bundles add them to the File menu and the Bindery toolbar.
+The online CDO engine adds Commit and Rollback for its transaction. `EDocument.getSynchronization()` returns Share, Commit, Update and Sync as an `EDocumentSynchronization`, the same on every engine with a server and `null` on XMI; Checkout is on the engine, and Rollback on `CdoDocument`. The Vellum, EMFStore and CDO engines' UI bundles add them to the File menu and the Bindery toolbar.
 
 By default Open checks a document out when there's no local copy, and New shares the new document, so most applications never call Checkout or Share. [Sharing and conflicts](../guides/sharing-and-conflicts.md) explains Commit, Update and conflicts; the engine guides give each engine's exact mapping.
 
@@ -63,8 +63,9 @@ Here a document moved to a Vellum server is saved and committed:
 <!-- source: examples/com.humanfactor.emf.bindery.examples.showcase.tests/src/com/humanfactor/emf/bindery/examples/showcase/tests/GuideTourTest.java#vellum-commit -->
 ```java
 shared.save(Map.of(), monitor); // keeps the change on this computer; works offline
-if (shared instanceof VellumDocument vellumDocument && vellumDocument.isCommitNeeded()) {
-    vellumDocument.commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Rename the library"), monitor);
+EDocumentSynchronization synchronization = shared.getSynchronization(); // null on XMI
+if (synchronization != null && synchronization.isCommitNeeded()) {
+    synchronization.commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Rename the library"), monitor);
 }
 ```
 

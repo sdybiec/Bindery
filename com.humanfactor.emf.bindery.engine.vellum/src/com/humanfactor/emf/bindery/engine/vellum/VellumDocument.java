@@ -353,6 +353,12 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 		return handle.isShared();
 	}
 
+	/** @return true: every Vellum document works on a copy in the local workspace (OFF-01) */
+	@Override
+	public boolean hasLocalCopy() {
+		return true;
+	}
+
 	/**
 	 * Share (OFF-01): publishes a document that exists only in the local workspace to its server, as the project's
 	 * first version, with its attachment content (SH-05), and keeps the local copy. If the server already has a

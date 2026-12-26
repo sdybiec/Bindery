@@ -22,7 +22,6 @@ import java.net.URL;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -39,16 +38,14 @@ import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocumentEngine;
 import com.humanfactor.emf.bindery.engine.vellum.ui.VellumCheckoutHandler;
-import com.humanfactor.emf.bindery.engine.vellum.ui.VellumCommandHandler;
-import com.humanfactor.emf.bindery.engine.vellum.ui.VellumOverlayProvider;
+import com.humanfactor.emf.bindery.engine.vellum.ui.VellumShareHandler;
 import com.humanfactor.emf.bindery.ui.EDocumentEditor;
 import com.humanfactor.emf.bindery.ui.EDocumentImages;
-import com.humanfactor.emf.bindery.ui.EDocumentImages.DocumentOverlay;
 import com.humanfactor.emf.bindery.ui.EDocumentLocationChooser;
 import com.humanfactor.emf.bindery.ui.EDocumentLocationChooser.Purpose;
 import com.humanfactor.emf.bindery.ui.EDocumentLocationChooser.Request;
 
-/** The Vellum engine's UI (04-icons.md; OFF-01's Commit, Update and Sync). */
+/** The Vellum engine's UI (04-icons.md; OFF-01, Checkout and Share). */
 class VellumUiTest {
 
 	static final String BUNDLE = "com.humanfactor.emf.bindery.engine.vellum.ui";
@@ -75,7 +72,7 @@ class VellumUiTest {
 
 	@Test
 	void iconsAreShippedAtBothSizesInBothThemes() {
-		for (String name : List.of("vellum", "commit", "update", "sync", "checkout", "share")) {
+		for (String name : List.of("vellum", "checkout", "share")) {
 			for (String folder : List.of("icons/", "icons/dark/")) {
 				for (String size : List.of("", "@2x")) {
 					assertNotNull(bundle().getEntry(folder + name + size + ".png"), folder + name + size);
@@ -95,43 +92,12 @@ class VellumUiTest {
 	}
 
 	@Test
-	void pendingCommitConflictAndOutOfDateOverlays() {
-		assertEquals(Set.of(), VellumOverlayProvider.overlays(false, false, false));
-		assertEquals(Set.of(DocumentOverlay.PENDING_COMMIT), VellumOverlayProvider.overlays(true, false, false));
-		assertEquals(Set.of(DocumentOverlay.CONFLICT), VellumOverlayProvider.overlays(false, true, false));
-		assertEquals(Set.of(DocumentOverlay.OUT_OF_DATE), VellumOverlayProvider.overlays(false, false, true));
-		assertEquals(Set.of(DocumentOverlay.PENDING_COMMIT, DocumentOverlay.CONFLICT, DocumentOverlay.OUT_OF_DATE),
-				VellumOverlayProvider.overlays(true, true, true));
-	}
-
-	@Test
-	void theOverlayProviderIgnoresOtherEnginesDocuments() {
-		assertEquals(Set.of(), new VellumOverlayProvider().getOverlays(stub()));
-	}
-
-	@Test
-	void off01_commitUpdateAndSyncAreCommandsWithHandlersAndIcons() throws Exception {
-		Map<String, IConfigurationElement> commands = elements("org.eclipse.ui.commands", "command");
-		Map<String, IConfigurationElement> handlers = elements("org.eclipse.ui.handlers", "handler");
-		Map<String, IConfigurationElement> images = elements("org.eclipse.ui.commandImages", "image");
-		Map<String, Class<?>> expected = Map.of("commit", VellumCommandHandler.Commit.class, "update",
-				VellumCommandHandler.Update.class, "sync", VellumCommandHandler.Sync.class);
-		for (Map.Entry<String, Class<?>> command : expected.entrySet()) {
-			String id = BUNDLE + "." + command.getKey();
-			assertTrue(commands.containsKey(id), id);
-			assertEquals("com.humanfactor.emf.bindery.ui.category", commands.get(id).getAttribute("categoryId"));
-			assertInstanceOf(command.getValue(), handlers.get(id).createExecutableExtension("class"));
-			assertEquals("icons/" + command.getKey() + ".png", images.get(id).getAttribute("icon"));
-		}
-	}
-
-	@Test
 	void off01_checkoutAndShareAreCommandsWithHandlersAndIconsInNoMenu() throws Exception {
 		Map<String, IConfigurationElement> commands = elements("org.eclipse.ui.commands", "command");
 		Map<String, IConfigurationElement> handlers = elements("org.eclipse.ui.handlers", "handler");
 		Map<String, IConfigurationElement> images = elements("org.eclipse.ui.commandImages", "image");
 		Map<String, Class<?>> expected = Map.of("checkout", VellumCheckoutHandler.class, "share",
-				VellumCommandHandler.Share.class);
+				VellumShareHandler.class);
 		for (Map.Entry<String, Class<?>> command : expected.entrySet()) {
 			String id = BUNDLE + "." + command.getKey();
 			assertTrue(commands.containsKey(id), id);
@@ -142,9 +108,7 @@ class VellumUiTest {
 		List<String> placed = Arrays.stream(Platform.getExtensionRegistry().getConfigurationElementsFor("org.eclipse.ui.menus"))
 				.filter(e -> BUNDLE.equals(e.getContributor().getName()))
 				.flatMap(e -> Arrays.stream(e.getChildren("command"))).map(c -> c.getAttribute("commandId")).toList();
-		assertTrue(placed.contains(BUNDLE + ".commit"));
-		assertFalse(placed.contains(BUNDLE + ".checkout"));
-		assertFalse(placed.contains(BUNDLE + ".share"));
+		assertEquals(List.of(), placed);
 	}
 
 	@Test
@@ -164,9 +128,9 @@ class VellumUiTest {
 	}
 
 	@Test
-	void commandsAreForVellumDocumentsOnly() {
-		assertNull(VellumCommandHandler.document(null));
-		assertNull(VellumCommandHandler.document("not an editor"));
+	void shareIsForVellumDocumentsOnly() {
+		assertNull(VellumShareHandler.document(null));
+		assertNull(VellumShareHandler.document("not an editor"));
 		EDocumentEditor xmiEditor = new EDocumentEditor() {
 			@Override
 			public EDocument getDocument() {
@@ -177,7 +141,7 @@ class VellumUiTest {
 			public void setDocument(EDocument document) {
 			}
 		};
-		assertNull(VellumCommandHandler.document(xmiEditor));
+		assertNull(VellumShareHandler.document(xmiEditor));
 	}
 
 	/** This bundle's contributions to {@code point}, by their commandId. */

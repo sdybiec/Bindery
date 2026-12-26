@@ -372,6 +372,12 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		return project.isShared();
 	}
 
+	/** @return true: every EMFStore document works on a copy in the local workspace (OFF-01) */
+	@Override
+	public boolean hasLocalCopy() {
+		return true;
+	}
+
 	@Override
 	public EDocumentAttachments getAttachments() {
 		return attachments;

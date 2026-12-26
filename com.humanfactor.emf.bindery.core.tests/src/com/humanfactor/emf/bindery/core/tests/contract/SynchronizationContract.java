@@ -9,6 +9,7 @@
  */
 package com.humanfactor.emf.bindery.core.tests.contract;
 
+import static com.humanfactor.emf.bindery.core.tests.contract.ContractModel.add;
 import static com.humanfactor.emf.bindery.core.tests.contract.ContractModel.addIssue;
 import static com.humanfactor.emf.bindery.core.tests.contract.ContractModel.block;
 import static com.humanfactor.emf.bindery.core.tests.contract.ContractModel.content;
@@ -20,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -43,6 +45,7 @@ import java.util.stream.IntStream;
 import org.eclipse.emf.common.util.BasicMonitor;
 import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -56,6 +59,11 @@ import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.EDocumentSynchronization;
+import com.humanfactor.emf.bindery.core.tests.contract.board.Board;
+import com.humanfactor.emf.bindery.core.tests.contract.board.BoardFactory;
+import com.humanfactor.emf.bindery.core.tests.contract.board.BoardPackage;
+import com.humanfactor.emf.bindery.core.tests.contract.board.Priority;
+import com.humanfactor.emf.bindery.core.tests.contract.board.Task;
 
 /**
  * What Commit, Update and Sync (OFF-01, OFF-02) must do on every engine with a server, so an application can switch
@@ -504,12 +512,100 @@ public abstract class SynchronizationContract {
 		}
 	}
 
+	/**
+	 * An application's enum is a Java type of its own, and its literals' names, literals and values differ. Generated
+	 * code casts what the engine sets to it, so nothing else will do.
+	 */
+	@Test
+	void off01_applicationEnumValuesSurviveCommitAndUpdate() throws Exception {
+		Task task = BoardFactory.eINSTANCE.createTask();
+		task.setPriority(Priority.VERY_HIGH);
+		task.getHistory().addAll(List.of(Priority.LOW, Priority.VERY_HIGH, Priority.LOW));
+		List<Client> users = share(board(task, BoardFactory.eINSTANCE.createTask()), "u1", "u2");
+		Client mine = users.get(0);
+		Client theirs = users.get(1);
+		assertPriorities(theirs, 0, Priority.VERY_HIGH, Priority.LOW, Priority.VERY_HIGH, Priority.LOW);
+		assertPriorities(theirs, 1, Priority.NORMAL);
+
+		set(mine.document, task(mine, 0), BoardPackage.Literals.TASK__PRIORITY, Priority.LOW);
+		add(mine.document, task(mine, 0), BoardPackage.Literals.TASK__HISTORY, Priority.VERY_HIGH);
+		set(mine.document, task(mine, 1), BoardPackage.Literals.TASK__PRIORITY, Priority.VERY_HIGH);
+		mine.actions.commit(null, null);
+		update(theirs.document);
+		assertPriorities(theirs, 0, Priority.LOW, Priority.LOW, Priority.VERY_HIGH, Priority.LOW, Priority.VERY_HIGH);
+		assertPriorities(theirs, 1, Priority.VERY_HIGH);
+
+		// The other way, and back to the default, which a model doesn't store
+		set(theirs.document, task(theirs, 1), BoardPackage.Literals.TASK__PRIORITY, Priority.NORMAL);
+		set(theirs.document, task(theirs, 0), BoardPackage.Literals.TASK__HISTORY, List.of(Priority.NORMAL));
+		theirs.actions.sync(null, null);
+		mine.actions.sync(null, null);
+		Client late = client("u1");
+		open(late, mine.document.getURI());
+		for (Client client : List.of(mine, theirs, late)) {
+			assertPriorities(client, 0, Priority.LOW, Priority.NORMAL);
+			assertPriorities(client, 1, Priority.NORMAL);
+			assertFalse(client.actions.isCommitNeeded());
+		}
+	}
+
+	@Test
+	void edoc702_aConflictShowsBothApplicationEnumValuesAndEitherCanBeKept() throws Exception {
+		List<Client> users = share(board(BoardFactory.eINSTANCE.createTask(), BoardFactory.eINSTANCE.createTask()), "u1",
+				"u2");
+		Client mine = users.get(0);
+		Client theirs = users.get(1);
+		for (int i = 0; i < 2; i++) {
+			set(theirs.document, task(theirs, i), BoardPackage.Literals.TASK__PRIORITY, Priority.VERY_HIGH);
+			set(mine.document, task(mine, i), BoardPackage.Literals.TASK__PRIORITY, Priority.LOW);
+		}
+		theirs.actions.commit(null, null);
+		EDocumentException e = assertThrows(EDocumentException.class, () -> mine.actions.sync(null, null));
+		assertEquals(EDocumentError.MERGE_NEEDED, e.getError());
+
+		List<EDocumentConflict> conflicts = mine.document.getConflicts().getConflicts();
+		assertEquals(2, conflicts.size());
+		for (EDocumentConflict conflict : conflicts) {
+			assertEquals(List.of(new EDocumentConflict.FeatureConflict(BoardPackage.Literals.TASK__PRIORITY, Priority.LOW,
+					Priority.VERY_HIGH)), conflict.features());
+		}
+		mine.document.getConflicts().resolve(Map.of(task(mine, 0), EDocumentConflict.Resolution.KEEP_MINE, task(mine, 1),
+				EDocumentConflict.Resolution.KEEP_THEIRS), null);
+		mine.actions.sync(null, null);
+		update(theirs.document);
+
+		for (Client client : users) {
+			assertPriorities(client, 0, Priority.LOW);
+			assertPriorities(client, 1, Priority.VERY_HIGH);
+		}
+	}
+
+	private static Board board(Task... tasks) {
+		Board board = BoardFactory.eINSTANCE.createBoard();
+		board.getTasks().addAll(List.of(tasks));
+		return board;
+	}
+
+	private static Task task(Client client, int index) {
+		return ((Board) client.document.getRoot()).getTasks().get(index);
+	}
+
+	private static void assertPriorities(Client client, int index, Priority priority, Priority... history) {
+		Task task = task(client, index);
+		assertSame(priority, task.getPriority());
+		assertEquals(List.of(history), List.copyOf(task.getHistory()));
+	}
+
 	// --- Helpers ---
 
 	/** @return a client for each account, all with the same new document open, which the first created */
 	protected final List<Client> share(String[] titles, String... accounts) throws Exception {
+		return share(ContractModel.tracker(titles), accounts);
+	}
+
+	private List<Client> share(EObject root, String... accounts) throws Exception {
 		Client first = client(accounts[0]);
-		use(first, first.engine.create(newUri(), ContractModel.tracker(titles), options(first.account), null));
+		use(first, first.engine.create(newUri(), root, options(first.account), null));
 		if (first.actions.isCommitNeeded()) {
 			first.actions.commit(null, null); // CDO's offline mode creates the document in the local copy
 		}

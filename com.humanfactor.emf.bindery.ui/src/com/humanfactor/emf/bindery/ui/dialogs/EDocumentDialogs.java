@@ -19,6 +19,7 @@ import org.eclipse.core.runtime.Status;
 import org.eclipse.jface.dialogs.ErrorDialog;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.dialogs.MessageDialog;
+import org.eclipse.jface.window.Window;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
@@ -157,8 +158,8 @@ public final class EDocumentDialogs {
 
 	/**
 	 * Shows an action's failure on {@code document} (SPI-07), as {@link #showError(Shell, EDocumentException)}
-	 * does; when it is EDOC-701 or EDOC-702 and the document lists conflicts (SH-09), the dialog offers Resolve...,
-	 * which opens {@link EDocumentConflictDialog}, and Cancel, which leaves the conflicts for later.
+	 * does; when the document lists conflicts (SH-09) or elements that share a key (SH-10) that caused it, the dialog
+	 * offers Resolve..., which calls {@link #resolve}, and Cancel, which leaves them for later.
 	 *
 	 * @param document the document the action failed on, or null
 	 */
@@ -170,7 +171,24 @@ public final class EDocumentDialogs {
 		log(failure);
 		ResolveErrorDialog dialog = new ResolveErrorDialog(shell, failure);
 		if (dialog.open() == ResolveErrorDialog.RESOLVE_ID) {
-			new EDocumentConflictDialog(shell, document).open();
+			resolve(shell, document);
+		}
+	}
+
+	/**
+	 * Lets the user resolve what {@code document} lists: its conflicts (SH-09), with {@link EDocumentConflictDialog},
+	 * then the elements that share a key (SH-10), with {@link EDocumentKeyConflictDialog}. Resolving conflicts merges
+	 * another user's changes in, which can bring about duplicates, so those are asked about second. Cancel in the first
+	 * dialog ends it.
+	 */
+	public static void resolve(Shell shell, EDocument document) {
+		EDocumentConflicts conflicts = document.getConflicts();
+		if (conflicts == null || !conflicts.getConflicts().isEmpty()
+				&& new EDocumentConflictDialog(shell, document).open() != Window.OK) {
+			return;
+		}
+		if (!conflicts.getKeyConflicts().isEmpty()) {
+			new EDocumentKeyConflictDialog(shell, document).open();
 		}
 	}
 
@@ -187,15 +205,16 @@ public final class EDocumentDialogs {
 		Platform.getLog(EDocumentDialogs.class).log(logged);
 	}
 
-	/** @return whether the error dialog for {@code failure} offers Resolve... (SH-09) */
+	/** @return whether the error dialog for {@code failure} offers Resolve... (SH-09, SH-10) */
 	public static boolean offersResolve(EDocumentException failure, EDocument document) {
 		EDocumentError error = failure.getError();
-		if (document == null || !document.isOpen()
-				|| error != EDocumentError.MERGE_NEEDED && error != EDocumentError.COMMIT_REFUSED) {
+		EDocumentConflicts conflicts = document == null || !document.isOpen() ? null : document.getConflicts();
+		if (conflicts == null) {
 			return false;
 		}
-		EDocumentConflicts conflicts = document.getConflicts();
-		return conflicts != null && !conflicts.getConflicts().isEmpty();
+		boolean elements = error == EDocumentError.MERGE_NEEDED || error == EDocumentError.COMMIT_REFUSED;
+		boolean keys = error == EDocumentError.MERGE_NEEDED || error == EDocumentError.DUPLICATE_KEY;
+		return elements && !conflicts.getConflicts().isEmpty() || keys && !conflicts.getKeyConflicts().isEmpty();
 	}
 
 	/** The error dialog with Resolve... and Cancel in place of OK (03-errors.md, Message voice, rule 5). */

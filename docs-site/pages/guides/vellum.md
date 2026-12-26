@@ -28,7 +28,7 @@ The engine reaches `vellum://<server>` at `http://<server>`. To connect another 
 | Bundle | What it adds |
 | --- | --- |
 | `com.humanfactor.emf.bindery.engine.vellum` | The engine, registered for `vellum` |
-| `com.humanfactor.emf.bindery.engine.vellum.ui` | Commit, Update, Sync, Checkout and Share commands, the Vellum engine icon and its overlays |
+| `com.humanfactor.emf.bindery.engine.vellum.ui` | The Checkout and Share commands and the Vellum engine icon |
 
 Both are in `com.humanfactor.emf.bindery.feature`. The engine requires Vellum's client bundles from Vellum 1.7.0 on Maven Central, and the XMI engine, whose Cambium upgraders it uses.
 
@@ -144,9 +144,9 @@ EDocument shared = local.saveOn(vellum, options, monitor);
 
 ## Commands and overlays
 
-`com.humanfactor.emf.bindery.engine.vellum.ui` adds Commit, Update and Sync to the File menu, after Save On..., and to the Bindery toolbar. They show while the active editor's document is an open Vellum document that isn't read-only. An Update or Sync that conflicts shows EDOC-702 with Resolve..., which opens Resolve Conflicts.
+`com.humanfactor.emf.bindery.ui` puts Commit, Update and Sync in the File menu and the Bindery toolbar for an open Vellum document that isn't read-only: see [Commands in the Eclipse UI](sharing-and-conflicts.md#commands-in-the-eclipse-ui).
 
-The bundle also defines Checkout (`com.humanfactor.emf.bindery.engine.vellum.ui.checkout`) and Share (`com.humanfactor.emf.bindery.engine.vellum.ui.share`), but places neither in a menu: an application that turns off checking out on Open or sharing on New adds them where it wants.
+`com.humanfactor.emf.bindery.engine.vellum.ui` defines Checkout (`com.humanfactor.emf.bindery.engine.vellum.ui.checkout`) and Share (`com.humanfactor.emf.bindery.engine.vellum.ui.share`), but places neither in a menu: an application that turns off checking out on Open or sharing on New adds them where it wants.
 
 The editor tab shows the Vellum engine icon with the Pending commit, Conflict and Out of date overlays, and elements show their SH-08 state.
 

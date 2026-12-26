@@ -26,6 +26,14 @@ public interface EDocumentSynchronization {
 	/** @return whether the server holds the document; false for one that exists only locally, until {@link #share} */
 	boolean isShared();
 
+	/**
+	 * @return whether the document is a copy on the user's computer, which Save writes and Commit sends to the server;
+	 *         false for an online CDO document, whose Save is its commit and which other users' commits reach on their
+	 *         own. An application offers Update and Sync, and shows the overlays for the state against the server, only
+	 *         where this is true.
+	 */
+	boolean hasLocalCopy();
+
 	/** @return whether the document has changes the server hasn't received, saved or not (Pending commit overlay) */
 	boolean isCommitNeeded();
 

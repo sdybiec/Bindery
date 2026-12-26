@@ -347,6 +347,7 @@ public abstract class SynchronizationContract {
 	void off01_theQuestionsFollowTheDocument() throws Exception {
 		Client mine = share(new String[] { "One" }, "u1").get(0);
 		assertTrue(mine.actions.isShared());
+		assertTrue(mine.actions.hasLocalCopy());
 		assertFalse(mine.actions.isCommitNeeded());
 		assertFalse(mine.actions.isOutOfDate());
 		assertFalse(mine.actions.hasConflicts());

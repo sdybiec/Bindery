@@ -44,16 +44,18 @@ import com.humanfactor.emf.bindery.ui.EDocumentImages.DocumentOverlay;
 /** Bindery's icons and overlays (04-icons.md). */
 class EDocumentImagesTest {
 
-	static final List<String> ICONS = List.of(EDocumentImages.XMI, EDocumentImages.SAVE_ON, EDocumentImages.OPEN_FROM);
+	static final List<String> ICONS = List.of(EDocumentImages.XMI, EDocumentImages.SAVE_ON, EDocumentImages.OPEN_FROM,
+			"commit", "update", "sync");
 	static final List<String> OVERLAYS = List.of("ovr_unsaved", "ovr_read_only", "ovr_upgrade", "ovr_new",
 			"ovr_changed", "ovr_conflict", "ovr_not_loaded", "ovr_locked_by_you", "ovr_locked_by_others",
 			"ovr_pending_commit", "ovr_out_of_date");
 	static final String CDO_UI = "com.humanfactor.emf.bindery.engine.cdo.ui";
 	static final String VELLUM_UI = "com.humanfactor.emf.bindery.engine.vellum.ui";
+	static final String EMFSTORE_UI = "com.humanfactor.emf.bindery.engine.emfstore.ui";
 	/** Drawings engines' UI bundles ship, by the bundles (04-icons.md, Engine icons and Action icons). */
-	static final Map<String, List<String>> ENGINE_DRAWINGS = Map.of("cdo", List.of(CDO_UI), "commit",
-			List.of(CDO_UI, VELLUM_UI), "rollback", List.of(CDO_UI), "vellum", List.of(VELLUM_UI), "update",
-			List.of(VELLUM_UI), "sync", List.of(VELLUM_UI), "checkout", List.of(VELLUM_UI), "share", List.of(VELLUM_UI));
+	static final Map<String, List<String>> ENGINE_DRAWINGS = Map.of("cdo", List.of(CDO_UI), "rollback",
+			List.of(CDO_UI), "vellum", List.of(VELLUM_UI), "checkout", List.of(VELLUM_UI, EMFSTORE_UI), "share",
+			List.of(VELLUM_UI, EMFSTORE_UI));
 
 	@TempDir
 	Path dir;
@@ -172,6 +174,7 @@ class EDocumentImagesTest {
 				case "isOpen", "isUpgradeNeeded" -> true;
 				case "isSaveNeeded", "isReadOnly" -> false;
 				case "getEngine" -> engine("xmi");
+				case "getSynchronization" -> null;
 				default -> throw new UnsupportedOperationException(method.getName());
 				});
 		ImageDescriptor base = light.get(EDocumentImages.XMI);
@@ -189,6 +192,7 @@ class EDocumentImagesTest {
 				case "isOpen" -> true;
 				case "isSaveNeeded", "isReadOnly", "isUpgradeNeeded" -> false;
 				case "getEngine" -> engine("locking");
+				case "getSynchronization" -> null;
 				default -> throw new UnsupportedOperationException(method.getName());
 				});
 		ImageDescriptor base = light.get(EDocumentImages.XMI);
@@ -212,6 +216,7 @@ class EDocumentImagesTest {
 				case "isOpen", "isUpgradeNeeded" -> true;
 				case "isSaveNeeded", "isReadOnly" -> false;
 				case "getEngine" -> engine("offline");
+				case "getSynchronization" -> null;
 				default -> throw new UnsupportedOperationException(method.getName());
 				});
 		ImageDescriptor base = light.get(EDocumentImages.XMI);
@@ -234,6 +239,7 @@ class EDocumentImagesTest {
 				case "isOpen", "isUpgradeNeeded" -> true;
 				case "isSaveNeeded", "isReadOnly" -> false;
 				case "getEngine" -> engine("offline");
+				case "getSynchronization" -> null;
 				default -> throw new UnsupportedOperationException(method.getName());
 				});
 		ImageDescriptor base = light.get(EDocumentImages.XMI);
@@ -248,6 +254,74 @@ class EDocumentImagesTest {
 				"Conflict outranks Out of date");
 		assertNotEquals(pixels(light.decorate(base, DocumentOverlay.OUT_OF_DATE)),
 				pixels(light.decorate(base, DocumentOverlay.CONFLICT)));
+	}
+
+	@Test
+	void off01_aDocumentWithALocalCopyShowsPendingCommitOutOfDateAndConflict() {
+		ImageDescriptor base = light.get(EDocumentImages.XMI);
+		Synced synced = new Synced();
+		assertSame(base, light.decorate(base, synced.document), "nothing pending, current, no conflicts");
+
+		synced.states.add("isCommitNeeded");
+		assertEquals(pixels(light.decorate(base, DocumentOverlay.PENDING_COMMIT)),
+				pixels(light.decorate(base, synced.document)));
+		synced.states.add("isOutOfDate");
+		assertEquals(pixels(light.decorate(light.decorate(base, DocumentOverlay.PENDING_COMMIT),
+				DocumentOverlay.OUT_OF_DATE)), pixels(light.decorate(base, synced.document)));
+		synced.states.add("hasConflicts");
+		assertEquals(pixels(light.decorate(light.decorate(base, DocumentOverlay.PENDING_COMMIT),
+				DocumentOverlay.CONFLICT)), pixels(light.decorate(base, synced.document)), "Conflict outranks Out of date");
+	}
+
+	@Test
+	void on09_aDocumentWithoutALocalCopyShowsNoneOfThemSoItsLocksStayVisible() {
+		ImageDescriptor base = light.get(EDocumentImages.XMI);
+		Synced online = new Synced();
+		online.localCopy = false;
+		online.states.addAll(Set.of("isCommitNeeded", "isOutOfDate", "hasConflicts"));
+		assertSame(base, light.decorate(base, online.document));
+
+		light.registerOverlayProvider("synced", d -> Set.of(DocumentOverlay.LOCKED_BY_YOU));
+		assertEquals(pixels(light.decorate(base, DocumentOverlay.LOCKED_BY_YOU)),
+				pixels(light.decorate(base, online.document)));
+	}
+
+	/** An open, writable, saved document on an engine with a server, and what its synchronization answers and runs. */
+	static final class Synced {
+		boolean localCopy = true;
+		/** The questions answered with true, by method name. */
+		final Set<String> states = new java.util.HashSet<>();
+		/** The actions run, by method name. */
+		final List<String> ran = new java.util.ArrayList<>();
+		com.humanfactor.emf.bindery.core.EDocumentException failure;
+		final com.humanfactor.emf.bindery.core.EDocumentSynchronization synchronization = proxy(
+				com.humanfactor.emf.bindery.core.EDocumentSynchronization.class, (proxy, method, args) -> {
+					if (method.getReturnType() == boolean.class) {
+						return "hasLocalCopy".equals(method.getName()) ? localCopy : states.contains(method.getName());
+					}
+					ran.add(method.getName());
+					if (failure != null) {
+						throw failure;
+					}
+					return null;
+				});
+		boolean open = true;
+		boolean readOnly;
+		boolean saveNeeded;
+		final EDocument document = proxy(EDocument.class, (proxy, method, args) -> switch (method.getName()) {
+		case "isOpen" -> open;
+		case "isReadOnly" -> readOnly;
+		case "isSaveNeeded" -> saveNeeded;
+		case "isUpgradeNeeded" -> false;
+		case "getEngine" -> engine("synced");
+		case "getSynchronization" -> synchronization;
+		default -> throw new UnsupportedOperationException(method.getName());
+		});
+
+		private static <T> T proxy(Class<T> type, java.lang.reflect.InvocationHandler handler) {
+			return type.cast(java.lang.reflect.Proxy.newProxyInstance(EDocument.class.getClassLoader(),
+					new Class<?>[] { type }, handler));
+		}
 	}
 
 	/** @return an engine stub with short ID {@code id} */

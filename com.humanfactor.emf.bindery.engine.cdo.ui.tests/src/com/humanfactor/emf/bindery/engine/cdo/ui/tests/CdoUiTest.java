@@ -36,13 +36,13 @@ import org.osgi.framework.Bundle;
 
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentEngine;
-import com.humanfactor.emf.bindery.engine.cdo.ui.CdoCommandHandler;
+import com.humanfactor.emf.bindery.engine.cdo.ui.CdoRollbackHandler;
 import com.humanfactor.emf.bindery.engine.cdo.ui.CdoOverlayProvider;
 import com.humanfactor.emf.bindery.ui.EDocumentEditor;
 import com.humanfactor.emf.bindery.ui.EDocumentImages;
 import com.humanfactor.emf.bindery.ui.EDocumentImages.DocumentOverlay;
 
-/** The CDO engine's UI (04-icons.md; ON-09's Commit and Rollback). */
+/** The CDO engine's UI (04-icons.md; ON-09's Rollback). */
 class CdoUiTest {
 
 	static final String BUNDLE = "com.humanfactor.emf.bindery.engine.cdo.ui";
@@ -69,7 +69,7 @@ class CdoUiTest {
 
 	@Test
 	void iconsAreShippedAtBothSizesInBothThemes() {
-		for (String name : List.of("cdo", "commit", "rollback")) {
+		for (String name : List.of("cdo", "rollback")) {
 			for (String folder : List.of("icons/", "icons/dark/")) {
 				for (String size : List.of("", "@2x")) {
 					assertNotNull(bundle().getEntry(folder + name + size + ".png"), folder + name + size);
@@ -97,72 +97,30 @@ class CdoUiTest {
 	}
 
 	@Test
-	void off01_anOfflineDocumentShowsPendingCommitOutOfDateAndConflict() {
-		// 02-engines.md, CDO engine, Offline mode; 04-icons.md, State overlays.
-		assertEquals(Set.of(), CdoOverlayProvider.overlays(true, false, false, false, false, false));
-		assertEquals(Set.of(DocumentOverlay.PENDING_COMMIT),
-				CdoOverlayProvider.overlays(true, false, false, true, false, false));
-		assertEquals(Set.of(DocumentOverlay.OUT_OF_DATE),
-				CdoOverlayProvider.overlays(true, false, false, false, true, false));
-		assertEquals(Set.of(DocumentOverlay.CONFLICT),
-				CdoOverlayProvider.overlays(true, false, false, false, false, true));
-		assertEquals(Set.of(DocumentOverlay.PENDING_COMMIT, DocumentOverlay.OUT_OF_DATE, DocumentOverlay.CONFLICT),
-				CdoOverlayProvider.overlays(true, false, false, true, true, true));
-		assertEquals(CdoOverlayProvider.offlineOverlays(true, true, false),
-				CdoOverlayProvider.overlays(true, false, false, true, true, false));
-	}
-
-	@Test
-	void anOnlineDocumentShowsOnlyItsLocks() {
-		// Online, Pending commit would repeat Unsaved and hide Locked by you; isOutOfDate() is never true (ON-03).
-		assertEquals(Set.of(), CdoOverlayProvider.overlays(false, false, false, true, true, true));
-		assertEquals(Set.of(DocumentOverlay.LOCKED_BY_YOU),
-				CdoOverlayProvider.overlays(false, true, false, true, false, false));
-		assertEquals(Set.of(DocumentOverlay.LOCKED_BY_OTHERS),
-				CdoOverlayProvider.overlays(false, true, true, true, false, false));
-	}
-
-	@Test
-	void conflictOutranksOutOfDate() {
-		// 04-icons.md, State overlays: of Conflict and Out of date, Conflict is drawn.
-		EDocumentImages images = new EDocumentImages(() -> false);
-		images.registerOverlayProvider("cdo", document -> CdoOverlayProvider.offlineOverlays(false, true, true));
-		ImageDescriptor base = images.get(EDocumentImages.PRODUCT);
-
-		byte[] both = pixels(images.decorate(base, stub("cdo")));
-		assertArrayEquals(pixels(images.decorate(base, DocumentOverlay.CONFLICT)), both);
-		assertFalse(Arrays.equals(pixels(images.decorate(base, DocumentOverlay.OUT_OF_DATE)), both));
-	}
-
-	@Test
 	void theOverlayProviderIgnoresOtherEnginesDocuments() {
 		assertEquals(Set.of(), new CdoOverlayProvider().getOverlays(stub()));
 	}
 
 	@Test
-	void on09_commitAndRollbackAreCommandsWithHandlersAndIcons() throws Exception {
+	void on09_rollbackIsACommandWithAHandlerAndAnIcon() throws Exception {
 		Map<String, IConfigurationElement> commands = elements("org.eclipse.ui.commands", "command");
-		assertTrue(commands.containsKey("com.humanfactor.emf.bindery.engine.cdo.ui.commit"));
 		assertTrue(commands.containsKey("com.humanfactor.emf.bindery.engine.cdo.ui.rollback"));
 		assertEquals("com.humanfactor.emf.bindery.ui.category",
-				commands.get("com.humanfactor.emf.bindery.engine.cdo.ui.commit").getAttribute("categoryId"));
+				commands.get("com.humanfactor.emf.bindery.engine.cdo.ui.rollback").getAttribute("categoryId"));
 
 		Map<String, IConfigurationElement> handlers = elements("org.eclipse.ui.handlers", "handler");
-		assertInstanceOf(CdoCommandHandler.Commit.class, handlers.get("com.humanfactor.emf.bindery.engine.cdo.ui.commit")
-				.createExecutableExtension("class"));
-		assertInstanceOf(CdoCommandHandler.Rollback.class,
+		assertInstanceOf(CdoRollbackHandler.class,
 				handlers.get("com.humanfactor.emf.bindery.engine.cdo.ui.rollback").createExecutableExtension("class"));
 
 		Map<String, IConfigurationElement> images = elements("org.eclipse.ui.commandImages", "image");
-		assertEquals("icons/commit.png", images.get("com.humanfactor.emf.bindery.engine.cdo.ui.commit").getAttribute("icon"));
 		assertEquals("icons/rollback.png",
 				images.get("com.humanfactor.emf.bindery.engine.cdo.ui.rollback").getAttribute("icon"));
 	}
 
 	@Test
-	void commandsAreForCdoDocumentsOnly() {
-		assertNull(CdoCommandHandler.document(null));
-		assertNull(CdoCommandHandler.document("not an editor"));
+	void rollbackIsForCdoDocumentsOnly() {
+		assertNull(CdoRollbackHandler.document(null));
+		assertNull(CdoRollbackHandler.document("not an editor"));
 		EDocumentEditor xmiEditor = new EDocumentEditor() {
 			@Override
 			public EDocument getDocument() {
@@ -173,12 +131,12 @@ class CdoUiTest {
 			public void setDocument(EDocument document) {
 			}
 		};
-		assertNull(CdoCommandHandler.document(xmiEditor));
+		assertNull(CdoRollbackHandler.document(xmiEditor));
 	}
 
 	@Test
 	void rollbackAsksByTheDocumentsDisplayName() {
-		String question = CdoCommandHandler.Rollback.question(stub());
+		String question = CdoRollbackHandler.question(stub());
 
 		assertEquals("Discard the uncommitted changes to Orders?", question);
 		assertFalse(question.contains("cdo:"), "the URI goes in Details, not the message");

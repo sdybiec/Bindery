@@ -984,7 +984,9 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			ServerConnection connection = ServerConnection.http(client);
 			EmfWorkspace workspace = user == null ? EmfWorkspace.of(connection)
 					: EmfWorkspace.of(connection, user, Clock.systemUTC());
-			return workspace.declaring(nsURI);
+			// The key policy says what a duplicate key means (SH-10), and VellumKeys checks it after the merge: Vellum
+			// would ask about each one, whatever the policy.
+			return workspace.declaring(nsURI).askingAboutDuplicatesIn(list -> false);
 		}
 	}
 

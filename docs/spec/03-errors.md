@@ -93,6 +93,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-705 | Different history | Error | Offline | Your local copy of {uri} isn't a copy of what {server} holds. Nothing was sent. | Save On... a local file to keep your changes, then open the document from {server} again |
 | EDOC-706 | Not shared | Error | Offline | {uri} isn't on {server} yet. Nothing was sent. | Share it, then commit |
 | EDOC-707 | Busy | Error | Offline | {uri} is being synced by another user. Your changes were not sent. | Retry |
+| EDOC-708 | Duplicate key | Error | Shared | {uri} has {count} {count:element/elements} with a key already in use. Nothing was sent. | Change the key, or choose which to keep, then commit |
 
 ## Moving between engines (8xx)
 

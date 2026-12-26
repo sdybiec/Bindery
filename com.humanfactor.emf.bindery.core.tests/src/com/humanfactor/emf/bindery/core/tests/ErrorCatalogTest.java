@@ -71,7 +71,14 @@ class ErrorCatalogTest {
 			assertEquals(engines, error.getEngineIds(), code);
 			assertEquals(spec.get("message").getAsString(), EDocumentMessages.messageTemplate(error), code);
 			assertEquals(spec.get("recovery").getAsString(), EDocumentMessages.recoveryTemplate(error), code);
+			assertEquals(spec.get("retryable").getAsBoolean(), error.isRetryable(), code);
 		}
+	}
+
+	@Test
+	void spi07_tryingAgainCanHelpWhenTheServerOrOtherUsersStoodInTheWay() {
+		assertEquals(List.of("EDOC-601", "EDOC-603", "EDOC-703", "EDOC-707"), Stream.of(EDocumentError.values())
+				.filter(EDocumentError::isRetryable).map(EDocumentError::getCode).toList());
 	}
 
 	@Test

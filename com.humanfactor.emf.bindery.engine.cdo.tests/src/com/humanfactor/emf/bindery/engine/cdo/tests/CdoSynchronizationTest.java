@@ -19,7 +19,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.emf.cdo.util.CDOUtil;
 import org.eclipse.emf.cdo.view.CDOView;
-import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -30,7 +29,6 @@ import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
 import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
-import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.tests.contract.ContractModel;
 import com.humanfactor.emf.bindery.core.tests.contract.SynchronizationContract;
 import com.humanfactor.emf.bindery.engine.cdo.CdoDocument;
@@ -116,33 +114,13 @@ class CdoSynchronizationTest extends SynchronizationContract {
 	}
 
 	@Override
-	protected Synchronization synchronization(EDocument document) {
+	protected void update(EDocument document) throws Exception {
+		super.update(document);
 		CdoDocument cdo = (CdoDocument) document;
-		return new Synchronization() {
-			@Override
-			public boolean isCommitNeeded() {
-				return cdo.isCommitNeeded();
-			}
-
-			@Override
-			public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
-				cdo.commit(options, monitor);
-			}
-
-			@Override
-			public void update(Map<String, ?> options, Monitor monitor) throws EDocumentException {
-				cdo.update(options, monitor);
-				if (!cdo.isOffline()) {
-					// Other users' commits reach an online document by themselves, a moment later.
-					CDOView view = CDOUtil.getCDOObject(cdo.getRoot()).cdoView();
-					assertTrue(view.waitForUpdate(server.lastCommit("repo"), 10_000), "the server's commits arrive");
-				}
-			}
-
-			@Override
-			public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
-				cdo.sync(options, monitor);
-			}
-		};
+		if (!cdo.isOffline()) {
+			// Other users' commits reach an online document by themselves, a moment later.
+			CDOView view = CDOUtil.getCDOObject(cdo.getRoot()).cdoView();
+			assertTrue(view.waitForUpdate(server.lastCommit("repo"), 10_000), "the server's commits arrive");
+		}
 	}
 }

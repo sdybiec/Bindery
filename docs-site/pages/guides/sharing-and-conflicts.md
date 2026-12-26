@@ -16,13 +16,14 @@ CDO's offline mode is turned on per document with `CdoDocumentEngine.OPTION_OFFL
 
 ## Commit, Update and Sync
 
-The engine-specific actions are methods of each engine's document class, so cast to `VellumDocument`, `EmfStoreDocument` or `CdoDocument`. Each takes an options map and a monitor:
+`EDocument.getSynchronization()` returns an `EDocumentSynchronization` with these actions, so your code doesn't name an engine. It is `null` on an engine without a server, such as XMI. Each action takes an options map and a monitor:
 
 <!-- source: examples/com.humanfactor.emf.bindery.examples.showcase.tests/src/com/humanfactor/emf/bindery/examples/showcase/tests/GuideTourTest.java#vellum-commit -->
 ```java
 shared.save(Map.of(), monitor); // keeps the change on this computer; works offline
-if (shared instanceof VellumDocument vellumDocument && vellumDocument.isCommitNeeded()) {
-    vellumDocument.commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Rename the library"), monitor);
+EDocumentSynchronization synchronization = shared.getSynchronization(); // null on XMI
+if (synchronization != null && synchronization.isCommitNeeded()) {
+    synchronization.commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Rename the library"), monitor);
 }
 ```
 
@@ -34,7 +35,7 @@ if (shared instanceof VellumDocument vellumDocument && vellumDocument.isCommitNe
 | Share | `share(options, monitor)` | Publishes a document that exists only locally. `isShared()` says whether it has been. |
 | Checkout | `checkout(uri, options, monitor)` on the engine | Copies a document from the server into the local workspace and opens it. A local copy already there is replaced after asking ([EDOC-103](../reference/errors.md#edoc-103)). |
 
-`isCommitNeeded()` says whether the document has changes the server hasn't received. Commit, Update and Sync of a document that was never shared fail with [EDOC-706](../reference/errors.md#edoc-706); a server that can't be reached fails them with [EDOC-601](../reference/errors.md#edoc-601), and the local copy is unchanged. On Vellum, a copy opened offline is checked against the server's history before the first Commit, Update or Sync sends anything, and a copy from another history fails with [EDOC-705](../reference/errors.md#edoc-705).
+`isCommitNeeded()` says whether the document has changes the server hasn't received, `isOutOfDate()` whether the engine knows of newer ones on the server, and `hasConflicts()` whether there are conflicts to resolve; none of them asks the server. Commit, Update and Sync of a document that was never shared fail with [EDOC-706](../reference/errors.md#edoc-706); a server that can't be reached fails them with [EDOC-601](../reference/errors.md#edoc-601), and the local copy is unchanged. On Vellum, a copy opened offline is checked against the server's history before the first Commit, Update or Sync sends anything, and a copy from another history fails with [EDOC-705](../reference/errors.md#edoc-705).
 
 On an online CDO document, Commit is the same as Save, `update` does nothing and `sync` commits, since other users' commits arrive on their own. `rollback()` discards every uncommitted change.
 

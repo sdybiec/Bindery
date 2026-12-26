@@ -169,6 +169,8 @@ An offline sharable engine lets users keep working while disconnected and reconc
 | Update | Brings the server's newer changes into the local copy |
 | Sync | Runs Update, then Commit |
 
+**Shared interface.** `EDocument.getSynchronization()` returns an `EDocumentSynchronization`, so an application offers these actions without naming an engine. It is null for an engine without a server, such as XMI. It has `share`, `commit`, `update` and `sync`, each taking an options map and a monitor, and four questions answered without asking the server: `isShared()`, `isCommitNeeded()`, `isOutOfDate()` and `hasConflicts()`. Each engine's document class implements it and returns itself. An online CDO document has one too: it is always shared and never out of date, Commit and Share save it, Update does nothing, and Sync commits. Checkout opens a document, so it stays on the engine. The browser API has no such interface yet.
+
 **Several users at once.** These rules hold on every engine with these actions, so an application needs no retry loop of its own and can change engines:
 
 - **Waiting.** When another user is syncing or commits first, Sync waits or tries again until a time limit, 30 seconds by default, which `EDocument.OPTION_SYNC_TIMEOUT` sets for one Sync or, given to Open, for the document.

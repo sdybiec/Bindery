@@ -62,6 +62,7 @@ import com.humanfactor.emf.bindery.core.EDocumentListeners;
 import com.humanfactor.emf.bindery.core.EDocumentKeyConflict;
 import com.humanfactor.emf.bindery.core.EDocumentObjectState;
 import com.humanfactor.emf.bindery.core.EDocumentStackOperation;
+import com.humanfactor.emf.bindery.core.EDocumentSynchronization;
 import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
 import com.humanfactor.emf.upgrade.MigrationCancelledException;
 import com.humanfactor.emf.upgrade.NewerVersionException;
@@ -91,7 +92,7 @@ import com.humanfactor.emf.repository.operation.CreateDeleteOperation;
  * client handle, with a local copy in the engine's workspace. Save writes the local copy and commits nothing;
  * {@link #commit}, {@link #update} and {@link #sync} are the actions beyond NOSSC (OFF-01).
  */
-public final class VellumDocument implements EDocument {
+public final class VellumDocument implements EDocument, EDocumentSynchronization {
 
 	/** The waits between Sync's tries start short, since a lock is held for milliseconds, and double up to a limit. */
 	private static final Duration SYNC_MIN_WAIT = Duration.ofMillis(5);
@@ -316,6 +317,7 @@ public final class VellumDocument implements EDocument {
 	 * The Pending commit overlay (04-icons.md): true while the local copy holds changes the server hasn't
 	 * received, saved or not. Answers from the local copy, without asking the server.
 	 */
+	@Override
 	public boolean isCommitNeeded() {
 		return open && !handle.space().pendingOperations().isEmpty();
 	}
@@ -326,6 +328,7 @@ public final class VellumDocument implements EDocument {
 	 * its project can tell, while connected (02-engines.md, Vellum engine, Change notification); answers without
 	 * asking the server.
 	 */
+	@Override
 	public boolean isOutOfDate() {
 		VersionId latest = announced;
 		return open && !past && latest != null && handle.isShared() && !latest.equals(handle.baseVersion());
@@ -336,6 +339,7 @@ public final class VellumDocument implements EDocument {
 	 * conflicts are resolved (SH-09) or another Commit, Update or Sync clears them, and while there are duplicates to
 	 * decide (SH-10).
 	 */
+	@Override
 	public boolean hasConflicts() {
 		return open && (!conflicts.isEmpty() || !keyConflicts().isEmpty());
 	}
@@ -344,6 +348,7 @@ public final class VellumDocument implements EDocument {
 	 * Whether the server holds the document's project: false for a document New made without sharing until
 	 * {@link #share} (02-engines.md, Vellum engine, Checkout and Share). Answers without asking the server.
 	 */
+	@Override
 	public boolean isShared() {
 		return handle.isShared();
 	}
@@ -358,6 +363,7 @@ public final class VellumDocument implements EDocument {
 	 *                            EDOC-601 or EDOC-603 if the server can't be used; EDOC-401 otherwise. The document
 	 *                            stays local, with its changes, in every case.
 	 */
+	@Override
 	public void share(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		if (handle.isShared()) {
@@ -512,6 +518,7 @@ public final class VellumDocument implements EDocument {
 	 *                            EDOC-502, EDOC-503, EDOC-601 or EDOC-603; EDOC-401 otherwise. The changes stay
 	 *                            pending in every case.
 	 */
+	@Override
 	public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		checkShared();
@@ -561,6 +568,7 @@ public final class VellumDocument implements EDocument {
 	 * @throws EDocumentException EDOC-702 on conflicts; EDOC-706 if the document was never shared; EDOC-705,
 	 *                            EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603; EDOC-301 otherwise
 	 */
+	@Override
 	public void update(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkOpen();
 		if (past) {
@@ -620,6 +628,7 @@ public final class VellumDocument implements EDocument {
 	 *                            duplicate key the policy doesn't let through before anything is merged; EDOC-707 if another user still held
 	 *                            the project, or EDOC-703 if others kept committing first; otherwise as {@link #commit}
 	 */
+	@Override
 	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		checkShared();
@@ -833,6 +842,12 @@ public final class VellumDocument implements EDocument {
 		forgetStates();
 		conflicts = List.of();
 		keysToDecide = false;
+	}
+
+	/** Share, Commit, Update and Sync (OFF-01): this document itself. */
+	@Override
+	public EDocumentSynchronization getSynchronization() {
+		return this;
 	}
 
 	/** Conflicts (SH-09), from the last Update or Sync that met them. */

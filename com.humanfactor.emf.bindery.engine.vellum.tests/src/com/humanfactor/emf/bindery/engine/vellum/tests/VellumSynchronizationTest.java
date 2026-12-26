@@ -41,7 +41,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 
-import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -56,7 +55,6 @@ import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.tests.contract.SynchronizationContract;
-import com.humanfactor.emf.bindery.engine.vellum.VellumDocument;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocumentEngine;
 import com.humanfactor.emf.repository.api.LockToken;
 import com.humanfactor.emf.repository.launch.ServerLauncher;
@@ -243,32 +241,6 @@ class VellumSynchronizationTest extends SynchronizationContract {
 	protected boolean breakNextUpdate(EDocumentEngine engine) {
 		connections.get(engine).refuse = "/update";
 		return true;
-	}
-
-	@Override
-	protected Synchronization synchronization(EDocument document) {
-		VellumDocument vellum = (VellumDocument) document;
-		return new Synchronization() {
-			@Override
-			public boolean isCommitNeeded() {
-				return vellum.isCommitNeeded();
-			}
-
-			@Override
-			public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
-				vellum.commit(options, monitor);
-			}
-
-			@Override
-			public void update(Map<String, ?> options, Monitor monitor) throws EDocumentException {
-				vellum.update(options, monitor);
-			}
-
-			@Override
-			public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
-				vellum.sync(options, monitor);
-			}
-		};
 	}
 
 	/**

@@ -121,6 +121,7 @@ import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.EDocumentListeners;
 import com.humanfactor.emf.bindery.core.EDocumentObjectState;
+import com.humanfactor.emf.bindery.core.EDocumentSynchronization;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
 import com.humanfactor.emf.upgrade.MigrationCancelledException;
@@ -131,7 +132,7 @@ import com.humanfactor.emf.upgrade.NewerVersionException;
  * or in a view when opened read-only. Save commits the transaction (ON-09); {@link #commit} is the same action, and
  * {@link #rollback} discards every uncommitted change.
  */
-public final class CdoDocument implements EDocument {
+public final class CdoDocument implements EDocument, EDocumentSynchronization {
 
 	private final CdoDocumentEngine engine;
 	private CdoAddress address;
@@ -531,6 +532,7 @@ public final class CdoDocument implements EDocument {
 	 *                            (SH-10); EDOC-501, EDOC-601 or EDOC-603 if the server can't be used; and as
 	 *                            {@link #save}
 	 */
+	@Override
 	public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		if (offline != null) {
 			checkOpen();
@@ -555,6 +557,7 @@ public final class CdoDocument implements EDocument {
 	 *                            merge left duplicate keys to decide (SH-10), with the changes merged; EDOC-501,
 	 *                            EDOC-601 or EDOC-603 if the server can't be used; and as {@link #save}
 	 */
+	@Override
 	public void update(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkOpen();
 		if (offline != null) {
@@ -563,6 +566,7 @@ public final class CdoDocument implements EDocument {
 	}
 
 	/** Sync (OFF-01): {@link #update}, then {@link #commit}. Online, the same as Commit. */
+	@Override
 	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		update(options, monitor);
 		commit(options, monitor);
@@ -571,16 +575,19 @@ public final class CdoDocument implements EDocument {
 	/**
 	 * Share (OFF-01): a document created offline is in the local copy, and Commit publishes it, so this commits.
 	 */
+	@Override
 	public void share(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		commit(options, monitor);
 	}
 
 	/** @return true: a CDO document is in a repository on the server, even one created offline and not committed */
+	@Override
 	public boolean isShared() {
 		return true;
 	}
 
 	/** @return whether there are changes the server doesn't have: saved or unsaved, in offline mode (OFF-01) */
+	@Override
 	public boolean isCommitNeeded() {
 		if (offline != null) {
 			return open && !readOnly && (isSaveNeeded() || offline.isCommitNeeded());
@@ -592,11 +599,13 @@ public final class CdoDocument implements EDocument {
 	 * @return whether the server has commits the local copy hasn't taken, in offline mode; never online, where
 	 *         other users' commits arrive as they happen (ON-03)
 	 */
+	@Override
 	public boolean isOutOfDate() {
 		return open && offline != null && offline.isOutOfDate();
 	}
 
 	/** @return whether the last Update, commit or merge left conflicts to resolve (SH-09) */
+	@Override
 	public boolean hasConflicts() {
 		return open && (!getConflicts().getConflicts().isEmpty() || !keyConflicts().isEmpty());
 	}
@@ -759,6 +768,12 @@ public final class CdoDocument implements EDocument {
 	@Override
 	public EDocumentLocks getLocks() {
 		return offline == null ? locks : null; // locks belong to the online mode
+	}
+
+	/** Share, Commit, Update and Sync (OFF-01): this document itself. */
+	@Override
+	public EDocumentSynchronization getSynchronization() {
+		return this;
 	}
 
 	/** Conflicts (SH-09), from commits and from merges (ON-06). */

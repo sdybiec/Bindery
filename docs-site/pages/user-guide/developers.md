@@ -58,7 +58,7 @@ More: [Your first document](../getting-started/first-document.md); [Documents an
 | **`OPTION_WARNING_HANDLER`** | Answer warnings, such as replacing an existing target or upgrading. Default cancels. |
 | **`OPTION_CREDENTIAL_PROVIDER`** | Supply shared server credentials; use secure storage only with consent (SH-07). |
 | **`OPTION_EDITING_DOMAIN_FACTORY`** | Use a custom editing domain and command stack conforming to the SPI; supply one stack per document (SPI-06). |
-| **`getLocks()`, `getHistory()`, `getBranches()`, `getQueries()`, `getConflicts()`** | Check for null before using optional capabilities. Expose UI only where the engine supports the feature. |
+| **`getLocks()`, `getHistory()`, `getBranches()`, `getQueries()`, `getConflicts()`, `getSynchronization()`** | Check for null before using optional capabilities. Expose UI only where the engine supports the feature. |
 
 ### Package your product
 

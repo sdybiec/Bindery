@@ -47,6 +47,7 @@ import com.humanfactor.emf.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
+import com.humanfactor.emf.bindery.core.EDocumentSynchronization;
 import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocument;
@@ -256,8 +257,9 @@ class GuideTourTest {
 
 			// docs:start vellum-commit
 			shared.save(Map.of(), monitor); // keeps the change on this computer; works offline
-			if (shared instanceof VellumDocument vellumDocument && vellumDocument.isCommitNeeded()) {
-				vellumDocument.commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Rename the library"), monitor);
+			EDocumentSynchronization synchronization = shared.getSynchronization(); // null on XMI
+			if (synchronization != null && synchronization.isCommitNeeded()) {
+				synchronization.commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Rename the library"), monitor);
 			}
 			// docs:end vellum-commit
 			assertFalse(((VellumDocument) shared).isCommitNeeded());

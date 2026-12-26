@@ -23,7 +23,6 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.core.runtime.NullProgressMonitor;
-import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
@@ -53,7 +52,6 @@ import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.tests.contract.SynchronizationContract;
-import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocument;
 import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
 
 /**
@@ -215,31 +213,5 @@ class EmfStoreSynchronizationTest extends SynchronizationContract {
 					}
 					return result;
 				}));
-	}
-
-	@Override
-	protected Synchronization synchronization(EDocument document) {
-		EmfStoreDocument emfstore = (EmfStoreDocument) document;
-		return new Synchronization() {
-			@Override
-			public boolean isCommitNeeded() {
-				return emfstore.isCommitNeeded();
-			}
-
-			@Override
-			public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
-				emfstore.commit(options, monitor);
-			}
-
-			@Override
-			public void update(Map<String, ?> options, Monitor monitor) throws EDocumentException {
-				emfstore.update(options, monitor);
-			}
-
-			@Override
-			public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
-				emfstore.sync(options, monitor);
-			}
-		};
 	}
 }

@@ -1,6 +1,6 @@
 # Error catalog (SPI-07)
 
-Every engine reports persistence failures with the 48 codes below, so applications handle the same situation the same way on any engine. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
+Every engine reports persistence failures with the 49 codes below, so applications handle the same situation the same way on any engine. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
 
 ## Rules for every error
 
@@ -8,6 +8,7 @@ Every engine reports persistence failures with the 48 codes below, so applicatio
 - **Same situation, same code.** Engines translate their own exceptions into catalog codes. The original exception travels as the cause, never as the message.
 - **Structured detail.** Each error carries its code, severity, document URI, engine, message, cause, and the recovery actions on offer, wrapped in an EMF `Diagnostic`.
 - **Localizable messages.** Message templates are externalized, and values fill the `{placeholders}`. A word that depends on a number names both forms after the number's placeholder, singular first: `{count:reference/references}` reads "reference" when `count` is 1 and "references" otherwise.
+- **Trying again.** The same situation can pass by itself, so trying again can succeed after EDOC-601, EDOC-603, EDOC-703 and EDOC-707: the server or other users stood in the way, not the document. `EDocumentError.isRetryable()` says so, for an application that offers Try Again. After EDOC-703 from Commit, that means Sync, or Update and then Commit, because the same Commit is refused again. Any other code needs something to change first, even where its recovery is Retry, and EDOC-604 lasts until the operator ends it.
 - **Severity.** Error stops the action. Warning lets the action continue after the user agrees. Info only reports.
 - **Answering warnings.** The caller passes a warning handler with the action. When an engine meets a warning, it calls the handler with the warning's diagnostic before changing anything, and the handler answers Continue or Cancel. Continue carries on with the action; Cancel stops it, changes nothing, and the action fails with the warning's code. Without a handler, every warning cancels. Other recoveries, such as Reload, Save As..., or choosing another name, are separate actions the caller takes after Cancel. Errors and info never reach the handler.
 

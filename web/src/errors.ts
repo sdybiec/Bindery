@@ -77,6 +77,8 @@ export interface EDocumentErrorInfo {
   /** The recovery template: the action that gets the user going again. */
   readonly recovery: string;
   readonly placeholders: readonly string[];
+  /** Whether trying again can succeed although nothing changes in the document (03-errors.md, Trying again). */
+  readonly retryable: boolean;
 }
 
 /** The catalog version errors.json carries. */
@@ -97,6 +99,7 @@ export const EDocumentError = {
     message: "{uri} was not found.",
     recovery: "Choose another document",
     placeholders: ["uri"],
+    retryable: false,
   },
   INVALID_URI: {
     code: "EDOC-102",
@@ -108,6 +111,7 @@ export const EDocumentError = {
     message: "{uri} is not a valid {engine} document address.",
     recovery: "Correct the address",
     placeholders: ["engine", "uri"],
+    retryable: false,
   },
   ALREADY_EXISTS: {
     code: "EDOC-103",
@@ -119,6 +123,7 @@ export const EDocumentError = {
     message: "A document already exists at {uri}.",
     recovery: "Replace it, or choose another name",
     placeholders: ["uri"],
+    retryable: false,
   },
   NO_ENGINE_FOR_SCHEME: {
     code: "EDOC-104",
@@ -130,6 +135,7 @@ export const EDocumentError = {
     message: "No persistence engine is configured for {scheme} addresses.",
     recovery: "Install or configure the engine",
     placeholders: ["scheme"],
+    retryable: false,
   },
   ALREADY_OPEN: {
     code: "EDOC-105",
@@ -141,6 +147,7 @@ export const EDocumentError = {
     message: "{uri} is already open.",
     recovery: "Switch to the open editor",
     placeholders: ["uri"],
+    retryable: false,
   },
   BRANCH_NOT_FOUND: {
     code: "EDOC-106",
@@ -152,6 +159,7 @@ export const EDocumentError = {
     message: "Branch {branch} of {uri} was not found.",
     recovery: "Choose another branch",
     placeholders: ["branch", "uri"],
+    retryable: false,
   },
   BRANCH_EXISTS: {
     code: "EDOC-107",
@@ -163,6 +171,7 @@ export const EDocumentError = {
     message: "{uri} already has a branch named {branch}.",
     recovery: "Choose another name",
     placeholders: ["branch", "uri"],
+    retryable: false,
   },
   NO_LOCAL_COPY: {
     code: "EDOC-108",
@@ -174,6 +183,7 @@ export const EDocumentError = {
     message: "There's no local copy of {uri}.",
     recovery: "Check it out from {server}",
     placeholders: ["server", "uri"],
+    retryable: false,
   },
   OFFLINE_UNAVAILABLE: {
     code: "EDOC-109",
@@ -185,6 +195,7 @@ export const EDocumentError = {
     message: "{uri} can't be opened offline.",
     recovery: "Open it online, or ask {server}'s administrator to set it up for offline work",
     placeholders: ["server", "uri"],
+    retryable: false,
   },
   DELETE_DOCUMENT: {
     code: "EDOC-110",
@@ -196,6 +207,7 @@ export const EDocumentError = {
     message: "{uri} will be deleted from {server} for everyone. This can't be undone.",
     recovery: "Delete it, or cancel",
     placeholders: ["server", "uri"],
+    retryable: false,
   },
   NOT_DELETED: {
     code: "EDOC-111",
@@ -207,6 +219,7 @@ export const EDocumentError = {
     message: "{uri} could not be deleted: {detail}.",
     recovery: "Fix the cause, then delete it again",
     placeholders: ["detail", "uri"],
+    retryable: false,
   },
   UNKNOWN_CONTENT_TYPE: {
     code: "EDOC-201",
@@ -218,6 +231,7 @@ export const EDocumentError = {
     message: "{uri} uses metamodel {nsUri}, which is not installed.",
     recovery: "Install the metamodel",
     placeholders: ["nsUri", "uri"],
+    retryable: false,
   },
   UPGRADE_NEEDED: {
     code: "EDOC-202",
@@ -229,6 +243,7 @@ export const EDocumentError = {
     message: "{uri} uses version {from} of its metamodel. The current version is {to}.",
     recovery: "Upgrade, or open the upgraded version read-only",
     placeholders: ["from", "to", "uri"],
+    retryable: false,
   },
   UPGRADE_FAILED: {
     code: "EDOC-203",
@@ -240,6 +255,7 @@ export const EDocumentError = {
     message: "Upgrading {uri} from {from} to {to} failed: {detail}.",
     recovery: "Report the failure; the document was not changed",
     placeholders: ["detail", "from", "to", "uri"],
+    retryable: false,
   },
   NEWER_VERSION: {
     code: "EDOC-204",
@@ -251,6 +267,7 @@ export const EDocumentError = {
     message: "{uri} uses version {version}, newer than this application supports.",
     recovery: "Update the application",
     placeholders: ["uri", "version"],
+    retryable: false,
   },
   CHANGES_NOT_CARRIED: {
     code: "EDOC-206",
@@ -262,6 +279,7 @@ export const EDocumentError = {
     message: "Your uncommitted changes to {uri} can't move to version {to} of its metamodel: {detail}.",
     recovery: "Open your copy read-only and Save As... to keep them, or cancel",
     placeholders: ["detail", "to", "uri"],
+    retryable: false,
   },
   UNREADABLE: {
     code: "EDOC-301",
@@ -273,6 +291,7 @@ export const EDocumentError = {
     message: "{uri} could not be read: {detail}.",
     recovery: "Restore an earlier copy or version",
     placeholders: ["detail", "uri"],
+    retryable: false,
   },
   MISSING_ROOT: {
     code: "EDOC-302",
@@ -284,6 +303,7 @@ export const EDocumentError = {
     message: "{uri} has no root element.",
     recovery: "Restore an earlier copy or version",
     placeholders: ["uri"],
+    retryable: false,
   },
   UNRESOLVED_REFERENCES: {
     code: "EDOC-303",
@@ -295,6 +315,7 @@ export const EDocumentError = {
     message: "{count} {count:reference/references} in {uri} could not be resolved.",
     recovery: "Open anyway, or cancel",
     placeholders: ["count", "uri"],
+    retryable: false,
   },
   MISSING_PARTITION: {
     code: "EDOC-304",
@@ -306,6 +327,7 @@ export const EDocumentError = {
     message: "Partition {partition} of {uri} is missing.",
     recovery: "Restore the partition file",
     placeholders: ["partition", "uri"],
+    retryable: false,
   },
   MISSING_ATTACHMENT: {
     code: "EDOC-305",
@@ -317,6 +339,7 @@ export const EDocumentError = {
     message: "Attachment {name} of {uri} is missing.",
     recovery: "Restore the content, or replace the attachment",
     placeholders: ["name", "uri"],
+    retryable: false,
   },
   QUERY_FAILED: {
     code: "EDOC-306",
@@ -328,6 +351,7 @@ export const EDocumentError = {
     message: "A query on {uri} could not run: {detail}.",
     recovery: "Correct the query",
     placeholders: ["detail", "uri"],
+    retryable: false,
   },
   ELEMENT_UNLOADED: {
     code: "EDOC-307",
@@ -339,6 +363,7 @@ export const EDocumentError = {
     message: "The change to {element} in {uri} wasn't made, because it was unloaded to save memory.",
     recovery: "Make the change again",
     placeholders: ["element", "uri"],
+    retryable: false,
   },
   SAVE_FAILED: {
     code: "EDOC-401",
@@ -350,6 +375,7 @@ export const EDocumentError = {
     message: "{uri} could not be saved: {detail}.",
     recovery: "Retry, or Save On... another location",
     placeholders: ["detail", "uri"],
+    retryable: false,
   },
   READ_ONLY: {
     code: "EDOC-402",
@@ -361,6 +387,7 @@ export const EDocumentError = {
     message: "{uri} is read-only.",
     recovery: "Save As... a new document",
     placeholders: ["uri"],
+    retryable: false,
   },
   CHANGED_ELSEWHERE: {
     code: "EDOC-403",
@@ -372,6 +399,7 @@ export const EDocumentError = {
     message: "{uri} changed on disk after it was opened.",
     recovery: "Overwrite, reload, or Save As...",
     placeholders: ["uri"],
+    retryable: false,
   },
   ATTACHMENT_NOT_SAVED: {
     code: "EDOC-404",
@@ -383,6 +411,7 @@ export const EDocumentError = {
     message: "Attachment {name} could not be stored with {uri}.",
     recovery: "Retry, or remove the attachment",
     placeholders: ["name", "uri"],
+    retryable: false,
   },
   INVALID_MODEL: {
     code: "EDOC-405",
@@ -394,6 +423,7 @@ export const EDocumentError = {
     message: "{uri} has {count} validation {count:error/errors} and was not saved.",
     recovery: "Fix the errors, then save",
     placeholders: ["count", "uri"],
+    retryable: false,
   },
   CONTENT_NOT_REMOVED: {
     code: "EDOC-406",
@@ -405,6 +435,7 @@ export const EDocumentError = {
     message: "{count} unused {count:attachment/attachments} of {uri} could not be removed.",
     recovery: "Retry",
     placeholders: ["count", "uri"],
+    retryable: false,
   },
   SIGN_IN_NEEDED: {
     code: "EDOC-501",
@@ -416,6 +447,7 @@ export const EDocumentError = {
     message: "Sign in to {server} to use {uri}.",
     recovery: "Sign in",
     placeholders: ["server", "uri"],
+    retryable: false,
   },
   ACCESS_DENIED: {
     code: "EDOC-502",
@@ -427,6 +459,7 @@ export const EDocumentError = {
     message: "You don't have {permission} access to {uri}.",
     recovery: "Request access",
     placeholders: ["permission", "uri"],
+    retryable: false,
   },
   SESSION_EXPIRED: {
     code: "EDOC-503",
@@ -438,6 +471,7 @@ export const EDocumentError = {
     message: "Your session on {server} has expired.",
     recovery: "Sign in again",
     placeholders: ["server"],
+    retryable: false,
   },
   LAST_ADMINISTRATOR: {
     code: "EDOC-504",
@@ -449,6 +483,7 @@ export const EDocumentError = {
     message: "{user} is the only administrator of {uri}.",
     recovery: "Make someone else an administrator first",
     placeholders: ["uri", "user"],
+    retryable: false,
   },
   UNKNOWN_USER: {
     code: "EDOC-505",
@@ -460,6 +495,7 @@ export const EDocumentError = {
     message: "{server} has no user named {user}.",
     recovery: "Check the name, or ask {server}'s administrator to add the user",
     placeholders: ["server", "user"],
+    retryable: false,
   },
   ACCESS_NOT_CHANGED: {
     code: "EDOC-506",
@@ -471,6 +507,7 @@ export const EDocumentError = {
     message: "{user}'s access to {uri} could not be changed: {detail}.",
     recovery: "Fix the cause, then try again",
     placeholders: ["detail", "uri", "user"],
+    retryable: false,
   },
   SERVER_UNREACHABLE: {
     code: "EDOC-601",
@@ -482,6 +519,7 @@ export const EDocumentError = {
     message: "{server} can't be reached.",
     recovery: "Retry; on offline engines, keep working locally",
     placeholders: ["server"],
+    retryable: true,
   },
   CONNECTION_LOST: {
     code: "EDOC-602",
@@ -493,6 +531,7 @@ export const EDocumentError = {
     message: "The connection to {server} was lost. Your uncommitted changes are still open.",
     recovery: "Reconnect, or Save On... a local file",
     placeholders: ["server"],
+    retryable: false,
   },
   TIMED_OUT: {
     code: "EDOC-603",
@@ -504,6 +543,7 @@ export const EDocumentError = {
     message: "{server} did not respond in {seconds} seconds.",
     recovery: "Retry",
     placeholders: ["seconds", "server"],
+    retryable: true,
   },
   IN_MAINTENANCE: {
     code: "EDOC-604",
@@ -515,6 +555,7 @@ export const EDocumentError = {
     message: "{server} isn't accepting changes to {uri} right now: {detail}.",
     recovery: "Try again later; changes in a local copy are kept",
     placeholders: ["detail", "server", "uri"],
+    retryable: false,
   },
   COMMIT_REFUSED: {
     code: "EDOC-701",
@@ -526,6 +567,7 @@ export const EDocumentError = {
     message: "Your changes to {uri} conflict with changes committed by {user}.",
     recovery: "Roll back, or reload and reapply",
     placeholders: ["uri", "user"],
+    retryable: false,
   },
   MERGE_NEEDED: {
     code: "EDOC-702",
@@ -537,6 +579,7 @@ export const EDocumentError = {
     message: "Update found {count} {count:conflict/conflicts} in {uri}.",
     recovery: "Resolve the conflicts, then commit",
     placeholders: ["count", "uri"],
+    retryable: false,
   },
   OUT_OF_DATE: {
     code: "EDOC-703",
@@ -548,6 +591,7 @@ export const EDocumentError = {
     message: "{uri} is behind the server.",
     recovery: "Update, then commit",
     placeholders: ["uri"],
+    retryable: true,
   },
   LOCKED: {
     code: "EDOC-704",
@@ -559,6 +603,7 @@ export const EDocumentError = {
     message: "{element} in {uri} is locked by {user}.",
     recovery: "Wait, or ask {user} to release it",
     placeholders: ["element", "uri", "user"],
+    retryable: false,
   },
   DIFFERENT_HISTORY: {
     code: "EDOC-705",
@@ -570,6 +615,7 @@ export const EDocumentError = {
     message: "Your local copy of {uri} isn't a copy of what {server} holds. Nothing was sent.",
     recovery: "Save On... a local file to keep your changes, then open the document from {server} again",
     placeholders: ["server", "uri"],
+    retryable: false,
   },
   NOT_SHARED: {
     code: "EDOC-706",
@@ -581,6 +627,7 @@ export const EDocumentError = {
     message: "{uri} isn't on {server} yet. Nothing was sent.",
     recovery: "Share it, then commit",
     placeholders: ["server", "uri"],
+    retryable: false,
   },
   BUSY: {
     code: "EDOC-707",
@@ -592,6 +639,7 @@ export const EDocumentError = {
     message: "{uri} is being synced by another user. Your changes were not sent.",
     recovery: "Retry",
     placeholders: ["uri"],
+    retryable: true,
   },
   DUPLICATE_KEY: {
     code: "EDOC-708",
@@ -603,6 +651,7 @@ export const EDocumentError = {
     message: "{uri} has {count} {count:element/elements} with a key already in use. Nothing was sent.",
     recovery: "Change the key, or choose which to keep, then commit",
     placeholders: ["count", "uri"],
+    retryable: false,
   },
   FEATURE_NOT_CARRIED: {
     code: "EDOC-801",
@@ -614,6 +663,7 @@ export const EDocumentError = {
     message: "{target} can't keep the {feature} of {uri}.",
     recovery: "Continue without it, or cancel",
     placeholders: ["feature", "target", "uri"],
+    retryable: false,
   },
   MOVE_FAILED: {
     code: "EDOC-802",
@@ -625,6 +675,7 @@ export const EDocumentError = {
     message: "{uri} could not be moved to {target}: {detail}.",
     recovery: "Retry; the original is unchanged",
     placeholders: ["detail", "target", "uri"],
+    retryable: false,
   },
 } as const satisfies Record<string, EDocumentErrorInfo>;
 

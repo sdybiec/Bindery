@@ -850,5 +850,6 @@ class XmiDocumentEngineTest {
 	void sh08_xmiTracksNoElementState() throws Exception {
 		EDocument doc = engine.create(uri("Orders.xmi"), newLibrary("Main"), Map.of(), null);
 		assertNull(doc.getObjectState(doc.getRoot()));
+		assertNull(doc.getSynchronization(), "OFF-01: XMI has no server to share with");
 	}
 }

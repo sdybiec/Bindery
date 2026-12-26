@@ -42,7 +42,7 @@ Checked against Vellum 1.3.1, the EMFStore fork's 2.0.0 bundles, and CDO's bundl
 | --- | --- | --- | --- |
 | Who may delete | The project's administrators | The project's or the server's administrators | Anyone who may write the resource |
 | Deleting | Public client call, which must repeat the project's name | Public client call (`ESRemoteProject.delete`) | Deleting the resource in a transaction and committing |
-| What goes | Every version, every branch and the grants | The project and its versions; its files stay on the server's disk unless a server administrator deletes it | The resource; a repository with audits keeps its past states |
+| What goes | Every version, every branch and the grants | The project and its versions; the server keeps it in its trash for 30 days, and its attachments until they are removed by hand unless a server administrator deletes it | The resource; a repository with audits keeps its past states |
 | Roles on a document | Reader, writer, administrator | Reader, writer, project administrator | None without CDO's security bundles, which Bindery doesn't use |
 | Changing roles | Public client calls, for the project's administrators | Public client calls since 2.1.0 (`AdminBroker`, an internal class, before), for the project's administrators, unless the server's settings forbid it (`emfstore.accesscontrol.projectadmin`) | None |
 | Demoting or removing an administrator | The project's administrators, themselves included | Server administrators only | Not applicable |
@@ -121,7 +121,7 @@ There is no size: neither Vellum nor CDO keeps one, and measuring means reading 
 - **CDO.** The deletion reaches an open document at once and empties it, so the user can't reach unsaved changes to it any more. EDOC-110 can't say whether anyone has it open. An application should warn that others may.
 - **A new document at the same address.** An EMFStore address names a project's own ID, so it is never reused. A Vellum address can be. An old Vellum copy must then be refused with EDOC-705, never merged into the new document or replaced by it.
 
-**EMFStore's files.** When a project administrator who isn't a server administrator deletes a project, EMFStore's client asks the server to keep the project's files. The document is gone for users, but its content stays on the server's disk until an operator removes it. The operator page should say so, because someone who deletes a document for privacy would expect otherwise.
+**EMFStore's files.** When a project administrator who isn't a server administrator deletes a project, EMFStore's client asks the server to keep the project's files. The document is gone for users, but its content stays on the server's disk. Since 2.2.0 every deleted project goes to the server's trash, where an administrator can restore it for 30 days or purge it; attachments of a project deleted this way stay until an operator removes them. The operator page should say so, because someone who deletes a document for privacy would expect otherwise.
 
 **CDO.**
 

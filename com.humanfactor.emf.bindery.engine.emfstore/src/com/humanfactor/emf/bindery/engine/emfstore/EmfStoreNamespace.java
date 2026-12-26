@@ -62,7 +62,10 @@ final class EmfStoreNamespace implements EDocumentNamespace {
 		return switch (address.kind()) {
 		case SERVER -> true;
 		case NEW -> false;
-		case LOCAL -> EmfStoreDocumentEngine.findLocal(address) != null;
+		case LOCAL -> {
+			engine.startWorkspace(address);
+			yield EmfStoreDocumentEngine.findLocal(address) != null;
+		}
 		case PROJECT -> projects(address).stream()
 				.anyMatch(project -> address.id().equals(project.getGlobalProjectId().getId()));
 		};

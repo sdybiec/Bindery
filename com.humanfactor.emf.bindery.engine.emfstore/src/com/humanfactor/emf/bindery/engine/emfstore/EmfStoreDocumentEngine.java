@@ -11,8 +11,6 @@ package com.humanfactor.emf.bindery.engine.emfstore;
 
 import java.io.InputStream;
 import java.net.SocketTimeoutException;
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -42,10 +40,6 @@ import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.exceptions.ESCertificateException;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
-import org.eclipse.emf.emfstore.internal.common.model.util.ModelUtil;
-import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrationException;
-import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigrator;
-import org.eclipse.emf.emfstore.internal.migration.EMFStoreMigratorUtil;
 import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
@@ -54,6 +48,7 @@ import org.eclipse.emf.emfstore.internal.server.exceptions.ConnectionException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidProjectIdException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
 import org.eclipse.emf.emfstore.internal.server.exceptions.UnknownSessionException;
+import org.eclipse.emf.emfstore.server.exceptions.ESDifferentBaseVersionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESLockExpiredException;
 import org.eclipse.emf.emfstore.server.exceptions.ESLockTimeoutException;
@@ -117,7 +112,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	private static final String ALLOWED_CLASSES = "emfstore.serialization.allow";
 
 	private static Path folder;
-	private static boolean started;
+	private static volatile boolean started;
 
 	static {
 		// EMFStore's operations carry attachment values serialized (FS-04, The value).
@@ -187,8 +182,9 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	}
 
 	/**
-	 * @return EMFStore's client workspace, which starts on first use. Before it starts, the installed EMFStore
-	 *         migrator upgrades the local copies (02-engines.md, EMFStore engine, Upgrading).
+	 * @return EMFStore's client workspace, which starts on first use. As it starts, EMFStore upgrades the local copies
+	 *         in it with the installed migrator (02-engines.md, EMFStore engine, Upgrading).
+	 * @throws IllegalStateException if it can't start, because a local copy can't be upgraded; the next call tries again
 	 */
 	static ESWorkspace workspace() {
 		boolean starting;
@@ -196,43 +192,41 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			starting = !started;
 			started = true;
 		}
-		if (starting) {
-			XmiUpgrading.getDefault().registerVersions(EPackage.Registry.INSTANCE);
-			upgradeLocalCopies(workspaceFolder());
+		if (!starting) {
+			return ESWorkspaceProvider.INSTANCE.getWorkspace();
 		}
-		return ESWorkspaceProvider.INSTANCE.getWorkspace();
+		XmiUpgrading.getDefault().registerVersions(EPackage.Registry.INSTANCE);
+		try {
+			return ESWorkspaceProvider.INSTANCE.getWorkspace();
+		} catch (RuntimeException e) {
+			synchronized (EmfStoreDocumentEngine.class) {
+				started = false;
+			}
+			throw e;
+		}
 	}
 
 	/**
-	 * Runs the installed EMFStore migrator, if there is one, over the local copies in {@code folder}, each a
-	 * {@code ps-*} folder holding the model ({@code project.ecp}) and its uncommitted operations
-	 * ({@code operations.eoc}). EMFStore's client doesn't do this itself. A local copy the migrator fails on
-	 * stays as it was, and opens upgraded read-only (EDOC-202).
+	 * Starts EMFStore's client workspace, if it hasn't started.
+	 *
+	 * @throws EDocumentException EDOC-301 if it can't start, with EMFStore's reason, which names the local copy
 	 */
-	static void upgradeLocalCopies(Path folder) {
-		if (folder == null || !Files.isDirectory(folder) || !EMFStoreMigratorUtil.isMigratorAvailable()) {
+	void startWorkspace(EmfStoreAddress address) throws EDocumentException {
+		if (started) {
 			return;
 		}
-		Set<org.eclipse.emf.common.util.URI> copies = new LinkedHashSet<>();
-		try (var children = Files.list(folder)) {
-			for (Path child : (Iterable<Path>) children::iterator) {
-				if (child.getFileName().toString().startsWith("ps-") && Files.isDirectory(child)) {
-					for (String name : new String[] { "project.ecp", "operations.eoc" }) {
-						if (Files.isRegularFile(child.resolve(name))) {
-							copies.add(org.eclipse.emf.common.util.URI.createFileURI(child.resolve(name).toString()));
-						}
-					}
-				}
-			}
-			EMFStoreMigrator migrator = EMFStoreMigratorUtil.getEMFStoreMigrator();
-			copies.removeAll(migrator.canHandle(copies));
-			Set<org.eclipse.emf.common.util.URI> needed = migrator.needsMigration(copies);
-			if (!needed.isEmpty()) {
-				migrator.migrate(needed, new NullProgressMonitor());
-			}
-		} catch (IOException | EMFStoreMigrationException | RuntimeException e) {
-			ModelUtil.logException("Upgrading the local copies in " + folder + " failed", e);
+		try {
+			workspace();
+		} catch (RuntimeException e) {
+			throw diagnostic(EDocumentError.UNREADABLE, address.toURI()).value("detail", detail(e)).cause(e)
+					.toException();
 		}
+	}
+
+	/** @return the reason of {@code e} without a final period, which the messages end with themselves */
+	private static String detail(Throwable e) {
+		String reason = String.valueOf(e.getMessage()).strip();
+		return reason.endsWith(".") ? reason.substring(0, reason.length() - 1) : reason;
 	}
 
 	// --- EDocumentEngine ---
@@ -263,7 +257,8 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 
 	/**
 	 * Details and deletion of the projects on EMFStore servers (ADM-01, ADM-02). Deleting needs an administrator of
-	 * the project or the server; the project's files stay on the server's disk unless a server administrator deletes it.
+	 * the project or the server. The server keeps a deleted project for 30 days, and its attachments until they are removed
+	 * by hand unless a server administrator deletes it.
 	 */
 	@Override
 	public EDocumentAdministration getAdministration() {
@@ -312,6 +307,8 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	 *                    certificate the client already has for the server
 	 * @return the server's URI
 	 * @throws IllegalArgumentException if {@code certificate} isn't a certificate
+	 * @throws IllegalStateException    if EMFStore's workspace can't start, because a local copy can't be upgraded. The
+	 *                                  client has the certificate then, and Open says why with EDOC-301
 	 */
 	public synchronized URI addServer(String host, int port, InputStream certificate) {
 		EmfStoreAddress address = EmfStoreAddress.server(host, port);
@@ -429,6 +426,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	/** Creates and, unless sharing on New is off, shares a project holding {@code root}; not registered as open. */
 	EmfStoreDocument createProject(EmfStoreAddress address, EObject root, Map<String, ?> options,
 			EDocumentAttachments content, Monitor monitor) throws EDocumentException {
+		startWorkspace(address);
 		boolean share = flag(options, OPTION_SHARE_ON_NEW, isShareOnNew());
 		Server server = share ? signIn(address, options) : null;
 		ESLocalProject local;
@@ -502,6 +500,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			return open;
 		}
 		boolean readOnly = options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
+		startWorkspace(address);
 		registerVersions();
 		ESLocalProject local = findLocal(address);
 		if (local != null) {
@@ -544,6 +543,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		if (openDocuments.containsKey(address.toURI())) {
 			throw new IllegalStateException("The document is open: " + address.toURI());
 		}
+		startWorkspace(address);
 		ESLocalProject existing = findLocal(address);
 		if (existing != null) {
 			EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
@@ -897,6 +897,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	 * @throws EDocumentException EDOC-501 if the sign-in was refused or not given; EDOC-601 or EDOC-603
 	 */
 	synchronized Server signIn(EmfStoreAddress address, Map<String, ?> options) throws EDocumentException {
+		startWorkspace(address);
 		Server server = server(address, options);
 		if (server.session != null && server.session.isLoggedIn()) {
 			return server;
@@ -959,9 +960,10 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	}
 
 	/**
-	 * Maps a failure to reach or use a server: a copy behind the server (EDOC-703), a project another user holds
-	 * (EDOC-707), an expired session (EDOC-503), refused access (EDOC-502), an unknown project (EDOC-101), a server that doesn't answer (EDOC-603) or can't be
-	 * reached (EDOC-601), or, failing those, {@code otherwise} with the failure as its detail.
+	 * Maps a failure to reach or use a server: a copy behind the server (EDOC-703), a copy that isn't of what the
+	 * server holds (EDOC-705), a project another user holds (EDOC-707), an expired session (EDOC-503), refused access
+	 * (EDOC-502), an unknown project (EDOC-101), a server that doesn't answer (EDOC-603) or can't be reached
+	 * (EDOC-601), or, failing those, {@code otherwise} with the failure as its detail.
 	 *
 	 * @param permission the access the call needed, for EDOC-502: {@code read} or {@code write}
 	 */
@@ -974,12 +976,15 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			if (t instanceof ESUpdateRequiredException) {
 				return diagnostic(EDocumentError.OUT_OF_DATE, uri).cause(e).toException();
 			}
-			if (t instanceof ESServerMaintenanceException) {
-				// The operator's own text, which the message ends with a period.
-				String reason = String.valueOf(t.getMessage()).strip();
-				return diagnostic(EDocumentError.SERVER_IN_MAINTENANCE, uri).value("server", address.serverName())
-						.value("detail", reason.endsWith(".") ? reason.substring(0, reason.length() - 1) : reason)
+			if (t instanceof ESDifferentBaseVersionException) {
+				// The server was upgraded and this copy wasn't, or an older state of the project was restored.
+				return diagnostic(EDocumentError.DIFFERENT_HISTORY, uri).value("server", address.serverName())
 						.cause(e).toException();
+			}
+			if (t instanceof ESServerMaintenanceException) {
+				// The operator's own text, or that the server's disk is almost full.
+				return diagnostic(EDocumentError.SERVER_IN_MAINTENANCE, uri).value("server", address.serverName())
+						.value("detail", detail(t)).cause(e).toException();
 			}
 			// OperationCanceledException: canceled while waiting in line for a project another user holds
 			if (t instanceof ESLockTimeoutException || t instanceof ESLockExpiredException

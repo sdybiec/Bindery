@@ -15,6 +15,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -63,6 +64,7 @@ import com.humanfactor.emf.bindery.core.EDocumentLocks;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -137,6 +139,10 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	private final CdoDocumentEngine engine;
 	private CdoAddress address;
 	private URI uri;
+	/** The longest first pause before Sync tries again; it doubles up to the longest one. */
+	private static final long SYNC_PAUSE_MILLIS = 50;
+	private static final long SYNC_LONGEST_PAUSE_MILLIS = 1000;
+
 	private final Map<String, ?> options;
 	private boolean readOnly;
 	private final CDONet4jSession session;
@@ -565,11 +571,46 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		}
 	}
 
-	/** Sync (OFF-01): {@link #update}, then {@link #commit}. Online, the same as Commit. */
+	/**
+	 * Sync (OFF-01): {@link #update}, then {@link #commit}. Online, the same as Commit. In offline mode, if another
+	 * user commits in between, it starts again until {@link EDocument#OPTION_SYNC_TIMEOUT}, or until {@code monitor}
+	 * is canceled, which ends it with the last failure.
+	 *
+	 * @throws EDocumentException EDOC-703 if other users kept committing until the time limit; and as {@link #update}
+	 *                            and {@link #commit}. The local copy keeps its own changes, uncommitted.
+	 */
 	@Override
 	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
-		update(options, monitor);
-		commit(options, monitor);
+		long deadline = System.nanoTime() + syncTimeout(options).toNanos();
+		long pause = SYNC_PAUSE_MILLIS;
+		while (true) {
+			update(options, monitor);
+			try {
+				commit(options, monitor);
+				return;
+			} catch (EDocumentException e) {
+				if (e.getError() != EDocumentError.OUT_OF_DATE || System.nanoTime() - deadline >= 0
+						|| monitor != null && monitor.isCanceled()) {
+					throw e;
+				}
+				try {
+					// at random, so that two clients in each other's way don't stay in step
+					Thread.sleep(ThreadLocalRandom.current().nextLong(pause) + 1);
+				} catch (InterruptedException interrupted) {
+					Thread.currentThread().interrupt();
+					throw e;
+				}
+				pause = Math.min(2 * pause, SYNC_LONGEST_PAUSE_MILLIS);
+			}
+		}
+	}
+
+	private Duration syncTimeout(Map<String, ?> options) {
+		Object timeout = options == null ? null : options.get(OPTION_SYNC_TIMEOUT);
+		if (timeout == null) {
+			timeout = this.options.get(OPTION_SYNC_TIMEOUT);
+		}
+		return timeout instanceof Duration duration ? duration : DEFAULT_SYNC_TIMEOUT;
 	}
 
 	/**

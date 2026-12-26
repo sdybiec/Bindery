@@ -64,7 +64,7 @@ public interface EDocumentSynchronization {
 
 	/**
 	 * Sync: Update, then Commit. While other users sync or commit first, it waits or tries again until
-	 * {@link EDocument#OPTION_SYNC_TIMEOUT}, or until {@code monitor} is canceled; CDO's offline mode doesn't yet
+	 * {@link EDocument#OPTION_SYNC_TIMEOUT}, or until {@code monitor} is canceled
 	 * (02-engines.md, Several users at once).
 	 *
 	 * @throws EDocumentException EDOC-702 on conflicts, with nothing committed; EDOC-703 or EDOC-707 if other users

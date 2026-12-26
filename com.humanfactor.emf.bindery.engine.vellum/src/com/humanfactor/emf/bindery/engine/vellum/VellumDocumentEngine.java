@@ -26,6 +26,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.eclipse.emf.common.util.BasicMonitor;
 import org.eclipse.emf.common.util.Monitor;
@@ -862,6 +864,18 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 
 	// --- Upgrading (SPI-05) ---
 
+	/** Vellum's refusal, whose parentheses hold what the operator wrote; the exception has no field for it. */
+	private static final Pattern MAINTENANCE_REASON = Pattern
+			.compile(" is closed for maintenance \\((.+)\\)\\. Nothing was changed", Pattern.DOTALL);
+
+	/** @return what the operator wrote when closing the project, without a final period, or that it is closed */
+	static String maintenanceReason(String message) {
+		Matcher matcher = MAINTENANCE_REASON.matcher(String.valueOf(message));
+		String reason = matcher.find() ? matcher.group(1).strip() : "";
+		reason = reason.endsWith(".") ? reason.substring(0, reason.length() - 1) : reason;
+		return reason.isEmpty() ? "the project is closed for maintenance" : reason;
+	}
+
 	/**
 	 * The upgrade a project stored under {@code nsURI} needs, or {@code null} if it is current or no Cambium upgrader
 	 * knows it. Asks first (EDOC-202) unless the document opens read-only anyway: the engine only offers the upgraded
@@ -1065,8 +1079,8 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		}
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof ProjectInMaintenanceException) {
-				return diagnostic(EDocumentError.SERVER_IN_MAINTENANCE, uri).value("server", address.server())
-						.value("detail", "the project is closed for maintenance").cause(e).toException();
+				return diagnostic(EDocumentError.IN_MAINTENANCE, uri).value("server", address.server())
+						.value("detail", maintenanceReason(t.getMessage())).cause(e).toException();
 			}
 			if (t instanceof ModelUpgradedException) {
 				return diagnostic(otherwise, uri).value("detail", "its metamodel was upgraded on the server since your"

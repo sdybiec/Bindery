@@ -30,7 +30,7 @@ The repository holds only Bindery's own bundles. Everything they require comes f
 | --- | --- |
 | `com.humanfactor.emf.bindery.core` | The EDocument API, the engine registry and the error catalog |
 | `com.humanfactor.emf.bindery.keys` | Business keys: the key policy and the check for duplicates |
-| `com.humanfactor.emf.bindery.ui` | The document actions, dialogs (sign-in, errors, Resolve Conflicts), icons |
+| `com.humanfactor.emf.bindery.ui` | The document actions, dialogs (sign-in, errors, Resolve Conflicts, Duplicate Keys), icons |
 | `com.humanfactor.emf.bindery.engine.xmi` | The XMI engine |
 | `com.humanfactor.emf.bindery.engine.cdo` | The CDO engine, online mode |
 | `com.humanfactor.emf.bindery.engine.cdo.ui` | Commit and Rollback commands, the CDO icon and lock overlays |

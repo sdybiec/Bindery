@@ -1,6 +1,6 @@
 # Business keys
 
-**Status: partly built.** `com.humanfactor.emf.bindery.keys` has the key policy and the check for duplicates, and the Vellum engine uses them (SH-10 in [02-engines.md](02-engines.md), EDOC-708 in [03-errors.md](03-errors.md)). EMFStore, CDO, XMI, project settings, the conflict dialog and the browser are still to come; those pages say what Bindery does now. "Decisions" and "To settle while building", at the end, list what was decided and what the work has to answer.
+**Status: partly built.** `com.humanfactor.emf.bindery.keys` has the key policy and the check for duplicates, and the Vellum engine uses them (SH-10 in [02-engines.md](02-engines.md), EDOC-708 in [03-errors.md](03-errors.md)). `com.humanfactor.emf.bindery.ui` has the dialog that asks the user (01-base-spi.md, Deciding duplicate keys). EMFStore, CDO, XMI, project settings and the browser are still to come; those pages say what Bindery does now. "Decisions" and "To settle while building", at the end, list what was decided and what the work has to answer.
 
 A business key is what people use to tell elements apart: a book's ISBN, or an employee's first and last name within a department. Ecore declares one with `EReference.eKeys`. This page says how Bindery's engines find two elements with the same key when users work at once, and how a project says what to do about it.
 
@@ -160,7 +160,7 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 1. Sapwood reads and writes keyed paths, with test documents written by Java EMF. *Done, to be published.*
 2. Vellum's merge and server check read `eKeys`, with the owner's scope and composite keys. *Done in Vellum 1.4.0.*
 3. Vellum's merge lets its caller say which references it asks about, so that `warn` and `allow` can be kept and a user isn't asked twice. *Done in Vellum 1.7.0.*
-4. Bindery gets the policy and the check, then `EDocumentKeyConflict`, with SH-10 and EDOC-708, on the Vellum engine. *Done.* Next, the conflict dialog, then EMFStore.
+4. Bindery gets the policy and the check, then `EDocumentKeyConflict`, with SH-10 and EDOC-708, on the Vellum engine, and the dialog that decides them. *Done.* Next, EMFStore.
 5. Prototype CDO's server check, then add it.
 6. Vernacular on the desktop: validation by the key policy, checks in forms and wizards, key conflicts in the conflict dialog, and the policy in the workbench.
 7. The browser packages, then Vernacular in the browser. They need step 1 on npm.

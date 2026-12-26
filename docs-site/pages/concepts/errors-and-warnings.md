@@ -43,7 +43,7 @@ try {
 
 The engine's own exception never becomes the message; it travels as the cause, for logs and the Details section of a dialog.
 
-In an Eclipse UI, `com.humanfactor.emf.bindery.ui`'s dialogs show an `EDocumentException` for you, with the message, buttons named for the recovery, and the URI, code and cause under Details. For a conflict (EDOC-701, EDOC-702) the dialog offers Resolve... ([Sharing and conflicts](../guides/sharing-and-conflicts.md)).
+In an Eclipse UI, `com.humanfactor.emf.bindery.ui`'s dialogs show an `EDocumentException` for you, with the message, buttons named for the recovery, and the URI, code and cause under Details. For a conflict (EDOC-701, EDOC-702) or a duplicate key (EDOC-708) the dialog offers Resolve... ([Sharing and conflicts](../guides/sharing-and-conflicts.md)).
 
 ## Answering warnings
 

@@ -95,6 +95,7 @@ The editor adds its own warning handler, credential provider and adapter factory
 | `EDocumentSignIn` | The credential provider shared engines use in the workbench (SH-07): a sign-in dialog with a Remember password check box, cleared by default |
 | `dialogs.EDocumentDialogs` | The workbench versions of the above, the warning handler, and `showError(shell, failure, document)`, which offers Resolve... for conflicts |
 | `dialogs.EDocumentConflictDialog` | Resolve Conflicts: Keep Mine or Keep Theirs for each element in conflict (SH-09) |
+| `dialogs.EDocumentKeyConflictDialog` | Duplicate Keys: Keep All, Keep Mine or Keep Theirs for elements that share a key (SH-10) |
 
 `EDocumentLocationChooser` and `EDocumentCloseConfirmer` are small interfaces so that the actions run without dialogs in tests and headless code.
 

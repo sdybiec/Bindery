@@ -36,6 +36,14 @@ Commit records a comment with the new version: the one an application passes as 
 2. **Choose Resolve... in the desktop error dialog.** The Resolve Conflicts dialog shows each element, a Keep column, and conflicting features with my value and theirs. Choose Keep Mine, Keep Theirs or the corresponding all-elements action, Keep All Mine or Keep All Theirs.
 3. **Choose Resolve and review.** Linked conflicts must take the same choice. An element deleted by another user can only take Theirs in the offline merge. Cancel leaves the conflicts unresolved. Commit the resolved local changes.
 
+### Duplicate keys: when two elements get the same key
+
+Some models don't let two elements of a list share a key, such as two employees with the same name. If your changes bring that about, Commit returns EDOC-708, or Update and Sync return EDOC-702 with the other user's changes already in your model.
+
+1. **Choose Resolve... in the error dialog.** The Duplicate Keys dialog lists each key and shows what its elements differ in.
+2. **Choose for each key.** If they are the same thing entered twice, choose Keep Mine or Keep Theirs: the others are deleted with everything in them, and references to them go to the one kept. If they are different things, choose Keep All where the model allows it, or Cancel and give one of them another key.
+3. **Choose Resolve, then Commit.** Undo takes the choice back.
+
 EDOC-703 means the local base is behind the server: Update or Sync first. Save alone does not publish or guarantee an up-to-date copy. An Out of date notification is best effort; no icon is not proof that the server is current.
 
 Vellum keeps every version on its server. For a shared document, `getHistory()` lists the versions up to the local copy's, newest first, with each one's time, user and comment, and opens any of them as a second, read-only document to compare with now (ON-06); it needs the server, and fails with EDOC-601 without it. See [Vellum, History](../guides/vellum.md#history).

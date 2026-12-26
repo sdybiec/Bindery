@@ -17,7 +17,7 @@ involved. This page shows where to find the code and what to check for the codes
 - the engine's own exception, when there is one, with its stack trace
 
 A Merge needed (EDOC-702) or Commit refused (EDOC-701) dialog for a document with conflicts offers Resolve... in
-place of OK.
+place of OK, and so does Duplicate key (EDOC-708).
 
 **In code.** Every failure is an `EDocumentException` carrying an `EDocumentDiagnostic`, an EMF `Diagnostic` whose
 source is `com.humanfactor.emf.bindery.core` and whose code is the catalog number (601 for EDOC-601). It holds:

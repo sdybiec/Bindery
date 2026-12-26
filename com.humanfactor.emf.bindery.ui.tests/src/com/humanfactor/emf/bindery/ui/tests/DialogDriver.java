@@ -55,6 +55,20 @@ final class DialogDriver {
 		});
 	}
 
+	/** Fails if a dialog titled {@code title} shows before {@link #stop}, and closes it, so the test doesn't hang. */
+	void never(String title) {
+		display.timerExec(20, () -> {
+			if (stopped) {
+				return;
+			}
+			if (find(title) != null) {
+				failures.add("The dialog " + title + " showed");
+				closeDialogs();
+			}
+			never(title);
+		});
+	}
+
 	private void poll(String title, Consumer<Shell> action, long deadline) {
 		display.timerExec(20, () -> {
 			if (stopped) {

@@ -9,21 +9,14 @@
  */
 package com.humanfactor.emf.bindery.ui.dialogs;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.StringJoiner;
 
 import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.EStructuralFeature;
-import org.eclipse.emf.edit.provider.AdapterFactoryItemDelegator;
-import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
-import org.eclipse.emf.edit.provider.IItemPropertyDescriptor;
-import org.eclipse.emf.edit.ui.provider.AdapterFactoryLabelProvider;
 import org.eclipse.jface.dialogs.Dialog;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
-import org.eclipse.jface.viewers.ILabelProvider;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
@@ -56,9 +49,7 @@ public class EDocumentConflictDialog extends Dialog {
 
 	private final EDocument document;
 	private final EDocumentConflictChoices choices;
-	private final ComposedAdapterFactory adapterFactory;
-	private final ILabelProvider labels;
-	private final AdapterFactoryItemDelegator items;
+	private final ElementTexts texts = new ElementTexts();
 	private Table conflictsTable;
 	private Table featuresTable;
 	private Label note;
@@ -71,9 +62,6 @@ public class EDocumentConflictDialog extends Dialog {
 		this.document = document;
 		EDocumentConflicts conflicts = document.getConflicts();
 		this.choices = new EDocumentConflictChoices(conflicts == null ? List.of() : conflicts.getConflicts());
-		this.adapterFactory = new ComposedAdapterFactory(ComposedAdapterFactory.Descriptor.Registry.INSTANCE);
-		this.labels = new AdapterFactoryLabelProvider(adapterFactory);
-		this.items = new AdapterFactoryItemDelegator(adapterFactory);
 		setShellStyle(getShellStyle() | SWT.RESIZE);
 	}
 
@@ -108,8 +96,8 @@ public class EDocumentConflictDialog extends Dialog {
 		for (EDocumentConflict conflict : choices.getConflicts()) {
 			TableItem item = new TableItem(conflictsTable, SWT.NONE);
 			item.setData(conflict);
-			item.setText(0, labels.getText(conflict.element()));
-			item.setImage(0, labels.getImage(conflict.element()));
+			item.setText(0, texts.text(conflict.element()));
+			item.setImage(0, texts.image(conflict.element()));
 		}
 
 		Composite buttons = new Composite(area, SWT.NONE);
@@ -157,8 +145,7 @@ public class EDocumentConflictDialog extends Dialog {
 	public boolean close() {
 		boolean closed = super.close();
 		if (closed) {
-			labels.dispose();
-			adapterFactory.dispose();
+			texts.dispose();
 		}
 		return closed;
 	}
@@ -200,13 +187,13 @@ public class EDocumentConflictDialog extends Dialog {
 		}
 		StringJoiner text = new StringJoiner(" ");
 		if (conflict.deleted()) {
-			text.add("Another user deleted " + labels.getText(conflict.element()) + ", so only theirs can be kept.");
+			text.add("Another user deleted " + texts.text(conflict.element()) + ", so only theirs can be kept.");
 		} else if (conflict.features().isEmpty()) {
-			text.add("You and another user changed different parts of " + labels.getText(conflict.element()) + ".");
+			text.add("You and another user changed different parts of " + texts.text(conflict.element()) + ".");
 		}
 		List<EObject> together = choices.getTogether(conflict.element());
 		if (!together.isEmpty()) {
-			text.add("One change of theirs conflicts with your changes to " + names(together)
+			text.add("One change of theirs conflicts with your changes to " + texts.text(together)
 					+ " too, so they are kept or dropped together.");
 			if (!choices.canKeepMine(conflict.element()) && !conflict.deleted()) {
 				text.add("Another user deleted one of them, so only theirs can be kept.");
@@ -215,45 +202,13 @@ public class EDocumentConflictDialog extends Dialog {
 		note.setText(text.toString());
 		for (FeatureConflict feature : conflict.features()) {
 			TableItem item = new TableItem(featuresTable, SWT.NONE);
-			item.setText(new String[] { featureName(conflict.element(), feature.feature()), text(feature.mine()),
-					text(feature.theirs()) });
+			item.setText(new String[] { texts.name(conflict.element(), feature.feature()),
+					texts.text(feature.mine()), texts.text(feature.theirs()) });
 		}
 		note.getParent().layout(true, true);
 	}
 
-	private String names(List<EObject> elements) {
-		StringJoiner names = new StringJoiner(", ");
-		for (EObject element : elements) {
-			names.add(labels.getText(element));
-		}
-		return names.toString();
-	}
-
-	/** The feature's name as the editor's Properties view shows it, or its EMF name without a descriptor. */
-	private String featureName(EObject element, EStructuralFeature feature) {
-		IItemPropertyDescriptor descriptor = items.getPropertyDescriptor(element, feature);
-		return descriptor != null ? descriptor.getDisplayName(element) : feature.getName();
-	}
-
-	/** A value as text: elements by their labels, lists joined, and an unset value as "none". */
-	String text(Object value) {
-		if (value == null) {
-			return "none";
-		}
-		if (value instanceof EObject element) {
-			return labels.getText(element);
-		}
-		if (value instanceof Collection<?> values) {
-			StringJoiner joined = new StringJoiner(", ");
-			for (Object each : values) {
-				joined.add(text(each));
-			}
-			return values.isEmpty() ? "none" : joined.toString();
-		}
-		return String.valueOf(value);
-	}
-
-	private static Table table(Composite parent, String id, String... columns) {
+	static Table table(Composite parent, String id, String... columns) {
 		Table table = new Table(parent, SWT.BORDER | SWT.FULL_SELECTION | SWT.MULTI);
 		table.setData(EDocumentLocationDialog.CONTROL_ID, id);
 		table.setHeaderVisible(true);
@@ -266,7 +221,7 @@ public class EDocumentConflictDialog extends Dialog {
 		return table;
 	}
 
-	private static Button button(Composite parent, String id, String text, Runnable action) {
+	static Button button(Composite parent, String id, String text, Runnable action) {
 		Button button = new Button(parent, SWT.PUSH);
 		button.setText(text);
 		button.setData(EDocumentLocationDialog.CONTROL_ID, id);

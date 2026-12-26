@@ -30,12 +30,12 @@ The repository holds only Bindery's own bundles. Everything they require comes f
 | --- | --- |
 | `com.humanfactor.emf.bindery.core` | The EDocument API, the engine registry and the error catalog |
 | `com.humanfactor.emf.bindery.keys` | Business keys: the key policy and the check for duplicates |
-| `com.humanfactor.emf.bindery.ui` | The document actions, dialogs (sign-in, errors, Resolve Conflicts, Duplicate Keys), icons |
+| `com.humanfactor.emf.bindery.ui` | The document actions, dialogs (sign-in, errors, Resolve Conflicts, Duplicate Keys), the Commit, Update and Sync commands, icons and overlays |
 | `com.humanfactor.emf.bindery.engine.xmi` | The XMI engine |
 | `com.humanfactor.emf.bindery.engine.cdo` | The CDO engine, online mode |
-| `com.humanfactor.emf.bindery.engine.cdo.ui` | Commit and Rollback commands, the CDO icon and lock overlays |
+| `com.humanfactor.emf.bindery.engine.cdo.ui` | The Rollback command, the CDO icon and lock overlays |
 | `com.humanfactor.emf.bindery.engine.vellum` | The Vellum engine |
-| `com.humanfactor.emf.bindery.engine.vellum.ui` | Commit, Update and Sync commands, Checkout and Share, Vellum icons |
+| `com.humanfactor.emf.bindery.engine.vellum.ui` | The Checkout and Share commands and the Vellum icon |
 
 ### Bundles you install separately
 
@@ -47,7 +47,7 @@ need. Add them to your product by bundle ID:
 | `com.humanfactor.emf.bindery.engine.cdo.offline` | Users work on CDO documents offline (`CdoDocumentEngine.OPTION_OFFLINE`) | CDO's workspace, server and DB store bundles, and H2, all in Eclipse 2025-09 |
 | `com.humanfactor.emf.bindery.engine.cdo.server` | A CDO server should refuse duplicate business keys. Install it in the server, not in the application ([Run a CDO server](cdo-server.md#business-keys)) | CDO's server bundle and `com.humanfactor.emf.bindery.keys` |
 | `com.humanfactor.emf.bindery.engine.emfstore` | The application uses EMFStore | The EMFStore fork's client |
-| `com.humanfactor.emf.bindery.engine.emfstore.ui` | The application uses EMFStore in the Eclipse workbench: Commit, Update, Sync, Checkout and Share commands, and EMFStore's overlays | The EMFStore engine bundle |
+| `com.humanfactor.emf.bindery.engine.emfstore.ui` | An application with EMFStore in the Eclipse workbench places the Checkout or Share command | The EMFStore engine bundle |
 | `org.eclipse.emf.emfstore.migration.cambium`, from the EMFStore fork | Stored EMFStore projects must be upgraded to a new metamodel version, on the server and on clients | Cambium and EMFStore's `org.eclipse.emf.emfstore.migration` |
 | `com.humanfactor.emf.bindery.codegen` | Developers generate Bindery editors (a development-time tool, not needed at run time) | EMF's code generator |
 

@@ -11,7 +11,6 @@ package com.humanfactor.emf.bindery.engine.emfstore.ui.tests;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -22,7 +21,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -39,16 +37,14 @@ import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
 import com.humanfactor.emf.bindery.engine.emfstore.ui.EmfStoreCheckoutHandler;
-import com.humanfactor.emf.bindery.engine.emfstore.ui.EmfStoreCommandHandler;
-import com.humanfactor.emf.bindery.engine.emfstore.ui.EmfStoreOverlayProvider;
+import com.humanfactor.emf.bindery.engine.emfstore.ui.EmfStoreShareHandler;
 import com.humanfactor.emf.bindery.ui.EDocumentEditor;
 import com.humanfactor.emf.bindery.ui.EDocumentImages;
-import com.humanfactor.emf.bindery.ui.EDocumentImages.DocumentOverlay;
 import com.humanfactor.emf.bindery.ui.EDocumentLocationChooser;
 import com.humanfactor.emf.bindery.ui.EDocumentLocationChooser.Purpose;
 import com.humanfactor.emf.bindery.ui.EDocumentLocationChooser.Request;
 
-/** The EMFStore engine's UI (04-icons.md; OFF-01's Checkout, Share, Commit, Update and Sync). */
+/** The EMFStore engine's UI (04-icons.md; OFF-01's Checkout and Share). */
 class EmfStoreUiTest {
 
 	static final String BUNDLE = "com.humanfactor.emf.bindery.engine.emfstore.ui";
@@ -68,7 +64,7 @@ class EmfStoreUiTest {
 
 	@Test
 	void actionIconsAreShippedAtBothSizesInBothThemes() {
-		for (String name : List.of("commit", "update", "sync", "checkout", "share")) {
+		for (String name : List.of("checkout", "share")) {
 			for (String folder : List.of("icons/", "icons/dark/")) {
 				for (String size : List.of("", "@2x")) {
 					assertNotNull(bundle().getEntry(folder + name + size + ".png"), folder + name + size);
@@ -78,60 +74,10 @@ class EmfStoreUiTest {
 	}
 
 	@Test
-	void theEnginesExtensionPointGivesTheOverlayProviderAndNoIconYet() {
-		IConfigurationElement[] contributed = Platform.getExtensionRegistry()
-				.getConfigurationElementsFor("com.humanfactor.emf.bindery.ui.engines");
-		IConfigurationElement engine = Arrays.stream(contributed)
-				.filter(e -> BUNDLE.equals(e.getContributor().getName())).findFirst().orElseThrow();
-		assertEquals("emfstore", engine.getAttribute("id"));
-		assertEquals(EmfStoreOverlayProvider.class.getName(), engine.getAttribute("overlays"));
-		// No EMFStore engine icon is drawn yet, so EMFStore documents show the product mark (04-icons.md).
-		assertNull(engine.getAttribute("icon"));
+	void emfStoreDocumentsShowTheProductMarkUntilAnIconIsDrawn() {
+		// 04-icons.md, Engine icons.
 		EDocumentImages images = new EDocumentImages(() -> false);
 		assertArrayEquals(pixels(images.get(EDocumentImages.PRODUCT)), pixels(images.getEngineImage("emfstore")));
-	}
-
-	@Test
-	void pendingCommitConflictAndOutOfDateOverlays() {
-		assertEquals(Set.of(), EmfStoreOverlayProvider.overlays(false, false, false));
-		assertEquals(Set.of(DocumentOverlay.PENDING_COMMIT), EmfStoreOverlayProvider.overlays(true, false, false));
-		assertEquals(Set.of(DocumentOverlay.CONFLICT), EmfStoreOverlayProvider.overlays(false, true, false));
-		assertEquals(Set.of(DocumentOverlay.OUT_OF_DATE), EmfStoreOverlayProvider.overlays(false, false, true));
-		assertEquals(Set.of(DocumentOverlay.PENDING_COMMIT, DocumentOverlay.CONFLICT, DocumentOverlay.OUT_OF_DATE),
-				EmfStoreOverlayProvider.overlays(true, true, true));
-	}
-
-	@Test
-	void conflictOutranksOutOfDateInTheTopRightCorner() {
-		// 04-icons.md, State overlays: where Conflict and Out of date compete, Conflict is drawn.
-		EDocumentImages images = new EDocumentImages(() -> false);
-		images.registerOverlayProvider("emfstore", document -> EmfStoreOverlayProvider.overlays(false, true, true));
-		ImageDescriptor base = images.get(EDocumentImages.PRODUCT);
-
-		byte[] both = pixels(images.decorate(base, stub("emfstore")));
-		assertArrayEquals(pixels(images.decorate(base, DocumentOverlay.CONFLICT)), both);
-		assertFalse(Arrays.equals(pixels(images.decorate(base, DocumentOverlay.OUT_OF_DATE)), both));
-	}
-
-	@Test
-	void theOverlayProviderIgnoresOtherEnginesDocuments() {
-		assertEquals(Set.of(), new EmfStoreOverlayProvider().getOverlays(stub("xmi")));
-	}
-
-	@Test
-	void off01_commitUpdateAndSyncAreCommandsWithHandlersAndIcons() throws Exception {
-		Map<String, IConfigurationElement> commands = elements("org.eclipse.ui.commands", "command");
-		Map<String, IConfigurationElement> handlers = elements("org.eclipse.ui.handlers", "handler");
-		Map<String, IConfigurationElement> images = elements("org.eclipse.ui.commandImages", "image");
-		Map<String, Class<?>> expected = Map.of("commit", EmfStoreCommandHandler.Commit.class, "update",
-				EmfStoreCommandHandler.Update.class, "sync", EmfStoreCommandHandler.Sync.class);
-		for (Map.Entry<String, Class<?>> command : expected.entrySet()) {
-			String id = BUNDLE + "." + command.getKey();
-			assertTrue(commands.containsKey(id), id);
-			assertEquals("com.humanfactor.emf.bindery.ui.category", commands.get(id).getAttribute("categoryId"));
-			assertInstanceOf(command.getValue(), handlers.get(id).createExecutableExtension("class"));
-			assertEquals("icons/" + command.getKey() + ".png", images.get(id).getAttribute("icon"));
-		}
 	}
 
 	@Test
@@ -140,7 +86,7 @@ class EmfStoreUiTest {
 		Map<String, IConfigurationElement> handlers = elements("org.eclipse.ui.handlers", "handler");
 		Map<String, IConfigurationElement> images = elements("org.eclipse.ui.commandImages", "image");
 		Map<String, Class<?>> expected = Map.of("checkout", EmfStoreCheckoutHandler.class, "share",
-				EmfStoreCommandHandler.Share.class);
+				EmfStoreShareHandler.class);
 		for (Map.Entry<String, Class<?>> command : expected.entrySet()) {
 			String id = BUNDLE + "." + command.getKey();
 			assertTrue(commands.containsKey(id), id);
@@ -151,9 +97,7 @@ class EmfStoreUiTest {
 		IConfigurationElement[] menus = Platform.getExtensionRegistry().getConfigurationElementsFor("org.eclipse.ui.menus");
 		List<String> placed = Arrays.stream(menus).filter(e -> BUNDLE.equals(e.getContributor().getName()))
 				.flatMap(e -> Arrays.stream(e.getChildren("command"))).map(c -> c.getAttribute("commandId")).toList();
-		assertTrue(placed.containsAll(List.of(BUNDLE + ".commit", BUNDLE + ".update", BUNDLE + ".sync")));
-		assertFalse(placed.contains(BUNDLE + ".checkout"));
-		assertFalse(placed.contains(BUNDLE + ".share"));
+		assertEquals(List.of(), placed);
 	}
 
 	@Test
@@ -172,9 +116,9 @@ class EmfStoreUiTest {
 	}
 
 	@Test
-	void commandsAreForEmfStoreDocumentsOnly() {
-		assertNull(EmfStoreCommandHandler.document(null));
-		assertNull(EmfStoreCommandHandler.document("not an editor"));
+	void shareIsForEmfStoreDocumentsOnly() {
+		assertNull(EmfStoreShareHandler.document(null));
+		assertNull(EmfStoreShareHandler.document("not an editor"));
 		EDocumentEditor xmiEditor = new EDocumentEditor() {
 			@Override
 			public EDocument getDocument() {
@@ -185,7 +129,7 @@ class EmfStoreUiTest {
 			public void setDocument(EDocument document) {
 			}
 		};
-		assertNull(EmfStoreCommandHandler.document(xmiEditor));
+		assertNull(EmfStoreShareHandler.document(xmiEditor));
 	}
 
 	/** This bundle's contributions to {@code point}, by their id or commandId. */

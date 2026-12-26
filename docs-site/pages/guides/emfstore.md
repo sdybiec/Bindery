@@ -26,7 +26,7 @@ After New, the document's URI is the one with the project's global ID, so read i
 | Bundle | What it adds |
 | --- | --- |
 | `com.humanfactor.emf.bindery.engine.emfstore` | The engine, registered for `emfstore` |
-| `com.humanfactor.emf.bindery.engine.emfstore.ui` | Commit, Update, Sync, Checkout and Share commands, and the Pending commit, Out of date and Conflict overlays ([Commands and overlays](#commands-and-overlays)) |
+| `com.humanfactor.emf.bindery.engine.emfstore.ui` | The Checkout and Share commands ([Commands and overlays](#commands-and-overlays)) |
 
 None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product by bundle ID. The engine requires the fork's client bundles, from its p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.4.0/`. To upgrade stored projects, add the fork's `org.eclipse.emf.emfstore.migration.cambium` too ([Upgrading](#upgrading)).
 
@@ -129,9 +129,9 @@ See [Upgrading models](upgrading.md).
 
 ## Commands and overlays
 
-`com.humanfactor.emf.bindery.engine.emfstore.ui` adds Commit, Update and Sync to the File menu, after Save On..., and to the Bindery toolbar. They show while the active editor's document is an open EMFStore document that isn't read-only. Commit does nothing when there is nothing to save or send. An Update or Sync that conflicts shows EDOC-702 with Resolve..., which opens Resolve Conflicts, and a Commit from a copy behind the server shows EDOC-703: run Update or Sync first. While another user is syncing, Sync shows a dialog with Cancel.
+`com.humanfactor.emf.bindery.ui` puts Commit, Update and Sync in the File menu and the Bindery toolbar for an open EMFStore document that isn't read-only: see [Commands in the Eclipse UI](sharing-and-conflicts.md#commands-in-the-eclipse-ui).
 
-The bundle also defines Checkout (`com.humanfactor.emf.bindery.engine.emfstore.ui.checkout`), which asks for a project on an EMFStore server, checks it out and opens it, and Share (`com.humanfactor.emf.bindery.engine.emfstore.ui.share`), enabled for a document that isn't shared. It places neither in a menu: an application that turns off checking out on Open or sharing on New adds them where it wants.
+`com.humanfactor.emf.bindery.engine.emfstore.ui` defines Checkout (`com.humanfactor.emf.bindery.engine.emfstore.ui.checkout`), which asks for a project on an EMFStore server, checks it out and opens it, and Share (`com.humanfactor.emf.bindery.engine.emfstore.ui.share`), enabled for a document that isn't shared. It places neither in a menu: an application that turns off checking out on Open or sharing on New adds them where it wants.
 
 The editor tab shows the Pending commit, Out of date and Conflict overlays, and elements show their SH-08 state. No EMFStore engine icon is drawn yet, so the tab shows the Bindery product mark under the overlays.
 

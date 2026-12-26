@@ -15,7 +15,7 @@ const THEMES = {
   dark: { ink: '#F4F5F7', thread: '#FB923C', paper: '#2B2B2B' },
 };
 
-// The offline engines' UI bundles, which ship one drawing per action (04-icons.md, Action icons).
+// The offline engines' UI bundles, which ship one drawing each for Checkout and Share (04-icons.md, Action icons).
 const OFFLINE = ['com.humanfactor.emf.bindery.engine.vellum.ui', 'com.humanfactor.emf.bindery.engine.emfstore.ui'];
 
 // Each icon: size [width, height] in px at 1x, body(colors) giving the SVG content, and the bundles that ship it
@@ -53,7 +53,7 @@ const ICONS = {
   },
   // Commit: an arrow sending the changes up into the server's store. CDO and the offline engines share it.
   commit: {
-    size: [16, 16], title: 'Commit', bundles: ['com.humanfactor.emf.bindery.engine.cdo.ui', ...OFFLINE],
+    size: [16, 16], title: 'Commit',
     body: c => `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
       <g stroke="${c.ink}"><ellipse cx="8" cy="3" rx="5.5" ry="1.5"/>
         <path d="M2.5 3v2.5c0 .8 2.5 1.5 5.5 1.5s5.5-.7 5.5-1.5V3"/></g>
@@ -76,7 +76,7 @@ const ICONS = {
   },
   // Update: an arrow bringing the server's newer versions down out of its store. The offline engines share it.
   update: {
-    size: [16, 16], title: 'Update', bundles: OFFLINE,
+    size: [16, 16], title: 'Update',
     body: c => `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
       <g stroke="${c.ink}"><ellipse cx="8" cy="3" rx="5.5" ry="1.5"/>
         <path d="M2.5 3v2.5c0 .8 2.5 1.5 5.5 1.5s5.5-.7 5.5-1.5V3"/></g>
@@ -84,7 +84,7 @@ const ICONS = {
   },
   // Sync: Update then Commit, one arrow down and one up beside the server's store, drawn as one thread.
   sync: {
-    size: [16, 16], title: 'Sync', bundles: OFFLINE,
+    size: [16, 16], title: 'Sync',
     body: c => `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
       <g stroke="${c.ink}"><ellipse cx="8" cy="3" rx="5.5" ry="1.5"/>
         <path d="M2.5 3v2.5c0 .8 2.5 1.5 5.5 1.5s5.5-.7 5.5-1.5V3"/></g>

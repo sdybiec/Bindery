@@ -29,7 +29,8 @@ def generate(doc):
         constants.append(
             f"\t/** {e['code']} {e['name']} ({e['category']}): {e['message']} */\n"
             f"\t{e['constant']}({e['code'][5:]}, Severity.{SEVERITY[e['severity']]}, "
-            f"{java_string(e['name'])}, new String[] {{ {engines} }}){sep}"
+            f"{java_string(e['name'])}, new String[] {{ {engines} }}, "
+            f"{'true' if e['retryable'] else 'false'}){sep}"
         )
     java = f"""/*
  * Copyright (c) 2026 Bindery contributors.
@@ -71,12 +72,15 @@ public enum EDocumentError {{
 	private final Severity severity;
 	private final String catalogName;
 	private final List<String> engineIds;
+	private final boolean retryable;
 
-	EDocumentError(int number, Severity severity, String catalogName, String[] engineIds) {{
+	EDocumentError(int number, Severity severity, String catalogName, String[] engineIds,
+			boolean retryable) {{
 		this.number = number;
 		this.severity = severity;
 		this.catalogName = catalogName;
 		this.engineIds = List.of(engineIds);
+		this.retryable = retryable;
 	}}
 
 	/** @return the numeric part of the code, such as 101 for EDOC-101 */
@@ -101,6 +105,15 @@ public enum EDocumentError {{
 	/** @return the short IDs of the engines that can report this error, such as {{@code xmi}} */
 	public List<String> getEngineIds() {{
 		return engineIds;
+	}}
+
+	/**
+	 * Whether trying again can succeed although nothing changes in the document, because the server or other users
+	 * stood in the way (03-errors.md, Trying again), for an application that offers Try Again. After EDOC-703 from
+	 * Commit, that means Sync, or Update and then Commit; the same Commit is refused again.
+	 */
+	public boolean isRetryable() {{
+		return retryable;
 	}}
 
 	/** @return the constant for a code such as {{@code EDOC-101}}, or {{@code null}} if the catalog has none */

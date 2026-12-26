@@ -18,7 +18,8 @@
       "placeholders": [
         "uri"
       ],
-      "recovery": "Choose another document"
+      "recovery": "Choose another document",
+      "retryable": false
     },
     {
       "code": "EDOC-102",
@@ -37,7 +38,8 @@
         "engine",
         "uri"
       ],
-      "recovery": "Correct the address"
+      "recovery": "Correct the address",
+      "retryable": false
     },
     {
       "code": "EDOC-103",
@@ -55,7 +57,8 @@
       "placeholders": [
         "uri"
       ],
-      "recovery": "Replace it, or choose another name"
+      "recovery": "Replace it, or choose another name",
+      "retryable": false
     },
     {
       "code": "EDOC-104",
@@ -73,7 +76,8 @@
       "placeholders": [
         "scheme"
       ],
-      "recovery": "Install or configure the engine"
+      "recovery": "Install or configure the engine",
+      "retryable": false
     },
     {
       "code": "EDOC-105",
@@ -91,7 +95,8 @@
       "placeholders": [
         "uri"
       ],
-      "recovery": "Switch to the open editor"
+      "recovery": "Switch to the open editor",
+      "retryable": false
     },
     {
       "code": "EDOC-106",
@@ -107,7 +112,8 @@
         "branch",
         "uri"
       ],
-      "recovery": "Choose another branch"
+      "recovery": "Choose another branch",
+      "retryable": false
     },
     {
       "code": "EDOC-107",
@@ -123,7 +129,8 @@
         "branch",
         "uri"
       ],
-      "recovery": "Choose another name"
+      "recovery": "Choose another name",
+      "retryable": false
     },
     {
       "code": "EDOC-108",
@@ -141,7 +148,8 @@
         "server",
         "uri"
       ],
-      "recovery": "Check it out from {server}"
+      "recovery": "Check it out from {server}",
+      "retryable": false
     },
     {
       "code": "EDOC-109",
@@ -157,7 +165,8 @@
         "server",
         "uri"
       ],
-      "recovery": "Open it online, or ask {server}'s administrator to set it up for offline work"
+      "recovery": "Open it online, or ask {server}'s administrator to set it up for offline work",
+      "retryable": false
     },
     {
       "code": "EDOC-110",
@@ -175,7 +184,8 @@
         "server",
         "uri"
       ],
-      "recovery": "Delete it, or cancel"
+      "recovery": "Delete it, or cancel",
+      "retryable": false
     },
     {
       "code": "EDOC-111",
@@ -193,7 +203,8 @@
         "detail",
         "uri"
       ],
-      "recovery": "Fix the cause, then delete it again"
+      "recovery": "Fix the cause, then delete it again",
+      "retryable": false
     },
     {
       "code": "EDOC-201",
@@ -212,7 +223,8 @@
         "nsUri",
         "uri"
       ],
-      "recovery": "Install the metamodel"
+      "recovery": "Install the metamodel",
+      "retryable": false
     },
     {
       "code": "EDOC-202",
@@ -232,7 +244,8 @@
         "to",
         "uri"
       ],
-      "recovery": "Upgrade, or open the upgraded version read-only"
+      "recovery": "Upgrade, or open the upgraded version read-only",
+      "retryable": false
     },
     {
       "code": "EDOC-203",
@@ -253,7 +266,8 @@
         "to",
         "uri"
       ],
-      "recovery": "Report the failure; the document was not changed"
+      "recovery": "Report the failure; the document was not changed",
+      "retryable": false
     },
     {
       "code": "EDOC-204",
@@ -272,7 +286,8 @@
         "uri",
         "version"
       ],
-      "recovery": "Update the application"
+      "recovery": "Update the application",
+      "retryable": false
     },
     {
       "code": "EDOC-206",
@@ -289,7 +304,8 @@
         "to",
         "uri"
       ],
-      "recovery": "Open your copy read-only and Save As... to keep them, or cancel"
+      "recovery": "Open your copy read-only and Save As... to keep them, or cancel",
+      "retryable": false
     },
     {
       "code": "EDOC-301",
@@ -308,7 +324,8 @@
         "detail",
         "uri"
       ],
-      "recovery": "Restore an earlier copy or version"
+      "recovery": "Restore an earlier copy or version",
+      "retryable": false
     },
     {
       "code": "EDOC-302",
@@ -326,7 +343,8 @@
       "placeholders": [
         "uri"
       ],
-      "recovery": "Restore an earlier copy or version"
+      "recovery": "Restore an earlier copy or version",
+      "retryable": false
     },
     {
       "code": "EDOC-303",
@@ -345,7 +363,8 @@
         "count",
         "uri"
       ],
-      "recovery": "Open anyway, or cancel"
+      "recovery": "Open anyway, or cancel",
+      "retryable": false
     },
     {
       "code": "EDOC-304",
@@ -361,7 +380,8 @@
         "partition",
         "uri"
       ],
-      "recovery": "Restore the partition file"
+      "recovery": "Restore the partition file",
+      "retryable": false
     },
     {
       "code": "EDOC-305",
@@ -380,7 +400,8 @@
         "name",
         "uri"
       ],
-      "recovery": "Restore the content, or replace the attachment"
+      "recovery": "Restore the content, or replace the attachment",
+      "retryable": false
     },
     {
       "code": "EDOC-306",
@@ -396,7 +417,8 @@
         "detail",
         "uri"
       ],
-      "recovery": "Correct the query"
+      "recovery": "Correct the query",
+      "retryable": false
     },
     {
       "code": "EDOC-307",
@@ -412,7 +434,8 @@
         "element",
         "uri"
       ],
-      "recovery": "Make the change again"
+      "recovery": "Make the change again",
+      "retryable": false
     },
     {
       "code": "EDOC-401",
@@ -431,7 +454,8 @@
         "detail",
         "uri"
       ],
-      "recovery": "Retry, or Save On... another location"
+      "recovery": "Retry, or Save On... another location",
+      "retryable": false
     },
     {
       "code": "EDOC-402",
@@ -449,7 +473,8 @@
       "placeholders": [
         "uri"
       ],
-      "recovery": "Save As... a new document"
+      "recovery": "Save As... a new document",
+      "retryable": false
     },
     {
       "code": "EDOC-403",
@@ -464,7 +489,8 @@
       "placeholders": [
         "uri"
       ],
-      "recovery": "Overwrite, reload, or Save As..."
+      "recovery": "Overwrite, reload, or Save As...",
+      "retryable": false
     },
     {
       "code": "EDOC-404",
@@ -483,7 +509,8 @@
         "name",
         "uri"
       ],
-      "recovery": "Retry, or remove the attachment"
+      "recovery": "Retry, or remove the attachment",
+      "retryable": false
     },
     {
       "code": "EDOC-405",
@@ -502,7 +529,8 @@
         "count",
         "uri"
       ],
-      "recovery": "Fix the errors, then save"
+      "recovery": "Fix the errors, then save",
+      "retryable": false
     },
     {
       "code": "EDOC-406",
@@ -518,7 +546,8 @@
         "count",
         "uri"
       ],
-      "recovery": "Retry"
+      "recovery": "Retry",
+      "retryable": false
     },
     {
       "code": "EDOC-501",
@@ -536,7 +565,8 @@
         "server",
         "uri"
       ],
-      "recovery": "Sign in"
+      "recovery": "Sign in",
+      "retryable": false
     },
     {
       "code": "EDOC-502",
@@ -555,7 +585,8 @@
         "permission",
         "uri"
       ],
-      "recovery": "Request access"
+      "recovery": "Request access",
+      "retryable": false
     },
     {
       "code": "EDOC-503",
@@ -572,7 +603,8 @@
       "placeholders": [
         "server"
       ],
-      "recovery": "Sign in again"
+      "recovery": "Sign in again",
+      "retryable": false
     },
     {
       "code": "EDOC-504",
@@ -589,7 +621,8 @@
         "uri",
         "user"
       ],
-      "recovery": "Make someone else an administrator first"
+      "recovery": "Make someone else an administrator first",
+      "retryable": false
     },
     {
       "code": "EDOC-505",
@@ -605,7 +638,8 @@
         "server",
         "user"
       ],
-      "recovery": "Check the name, or ask {server}'s administrator to add the user"
+      "recovery": "Check the name, or ask {server}'s administrator to add the user",
+      "retryable": false
     },
     {
       "code": "EDOC-506",
@@ -623,7 +657,8 @@
         "uri",
         "user"
       ],
-      "recovery": "Fix the cause, then try again"
+      "recovery": "Fix the cause, then try again",
+      "retryable": false
     },
     {
       "code": "EDOC-601",
@@ -640,7 +675,8 @@
       "placeholders": [
         "server"
       ],
-      "recovery": "Retry; on offline engines, keep working locally"
+      "recovery": "Retry; on offline engines, keep working locally",
+      "retryable": true
     },
     {
       "code": "EDOC-602",
@@ -655,7 +691,8 @@
       "placeholders": [
         "server"
       ],
-      "recovery": "Reconnect, or Save On... a local file"
+      "recovery": "Reconnect, or Save On... a local file",
+      "retryable": false
     },
     {
       "code": "EDOC-603",
@@ -673,7 +710,8 @@
         "seconds",
         "server"
       ],
-      "recovery": "Retry"
+      "recovery": "Retry",
+      "retryable": true
     },
     {
       "code": "EDOC-604",
@@ -691,7 +729,8 @@
         "server",
         "uri"
       ],
-      "recovery": "Try again later; changes in a local copy are kept"
+      "recovery": "Try again later; changes in a local copy are kept",
+      "retryable": false
     },
     {
       "code": "EDOC-701",
@@ -707,7 +746,8 @@
         "uri",
         "user"
       ],
-      "recovery": "Roll back, or reload and reapply"
+      "recovery": "Roll back, or reload and reapply",
+      "retryable": false
     },
     {
       "code": "EDOC-702",
@@ -725,7 +765,8 @@
         "count",
         "uri"
       ],
-      "recovery": "Resolve the conflicts, then commit"
+      "recovery": "Resolve the conflicts, then commit",
+      "retryable": false
     },
     {
       "code": "EDOC-703",
@@ -742,7 +783,8 @@
       "placeholders": [
         "uri"
       ],
-      "recovery": "Update, then commit"
+      "recovery": "Update, then commit",
+      "retryable": true
     },
     {
       "code": "EDOC-704",
@@ -759,7 +801,8 @@
         "uri",
         "user"
       ],
-      "recovery": "Wait, or ask {user} to release it"
+      "recovery": "Wait, or ask {user} to release it",
+      "retryable": false
     },
     {
       "code": "EDOC-705",
@@ -777,7 +820,8 @@
         "server",
         "uri"
       ],
-      "recovery": "Save On... a local file to keep your changes, then open the document from {server} again"
+      "recovery": "Save On... a local file to keep your changes, then open the document from {server} again",
+      "retryable": false
     },
     {
       "code": "EDOC-706",
@@ -795,7 +839,8 @@
         "server",
         "uri"
       ],
-      "recovery": "Share it, then commit"
+      "recovery": "Share it, then commit",
+      "retryable": false
     },
     {
       "code": "EDOC-707",
@@ -812,7 +857,8 @@
       "placeholders": [
         "uri"
       ],
-      "recovery": "Retry"
+      "recovery": "Retry",
+      "retryable": true
     },
     {
       "code": "EDOC-708",
@@ -830,7 +876,8 @@
         "count",
         "uri"
       ],
-      "recovery": "Change the key, or choose which to keep, then commit"
+      "recovery": "Change the key, or choose which to keep, then commit",
+      "retryable": false
     },
     {
       "code": "EDOC-801",
@@ -850,7 +897,8 @@
         "target",
         "uri"
       ],
-      "recovery": "Continue without it, or cancel"
+      "recovery": "Continue without it, or cancel",
+      "retryable": false
     },
     {
       "code": "EDOC-802",
@@ -870,7 +918,8 @@
         "target",
         "uri"
       ],
-      "recovery": "Retry; the original is unchanged"
+      "recovery": "Retry; the original is unchanged",
+      "retryable": false
     }
   ]
 }

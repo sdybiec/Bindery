@@ -98,6 +98,7 @@ import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.EDocumentListeners;
 import com.humanfactor.emf.bindery.core.EDocumentObjectState;
 import com.humanfactor.emf.bindery.core.EDocumentStackOperation;
+import com.humanfactor.emf.bindery.core.EDocumentSynchronization;
 import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
 import com.humanfactor.emf.upgrade.MigrationCancelledException;
 import com.humanfactor.emf.upgrade.NewerVersionException;
@@ -111,7 +112,7 @@ import com.humanfactor.emf.upgrade.NewerVersionException;
  * counts the operations at each Save, so Close with Discard undoes those recorded since (02-engines.md, Closing with
  * unsaved changes).
  */
-public final class EmfStoreDocument implements EDocument {
+public final class EmfStoreDocument implements EDocument, EDocumentSynchronization {
 
 	private final EmfStoreDocumentEngine engine;
 	private EmfStoreAddress address;
@@ -326,6 +327,7 @@ public final class EmfStoreDocument implements EDocument {
 	 * The Pending commit overlay (04-icons.md): true while the local copy holds changes the server hasn't received,
 	 * saved or not. Answers without asking the server.
 	 */
+	@Override
 	public boolean isCommitNeeded() {
 		return open && operationCount() > 0;
 	}
@@ -335,6 +337,7 @@ public final class EmfStoreDocument implements EDocument {
 	 * copy isn't based on, or the server refused a Commit for it (EDOC-703), until Update, Sync or Commit succeeds
 	 * (02-engines.md, EMFStore engine, Change notification). Answers without asking the server.
 	 */
+	@Override
 	public synchronized boolean isOutOfDate() {
 		return open && outOfDate;
 	}
@@ -343,6 +346,7 @@ public final class EmfStoreDocument implements EDocument {
 	 * The Conflict overlay (04-icons.md): true from an Update or Sync that failed with EDOC-702 until another Commit,
 	 * Update or Sync succeeds.
 	 */
+	@Override
 	public synchronized boolean hasConflicts() {
 		return open && !conflicts.isEmpty();
 	}
@@ -351,6 +355,7 @@ public final class EmfStoreDocument implements EDocument {
 	 * Whether the server holds the document's project: false for a document New made without sharing until
 	 * {@link #share}. Answers without asking the server.
 	 */
+	@Override
 	public boolean isShared() {
 		return project.isShared();
 	}
@@ -358,6 +363,12 @@ public final class EmfStoreDocument implements EDocument {
 	@Override
 	public EDocumentAttachments getAttachments() {
 		return attachments;
+	}
+
+	/** Share, Commit, Update and Sync (OFF-01): this document itself. */
+	@Override
+	public EDocumentSynchronization getSynchronization() {
+		return this;
 	}
 
 	/** Conflicts (SH-09), from the last Update or Sync that met them. */
@@ -494,6 +505,7 @@ public final class EmfStoreDocument implements EDocument {
 	 *                            be used; EDOC-401 otherwise. The document stays local, with its changes, in every
 	 *                            case.
 	 */
+	@Override
 	public void share(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		if (project.isShared()) {
@@ -524,6 +536,7 @@ public final class EmfStoreDocument implements EDocument {
 	 *                            EDOC-503, EDOC-601 or EDOC-603; EDOC-401 otherwise. The changes stay pending in
 	 *                            every case.
 	 */
+	@Override
 	public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		checkShared();
@@ -563,6 +576,7 @@ public final class EmfStoreDocument implements EDocument {
 	 * @throws EDocumentException EDOC-702 on conflicts; EDOC-706 if the document was never shared; EDOC-501,
 	 *                            EDOC-502, EDOC-503, EDOC-601 or EDOC-603; EDOC-301 otherwise
 	 */
+	@Override
 	public void update(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkOpen();
 		if (past) {
@@ -635,6 +649,7 @@ public final class EmfStoreDocument implements EDocument {
 	 * @throws EDocumentException EDOC-702 on conflicts, with nothing committed; EDOC-707 if another user still holds the
 	 *                            project when the wait ends; otherwise as {@link #commit}
 	 */
+	@Override
 	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		checkShared();

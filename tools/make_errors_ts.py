@@ -38,6 +38,7 @@ def generate(doc):
             f"message: {ts(e['message'])}",
             f"recovery: {ts(e['recovery'])}",
             f"placeholders: [{', '.join(ts(x) for x in e['placeholders'])}]",
+            f"retryable: {ts(e['retryable'])}",
         ]
         entries.append(f"  {e['constant']}: {{\n    " + ",\n    ".join(fields) + ",\n  },")
     codes = "\n".join(f"  | {ts(e['code'])}" for e in errors)
@@ -62,6 +63,8 @@ export interface EDocumentErrorInfo {{
   /** The recovery template: the action that gets the user going again. */
   readonly recovery: string;
   readonly placeholders: readonly string[];
+  /** Whether trying again can succeed although nothing changes in the document (03-errors.md, Trying again). */
+  readonly retryable: boolean;
 }}
 
 /** The catalog version errors.json carries. */

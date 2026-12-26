@@ -20,7 +20,7 @@ import com.humanfactor.emf.bindery.ui.EDocumentOverlayProvider;
 /**
  * The EMFStore engine's own document overlays (04-icons.md, State overlays): Pending commit while the local copy
  * holds operations the server hasn't received, saved or not ({@link EmfStoreDocument#isCommitNeeded()}, OFF-01);
- * Out of date once polling found a newer version on the server or the server refused a Commit for it (EDOC-703,
+ * Out of date once the server has a newer version or refused a Commit for it (EDOC-703,
  * {@link EmfStoreDocument#isOutOfDate()}); and Conflict from an Update or Sync that failed with EDOC-702 until the
  * conflicts are resolved (SH-09, {@link EmfStoreDocument#hasConflicts()}). All three answer from what the document
  * already knows, without asking the server. Where Conflict and Out of date share their corner, Conflict is drawn

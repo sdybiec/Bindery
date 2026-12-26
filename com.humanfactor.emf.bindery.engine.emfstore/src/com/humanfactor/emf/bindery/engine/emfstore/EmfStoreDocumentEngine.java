@@ -371,9 +371,9 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	}
 
 	/**
-	 * Sets how often each open shared document asks its server whether a newer version exists (02-engines.md,
-	 * EMFStore engine, Change notification); {@link #DEFAULT_POLL_INTERVAL} at first. {@link Duration#ZERO} stops
-	 * asking.
+	 * Sets how often each open shared document asks its server whether a newer version exists while the server can't
+	 * tell it (02-engines.md, EMFStore engine, Change notification); {@link #DEFAULT_POLL_INTERVAL} at first.
+	 * {@link Duration#ZERO} turns change notification off: documents neither ask nor listen.
 	 */
 	public synchronized void setPollInterval(Duration interval) {
 		if (interval == null || interval.isNegative()) {
@@ -793,7 +793,15 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 
 	// --- Polling ---
 
+	/** @return whether {@code document} is to hear of new versions on its server */
+	synchronized boolean notifiesOfChanges(EmfStoreDocument document) {
+		return !pollInterval.isZero() && openDocuments.containsValue(document);
+	}
+
 	private synchronized void schedulePolling() {
+		for (EmfStoreDocument document : openDocuments.values()) {
+			document.updateWatch();
+		}
 		if (polling != null) {
 			polling.cancel(false);
 			polling = null;

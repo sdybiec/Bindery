@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -23,7 +24,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -284,6 +287,37 @@ class EmfStoreDocumentEngineTest {
 		EDocumentException synced = assertThrows(EDocumentException.class, () -> document.sync(options, null));
 		assertEquals(EDocumentError.MERGE_NEEDED, synced.getError());
 		assertEquals(List.of(), heard, "nor does a Sync that conflicts");
+	}
+
+	@Test
+	void theServerAnnouncesAnotherUsersCommit() throws Exception {
+		engine.setPollInterval(Duration.ofHours(1));
+		EmfStoreDocument document = create("Announced");
+		ESLocalProject theirs = otherCopy(document);
+		BlockingQueue<EDocument> heard = new LinkedBlockingQueue<>();
+		document.addListener(new EDocumentListener() {
+			@Override
+			public void serverChanged(EDocument d) {
+				heard.add(d);
+			}
+		});
+		renameTheirs(theirs, "Tome");
+
+		assertSame(document, heard.poll(30, TimeUnit.SECONDS), "serverChanged was not heard");
+		assertTrue(document.isOutOfDate());
+		assertEquals("Book", book(document).getName(), "an announcement never updates");
+		document.update(options, null);
+		assertFalse(document.isOutOfDate());
+
+		rename(document, "Mine");
+		document.commit(options, null);
+		assertNull(heard.poll(1, TimeUnit.SECONDS), "neither the update nor the own commit is news");
+		assertFalse(document.isOutOfDate());
+
+		document.close(UnsavedChanges.DISCARD, options, null);
+		theirs.update(ESVersionSpec.FACTORY.createHEAD(), ESUpdateCallback.NOCALLBACK, MONITOR);
+		renameTheirs(theirs, "Volume");
+		assertNull(heard.poll(1, TimeUnit.SECONDS), "a closed document hears nothing");
 	}
 
 	@Test

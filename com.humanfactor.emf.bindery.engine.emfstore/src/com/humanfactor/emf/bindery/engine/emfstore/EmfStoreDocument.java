@@ -47,6 +47,7 @@ import org.eclipse.emf.edit.command.ChangeCommand;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
+import org.eclipse.emf.emfstore.client.ESProjectWatch;
 import org.eclipse.emf.emfstore.client.ESSyncOptions;
 import org.eclipse.emf.emfstore.client.ESSyncResult;
 import org.eclipse.emf.emfstore.client.ESUsersession;
@@ -157,10 +158,18 @@ public final class EmfStoreDocument implements EDocument {
 	/** The duplicates to decide, and the operation count they were worked out at; null until asked. */
 	private List<EmfStoreKeys.Found> keyConflicts;
 	private int keyConflictsAt = -1;
-	/** Whether the server holds a version the local copy isn't based on, as last polled or refused. */
+	/** Whether the server holds a version the local copy isn't based on, as last announced, polled or refused. */
 	private boolean outOfDate;
 	/** Whether listeners heard {@code serverChanged} for the document being out of date as it is now. */
 	private boolean reportedOutOfDate;
+	/** Guards {@link #watch} and {@link #watched}; never held while calling the engine. */
+	private final Object watchLock = new Object();
+	/** Hears of new versions from the server; null while nobody wants to know. */
+	private ESProjectWatch watch;
+	/** The project {@link #watch} belongs to. */
+	private ESLocalProject watched;
+	/** The version the server announced during an action, or -1. */
+	private int announced = -1;
 	/** Commits, Updates, Syncs and Shares under way: polling waits for them. */
 	private int acting;
 
@@ -343,7 +352,7 @@ public final class EmfStoreDocument implements EDocument {
 	}
 
 	/**
-	 * The Out of date overlay (04-icons.md): true once the engine's polling found a version on the server the local
+	 * The Out of date overlay (04-icons.md): true once the server has a version the local
 	 * copy isn't based on, or the server refused a Commit for it (EDOC-703), until Update, Sync or Commit succeeds
 	 * (02-engines.md, EMFStore engine, Change notification). Answers without asking the server.
 	 */
@@ -446,6 +455,7 @@ public final class EmfStoreDocument implements EDocument {
 		past = false;
 		copy.handOver();
 		project = copy.project;
+		updateWatch();
 		address = copy.address;
 		provide();
 		stack().flush();
@@ -867,11 +877,60 @@ public final class EmfStoreDocument implements EDocument {
 	}
 
 	/**
-	 * Change notification: asks the server whether a newer version exists, once signed in, and tells listeners
-	 * {@code serverChanged} as the document becomes out of date. Best effort; skipped while an action that reaches
-	 * the server is under way.
+	 * Change notification: has the server tell this document of new versions while it is open, shared and the engine
+	 * wants to know ({@link EmfStoreDocumentEngine#setPollInterval}). Does nothing if that is so already.
+	 */
+	void updateWatch() {
+		boolean wanted = open && project.isShared() && engine.notifiesOfChanges(this);
+		ESProjectWatch ended = null;
+		synchronized (watchLock) {
+			if (watch != null && (!wanted || watched != project)) {
+				ended = watch;
+				watch = null;
+				watched = null;
+			}
+			if (wanted && watch == null) {
+				watched = project;
+				watch = project.watch((of, version, author) -> newVersion(of, version.getIdentifier()));
+			}
+		}
+		if (ended != null) {
+			ended.close();
+		}
+	}
+
+	/** The server announced a version that another user made. */
+	private void newVersion(ESLocalProject of, int version) {
+		synchronized (this) {
+			if (!open || of != project) {
+				return;
+			}
+			if (acting > 0) {
+				// What is under way may bring it in: onServer looks when that has ended.
+				announced = version;
+				return;
+			}
+		}
+		if (of.getBaseVersion().getIdentifier() != version) {
+			becameOutOfDate();
+		}
+	}
+
+	private boolean isWatchConnected() {
+		synchronized (watchLock) {
+			return watch != null && watch.isConnected();
+		}
+	}
+
+	/**
+	 * Change notification where the server can't tell: asks it whether a newer version exists, once signed in, and
+	 * tells listeners {@code serverChanged} as the document becomes out of date. Best effort; skipped while an action
+	 * that reaches the server is under way.
 	 */
 	void poll() {
+		if (isWatchConnected()) {
+			return;
+		}
 		synchronized (this) {
 			if (!open || acting > 0 || !project.isShared()) {
 				return;
@@ -914,6 +973,7 @@ public final class EmfStoreDocument implements EDocument {
 			return;
 		}
 		open = false;
+		updateWatch();
 		unprovide();
 		if (ownsAdapterFactory && adapterFactory instanceof ComposedAdapterFactory composed) {
 			composed.dispose();
@@ -926,6 +986,7 @@ public final class EmfStoreDocument implements EDocument {
 	/** Save As...: this document's project now belongs to another document; release the rest. */
 	private void handOver() {
 		open = false;
+		updateWatch();
 		unprovide();
 		if (ownsAdapterFactory && adapterFactory instanceof ComposedAdapterFactory composed) {
 			composed.dispose();
@@ -1073,8 +1134,17 @@ public final class EmfStoreDocument implements EDocument {
 		try {
 			return call.run();
 		} finally {
+			int version;
 			synchronized (this) {
 				acting--;
+				version = acting == 0 ? announced : -1;
+				if (acting == 0) {
+					announced = -1;
+				}
+			}
+			updateWatch(); // Share may have shared the project
+			if (version >= 0 && version > project.getBaseVersion().getIdentifier()) {
+				becameOutOfDate();
 			}
 		}
 	}

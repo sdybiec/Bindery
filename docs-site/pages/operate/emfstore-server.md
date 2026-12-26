@@ -8,7 +8,7 @@ The EMFStore engine keeps each document as a project on an EMFStore server. It u
 
 Download the server for Linux, Windows or macOS from the fork's
 [release 2.4.0](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/releases/tag/v2.4.0). To build it into a product
-of your own, take its bundles from the release's p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.4.0/`.
+of your own, take its bundles from the release's p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.5.0/`.
 Use the client and server of the same version.
 
 A 2.0.0 server stored commits as links that are empty after a restart, though not those of clients that use Bindery's
@@ -140,10 +140,13 @@ until there is space again.
 
 ## Out of date
 
-EMFStore's server never pushes changes, so the engine polls: every 5 minutes by default, each open shared document
-that has signed in asks its server whether a newer version exists. When one does, the document shows the Out of date
-overlay. The application changes the interval with `EmfStoreDocumentEngine.setPollInterval`, and `Duration.ZERO`
-stops polling. A Commit from
+The server announces each new version to the open shared documents of the other users, which then show the Out of date
+overlay. Each open document keeps one connection for this; `emfstore.events.maxStreams` in the server's settings limits
+how many there are, 256 by default. A proxy in front of the server must pass on answers at once and keep a quiet
+connection open for more than 20 seconds.
+
+While a document isn't connected this way, it asks the server every 5 minutes. The application changes the interval
+with `EmfStoreDocumentEngine.setPollInterval`, and `Duration.ZERO` turns change notification off. A Commit from
 a copy that is behind the server fails with [EDOC-703](../reference/errors.md#edoc-703).
 
 ## Upgrades

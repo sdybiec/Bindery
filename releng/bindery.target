@@ -51,7 +51,7 @@
          the p2 site of the EMFStore fork's release 2.4.0. The address is of that release alone, so a new one doesn't
          change the build. What the bundles need comes from the Eclipse release. -->
     <location includeAllPlatforms="false" includeConfigurePhase="false" includeMode="planner" includeSource="true" type="InstallableUnit">
-      <repository location="https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.4.0/"/>
+      <repository location="https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.5.0/"/>
       <repository location="https://download.eclipse.org/releases/2025-09/"/>
       <unit id="org.eclipse.emf.emfstore.client" version="0.0.0"/>
       <unit id="org.eclipse.emf.emfstore.server" version="0.0.0"/>

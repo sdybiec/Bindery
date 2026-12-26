@@ -180,7 +180,7 @@ An offline document doesn't change when another user commits. Instead it is mark
 | Engine | How the document learns of new versions |
 | --- | --- |
 | Vellum | Watches the server's version-event stream while connected, and asks for the project's head once when the stream connects |
-| EMFStore | Polls every five minutes by default; `EmfStoreDocumentEngine.setPollInterval` changes it, and `Duration.ZERO` stops it. A Commit refused with EDOC-703 also sets it. |
+| EMFStore | The server announces new versions. While it can't, the engine polls every five minutes by default; `EmfStoreDocumentEngine.setPollInterval` changes that, and `Duration.ZERO` turns notification off. A Commit refused with EDOC-703 also sets it. |
 | CDO offline | A second session receives other users' commits on `MAIN` while the server can be reached |
 
 Watching is best effort: an unreachable server, or a sign-in not yet given, just means no notice.

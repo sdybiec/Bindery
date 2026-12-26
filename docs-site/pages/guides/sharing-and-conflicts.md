@@ -141,6 +141,38 @@ conflicts.resolve(Map.of(element, EDocumentConflict.Resolution.KEEP_THEIRS), mon
 
 `hasConflicts()` on `VellumDocument`, `EmfStoreDocument` and `CdoDocument` says whether conflicts are waiting. In an Eclipse application you rarely call `resolve` yourself: `EDocumentDialogs.showError(shell, failure, document)` offers Resolve..., which opens the Resolve Conflicts dialog (`EDocumentConflictDialog`) and lets the user choose Mine or Theirs per element.
 
+### Elements with the same key (SH-10)
+
+Two people can each add an employee named Eve Lee. Neither change is wrong by itself, and Bindery merges both. A *key policy* on the reference says what to do then. `eKeys` gives the keys, and a duplicate is only a warning until the model asks for more:
+
+```xml
+<eStructuralFeatures xsi:type="ecore:EReference" name="employees" upperBound="-1"
+    eType="#//Employee" containment="true" eKeys="#//Employee/firstName #//Employee/lastName">
+  <eAnnotations source="http://humanfactor.com/emf/conflict">
+    <details key="key.compare" value="normalized"/>
+    <details key="key.onDuplicate" value="conflict"/>
+  </eAnnotations>
+</eStructuralFeatures>
+```
+
+With `conflict`, the user decides each duplicate their changes bring about before they can commit; with `reject`, one of the elements has to get another key. An Update that merges one in fails with [EDOC-702](../reference/errors.md#edoc-702), with the other user's changes already in the document, and a Commit that would send one fails with [EDOC-708](../reference/errors.md#edoc-708):
+
+```java
+EDocumentConflicts conflicts = document.getConflicts();
+for (EDocumentKeyConflict duplicate : conflicts.getKeyConflicts()) {
+    // duplicate.values() is the key, duplicate.mine() and duplicate.theirs() the elements
+    conflicts.resolveKeys(Map.of(duplicate, EDocumentKeyConflict.Resolution.KEEP_THEIRS));
+}
+```
+
+- `KEEP_ALL` keeps every element with the key. `KEEP_MINE` and `KEEP_THEIRS` delete the others, with everything in them, and point references to them at the one kept. Ask the user: equal keys don't prove that two elements are the same thing.
+- Deciding is a command, so Undo takes it back, and the result stays uncommitted.
+- `theirs()` is empty when all the elements are mine. Then only `KEEP_ALL` or another key settles it.
+- Duplicates that were committed already never stop a Commit, so adding a policy locks nobody out.
+- To make a policy stricter for one application, give New and Open `EDocumentKeyPolicies.OPTION_KEY_SETTINGS`.
+
+Only the Vellum engine checks keys so far, and Resolve Conflicts doesn't show duplicates yet, so an application that sets `conflict` or `reject` has to ask the user itself. [06-keys.md](../../../docs/spec/06-keys.md) has every setting.
+
 ## Out of date
 
 An offline document doesn't change when another user commits. Instead it is marked Out of date until Update or Sync brings the new version in; its own Commit doesn't set it. `isOutOfDate()` on `VellumDocument`, `EmfStoreDocument` and `CdoDocument` returns the flag, editors show the Out of date overlay, and listeners hear `serverChanged`.

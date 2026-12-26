@@ -16,8 +16,8 @@ import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.ecore.EObject;
 
 /**
- * Conflicts between this user's uncommitted changes and other users' commits (SH-09), from
- * {@link EDocument#getConflicts}.
+ * Conflicts between this user's uncommitted changes and other users' commits (SH-09), and elements that share a
+ * business key (SH-10), from {@link EDocument#getConflicts}.
  */
 public interface EDocumentConflicts {
 
@@ -35,4 +35,29 @@ public interface EDocumentConflicts {
 	 */
 	void resolve(Map<? extends EObject, EDocumentConflict.Resolution> choices, Monitor monitor)
 			throws EDocumentException;
+
+	/**
+	 * The elements that share a key and have to be decided before the next Commit (SH-10). An Update or Sync that
+	 * fails with EDOC-702, a Commit that fails with EDOC-708, and {@link #resolve} find them. Changing a key takes
+	 * them off the list, as deciding does.
+	 *
+	 * @return the duplicates to decide now; empty when there are none, and on engines that don't check keys
+	 */
+	default List<EDocumentKeyConflict> getKeyConflicts() {
+		return List.of();
+	}
+
+	/**
+	 * Decides duplicates, each as {@code choices} says; one it doesn't name stays to be decided. The change is one
+	 * command on the document's stack, so Undo takes it back, and it stays uncommitted. It doesn't need the server.
+	 *
+	 * @param choices what to do with each of {@link #getKeyConflicts}
+	 * @throws IllegalArgumentException if a choice keeps mine or theirs where all the elements are mine, or would
+	 *                                  delete an element that contains the one to keep; nothing is changed
+	 */
+	default void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices) {
+		if (!choices.isEmpty()) {
+			throw new IllegalArgumentException("There are no duplicates to decide");
+		}
+	}
 }

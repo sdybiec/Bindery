@@ -754,7 +754,8 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	 * upgrader supplies, and shown upgraded in memory, as Open shows a project not yet migrated (02-engines.md, Vellum
 	 * engine, History and Upgrading). It doesn't ask first (EDOC-202), since a past version always opens read-only.
 	 * The upgraded copy keeps the elements' Vellum element IDs, so {@code getCounterpart} still pairs them. A version
-	 * whose metamodel the server didn't record is read with the project's current one.
+	 * whose metamodel the server didn't record is read with the document's; the history opens one only if the project
+	 * wasn't upgraded in between.
 	 *
 	 * @param nsURI  the metamodel the project records now
 	 * @param stored the metamodel the server recorded for the version ({@code VersionSummary.metamodel()}), or
@@ -768,7 +769,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	VellumDocument openPast(VellumAddress address, VersionId version, String nsURI, String stored,
 			Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		Server server = signIn(address, options);
-		// Unknown (null): the server recorded no metamodel for the version, so it is read with the current one.
+		// Unknown (null): the server recorded no metamodel for the version, so it is read with the document's.
 		String storedURI = stored == null ? nsURI : stored;
 		XmiUpgrading.Upgrade upgrade = storedURI.equals(nsURI) ? null : upgradeFor(storedURI, address, options, true);
 		EPackage metamodel = upgrade == null ? metamodel(storedURI, address) : sourcePackage(upgrade, address);
@@ -983,7 +984,9 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			ServerConnection connection = ServerConnection.http(client);
 			EmfWorkspace workspace = user == null ? EmfWorkspace.of(connection)
 					: EmfWorkspace.of(connection, user, Clock.systemUTC());
-			return workspace.declaring(nsURI);
+			// The key policy says what a duplicate key means (SH-10), and VellumKeys checks it after the merge: Vellum
+			// would ask about each one, whatever the policy.
+			return workspace.declaring(nsURI).askingAboutDuplicatesIn(list -> false);
 		}
 	}
 

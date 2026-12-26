@@ -78,6 +78,7 @@ The local workspace is in the engine bundle's data area by default, one folder p
 - **Element states (SH-08).** `getObjectState` returns `NEW` or `CHANGED` for elements the pending changes created or changed, saved or not, so states survive Save, Close and Open and clear on Commit. An element the last Update or Sync conflicted over is `CONFLICT`. The engine loads the whole model, so no element is `NOT_LOADED`.
 - **Out of date.** While connected, an open document watches its project. When the server has a version the local copy isn't based on, `VellumDocument.isOutOfDate()` is true and listeners hear `serverChanged` (SPI-11). The document doesn't change until Update or Sync. Watching is best effort: offline, it is simply off.
 - **Conflicts (SH-09).** After an Update or Sync fails with EDOC-702, `getConflicts().getConflicts()` lists each conflicting element with my value and the server's for each feature both changed. `resolve(choices, monitor)` merges the server's versions in, keeping theirs for elements resolved `KEEP_THEIRS` and mine on top of theirs for the rest. Elements that conflict with the same incoming change are decided together (`linked()`). Resolving needs the server and leaves the kept changes pending for the next Commit. See [Sharing and conflicts](sharing-and-conflicts.md).
+- **Business keys (SH-10).** Elements with the same `eKeys` are merged without asking, unless the reference's key policy says `conflict` or `reject` ([Elements with the same key](sharing-and-conflicts.md#elements-with-the-same-key-sh-10)). Until this version, Vellum's merge asked about each one.
 - **Several users at once.** Sync waits while another user is syncing, and tries again if one commits first, so your application needs no retry loop. After `OPTION_SYNC_TIMEOUT` it fails with EDOC-707 or EDOC-703 and your changes stay pending. Sync blocks the calling thread while it waits: pass a monitor your user can cancel. Commit doesn't wait: while another user is syncing, it fails with EDOC-707.
 - **Different history.** A local copy opened offline is checked against the server's history by the first Commit, Update or Sync. A copy from another history fails with EDOC-705, sends nothing and keeps its changes. With the server reachable, Open checks first: if the copy has saved changes that weren't committed, Open itself fails with EDOC-705 and leaves the copy as it was. To get at those changes, open the document without a connection to the server and use Save On.... Checkout replaces the copy, after asking.
 - **Deleted project.** If the project was deleted from the server, a local copy with saved changes that weren't committed still opens, and Save On... keeps them elsewhere. Commit, Update and Sync fail with EDOC-101 and send nothing. Without such changes, Open fails with EDOC-101.
@@ -116,7 +117,7 @@ After an operator migrates a project to a newer version of its metamodel, the ve
 
 - A failed upgrade fails `open` with [EDOC-203](../reference/errors.md#edoc-203), a version newer than your upgraders know with [EDOC-204](../reference/errors.md#edoc-204), and cancelling the upgrade's progress with EDOC-202.
 - With no upgrader for that version, the version opens as stored if its metamodel is installed, and fails with [EDOC-201](../reference/errors.md#edoc-201) if not.
-- A version the server recorded no metamodel for is read with the project's current one. Only versions written before the server ran Vellum 1.3.0 lack the record, and a migration records the metamodel it migrates from on them, so this guess is wrong only for a project migrated before its server ran 1.3.0.
+- A version the server recorded no metamodel for is read with the document's own, unless the project was migrated since; then `open` fails with [EDOC-301](../reference/errors.md#edoc-301). That happens only for a project migrated on a server older than Vellum 1.3.0: later ones record the metamodel they migrate from.
 
 ## Attachments
 
@@ -167,6 +168,7 @@ The editor tab shows the Vellum engine icon with the Pending commit, Conflict an
 | [EDOC-703](../reference/errors.md#edoc-703) | Commit from a copy behind the server |
 | [EDOC-705](../reference/errors.md#edoc-705) | The local copy isn't a copy of what the server holds |
 | [EDOC-706](../reference/errors.md#edoc-706) | Commit, Update or Sync of a document that isn't shared yet |
+| [EDOC-708](../reference/errors.md#edoc-708) | Commit or Sync would send a duplicate key that the key policy doesn't let through |
 
 ## See also
 

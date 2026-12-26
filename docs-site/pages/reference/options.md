@@ -22,8 +22,9 @@ Defined in `com.humanfactor.emf.bindery.core`, read by every engine where they a
 | `EDocument.OPTION_COMMIT_COMMENT` | Save, Commit (CDO); Commit, Sync (Vellum, EMFStore) | `String` | CDO: no comment. Vellum and EMFStore: the comment given to Open, else "Committed by Bindery" | The comment the commit records, which `EDocumentCommit.comment()` returns (ON-06) |
 | `EDocument.OPTION_SYNC_TIMEOUT` | Sync, Open (Vellum, EMFStore) | `Duration` | The one given to Open, else 30 seconds | How long Sync waits while other users are syncing or commit first (OFF-01). Then it fails with EDOC-707 or EDOC-703. `Duration.ZERO` tries once |
 | `EDocumentAttachments.OPTION_CONTENT_SOURCE` | New | `EDocumentAttachments` | None | Holds the content of the attachment values in the new document's model; New stores it with the document (FS-04). Save On... sets it to the original document's attachments |
+| `EDocumentKeyPolicies.OPTION_KEY_SETTINGS` | New, Open (Vellum) | `Function<EReference, EDocumentKeySettings>` | None | Makes a reference's key policy stricter, or gives keys to one that has none (SH-10). Its string value is `com.humanfactor.emf.bindery.keys.keySettings` |
 
-The constants' string values all start with `com.humanfactor.emf.bindery.core.`, for example
+The string values of the constants in the core bundle all start with `com.humanfactor.emf.bindery.core.`, for example
 `com.humanfactor.emf.bindery.core.readOnly`.
 
 ## XMI engine options

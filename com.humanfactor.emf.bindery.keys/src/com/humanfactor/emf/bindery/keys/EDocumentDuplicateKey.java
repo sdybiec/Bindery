@@ -10,10 +10,15 @@
 package com.humanfactor.emf.bindery.keys;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 
 /**
  * Two or more elements of one reference that have the same key, from {@link EDocumentKeyCheck}.
@@ -30,5 +35,72 @@ public record EDocumentDuplicateKey(EDocumentKeyPolicy policy, EObject owner, Li
 	public EDocumentDuplicateKey {
 		values = Collections.unmodifiableList(new ArrayList<>(values));
 		elements = List.copyOf(elements);
+	}
+
+	/**
+	 * Keeps one of the elements in place of others (06-keys.md, Deciding a duplicate). In a list that contains its
+	 * elements, the others are deleted with everything in them, and references to them then point to the one kept,
+	 * except where it can't take them: a reference of the kept element's own, one whose type it doesn't have, and one
+	 * whose opposite holds a single element and is set already. References to elements inside the others are removed.
+	 * In a list that only refers to its elements, the others are taken out of the list, and stay in the document.
+	 *
+	 * @param kept    the element to keep
+	 * @param dropped the others
+	 * @param roots   the contents of the document's resources
+	 * @throws IllegalArgumentException if one of {@code dropped} contains {@code kept}, or is it; nothing is changed
+	 */
+	public void keep(EObject kept, Collection<? extends EObject> dropped, Collection<? extends EObject> roots) {
+		EReference reference = policy.reference();
+		if (dropped.contains(kept) || reference.isContainment() && EcoreUtil.isAncestor(dropped, kept)) {
+			throw new IllegalArgumentException("The element to keep is in one that would be dropped");
+		}
+		if (dropped.isEmpty()) {
+			return;
+		}
+		if (!reference.isContainment()) {
+			if (owner != null) {
+				((List<?>) owner.eGet(reference)).removeAll(dropped);
+				return;
+			}
+			for (Iterator<EObject> all = EcoreUtil.getAllContents(roots); all.hasNext();) {
+				EObject each = all.next();
+				if (reference.getEContainingClass().isInstance(each)) {
+					((List<?>) each.eGet(reference)).removeAll(dropped);
+				}
+			}
+			return;
+		}
+		EcoreUtil.UsageCrossReferencer.findAll(dropped, roots).forEach((element, usages) -> {
+			for (EStructuralFeature.Setting usage : List.copyOf(usages)) {
+				if (usage.getEObject() != kept && !EcoreUtil.isAncestor(dropped, usage.getEObject())) {
+					point(usage, element, kept);
+				}
+			}
+		});
+		EcoreUtil.deleteAll(dropped, true);
+	}
+
+	/** Points a reference to {@code from} at {@code to}, if it can hold it; deleting {@code from} clears it if not. */
+	private static void point(EStructuralFeature.Setting usage, EObject from, EObject to) {
+		if (!(usage.getEStructuralFeature() instanceof EReference reference) || !reference.isChangeable()
+				|| reference.isDerived() || reference.isContainment() || reference.isContainer()
+				|| !reference.getEReferenceType().isInstance(to)) {
+			return;
+		}
+		EReference opposite = reference.getEOpposite();
+		if (opposite != null && !opposite.isMany() && to.eIsSet(opposite)) {
+			return; // the kept element has one of its own there
+		}
+		EObject holder = usage.getEObject();
+		if (!reference.isMany()) {
+			holder.eSet(reference, to);
+			return;
+		}
+		@SuppressWarnings("unchecked")
+		List<EObject> list = (List<EObject>) holder.eGet(reference);
+		int index = list.indexOf(from);
+		if (index >= 0 && !list.contains(to)) {
+			list.set(index, to);
+		}
 	}
 }

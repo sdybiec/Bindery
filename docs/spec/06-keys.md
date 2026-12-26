@@ -1,6 +1,6 @@
 # Business keys
 
-**Status: partly built.** `com.humanfactor.emf.bindery.keys` has the key policy and the check for duplicates; no engine uses them yet. The rest of this page designs a requirement, SH-10, an error code, EDOC-708, and an API. Each enters [02-engines.md](02-engines.md), [03-errors.md](03-errors.md) and `errors.json` in the pull request that builds it, so that those pages go on saying what Bindery does. "Decisions" and "To settle while building", at the end, list what was decided and what the work has to answer.
+**Status: partly built.** `com.humanfactor.emf.bindery.keys` has the key policy and the check for duplicates, and the Vellum engine uses them (SH-10 in [02-engines.md](02-engines.md), EDOC-708 in [03-errors.md](03-errors.md)). EMFStore, CDO, XMI, project settings, the conflict dialog and the browser are still to come; those pages say what Bindery does now. "Decisions" and "To settle while building", at the end, list what was decided and what the work has to answer.
 
 A business key is what people use to tell elements apart: a book's ISBN, or an employee's first and last name within a department. Ecore declares one with `EReference.eKeys`. This page says how Bindery's engines find two elements with the same key when users work at once, and how a project says what to do about it.
 
@@ -69,7 +69,7 @@ Each many-valued reference has at most one key policy:
 3. **Project settings,** stored with the shared project, for a model the project doesn't own or a rule only this project needs. Every client and the server read the same settings. They can loosen a rule or turn it off, as well as tighten it. Vellum already keeps key rules this way.
 4. **Code:** a policy provider given to Open, for rules the settings can't express. A server doesn't see it, so it can only make a rule stricter for that client. The values in the table above run from the loosest to the strictest, and a looser one from code changes nothing. Code can give a reference keys only when it has none.
 
-A mistake, such as a key that is missing or many-valued, a value that isn't in the table, or keys on a single-valued reference, is reported when the document opens. Everything that source says about that reference is then ignored, and the sources before it stand, so a mistake never leaves half a rule.
+A mistake, such as a key that is missing or many-valued, a value that isn't in the table, or keys on a single-valued reference, is reported when the document opens, as a warning on its root resource. Everything that source says about that reference is then ignored, and the sources before it stand, so a mistake never leaves half a rule.
 
 **In code.** `EDocumentKeyPolicies` works out each reference's `EDocumentKeyPolicy`. The project's settings and the application's code each reach it as a function that gives a reference's `EDocumentKeySettings`, so it doesn't matter where an engine keeps them. `getProblems(packages)` lists the mistakes. `EDocumentKeySettings.parse` reads settings from the annotation's details, and project settings use the same names and values.
 
@@ -87,7 +87,7 @@ A mistake, such as a key that is missing or many-valued, a value that isn't in t
 
 **Check the merged model, not pairs of changes.** Vellum's client rule compares two additions. A duplicate can also come from a rename, a move, an undo, or two commits that were never merged together. Bindery instead checks the whole model after Update has merged and again before Commit. One implementation then serves every engine, and it finds a duplicate however it arose, and those that were already there.
 
-**A bundle of its own.** The policy and the check are in `com.humanfactor.emf.bindery.keys`, which needs only EMF's core. Bindery's core will use it, and so can a CDO server and an application's validation, neither of which should need EMF.Edit. `EDocumentKeyCheck` has two calls:
+**A bundle of its own.** The policy and the check are in `com.humanfactor.emf.bindery.keys`, which needs only EMF's core. Bindery's engines use it, and so can a CDO server and an application's validation, neither of which should need EMF.Edit. `EDocumentKeyCheck` has two calls:
 
 - `check(roots)` looks at a whole document, and gives an `EDocumentDuplicateKey` for each key that several elements have.
 - `checkLists(owner)` looks at one element's own lists, for a form, or for an engine that shouldn't load the rest. It leaves out references compared across the document.
@@ -117,13 +117,13 @@ Requirement: *SH-10: Finds elements that share a business key after a merge, and
 ```java
 /** Two or more elements of one reference that have the same key (SH-10). */
 public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAttribute> keys,
-        List<Object> values, List<EObject> mine, List<EObject> theirs) {
+        List<Object> values, List<EObject> mine, List<EObject> theirs, boolean rejected) {
 
     public enum Resolution { KEEP_ALL, KEEP_MINE, KEEP_THEIRS }
 }
 ```
 
-`owner` is null when the scope is `document`.
+`owner` is null when the scope is `document`. `rejected` says that the policy is `reject`, so a dialog can tell the user that keeping all isn't enough. `EDocumentConflicts.getKeyConflicts()` lists them and `resolveKeys(choices)` decides them.
 
 | Choice | What it does |
 | --- | --- |
@@ -134,7 +134,7 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 - **Combine, later.** A fourth choice would keep theirs, fill its unset features from mine, add mine's list elements, and show features set differently like any conflict (SH-09).
 - **Never automatic.** Equal keys don't prove that two elements are the same thing. Two employees can both be named Ann Lee.
 - **The survivor keeps its ID,** so its history and references from other documents still work. The other element's ID is gone, and references to it from documents that aren't open break. The dialog says so.
-- **After a decision,** the changes stay uncommitted, as with SH-09.
+- **After a decision,** the changes stay uncommitted, as with SH-09. Unlike there, it is a command, so Undo takes it back.
 
 **Errors.** After Update, duplicates under `conflict` or `reject` count toward EDOC-702, Merge needed. A commit refused by the policy has a code of its own:
 
@@ -159,8 +159,8 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 
 1. Sapwood reads and writes keyed paths, with test documents written by Java EMF. *Done, to be published.*
 2. Vellum's merge and server check read `eKeys`, with the owner's scope and composite keys. *Done in Vellum 1.4.0.*
-3. Vellum's merge lets its caller say which references it asks about. Today it always asks, so `warn` and `allow` can't be kept, and a user would be asked twice, once by Vellum and once by Bindery.
-4. Bindery gets the policy and the check, *done*, then `EDocumentKeyConflict`, with SH-10 and EDOC-708, used first by the Vellum engine, then EMFStore.
+3. Vellum's merge lets its caller say which references it asks about, so that `warn` and `allow` can be kept and a user isn't asked twice. *Done in Vellum 1.7.0.*
+4. Bindery gets the policy and the check, then `EDocumentKeyConflict`, with SH-10 and EDOC-708, on the Vellum engine. *Done.* Next, the conflict dialog, then EMFStore.
 5. Prototype CDO's server check, then add it.
 6. Vernacular on the desktop: validation by the key policy, checks in forms and wizards, key conflicts in the conflict dialog, and the policy in the workbench.
 7. The browser packages, then Vernacular in the browser. They need step 1 on npm.

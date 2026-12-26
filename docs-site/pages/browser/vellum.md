@@ -26,6 +26,7 @@ The engine doesn't talk to the server itself. You give it functions, built on `@
 | `branch` | No | The branch whose announcements count; `trunk` by default |
 | `checkoutOnOpen`, `shareOnNew` | No | Both `true` by default (below) |
 | `localMetamodels` | No | Where to keep the metamodel of projects that exist only locally, so they reopen after a page reload |
+| `copyMetamodels` | No | Where to keep the metamodel each local copy was made with. Give one that lasts as long as the workspaces: Open then notices a [model upgrade](#model-upgrades) and works without the server. |
 
 `examples/showcase-web/src/vellum.ts` is a complete example: a signed-in `VellumClient` per server, a workspace per project with Vellum's engine in a Web Worker, `VersionEventStream` for `watch`, and `transportBlobs` for `blobs`.
 
@@ -47,7 +48,7 @@ URIs are the desktop's, `vellum://<server>/<project>/<model>`, where the model s
 | Action | Call | Behavior |
 | --- | --- | --- |
 | New | `engines.create(uri, root)` | Shares a new project seeded with the root, recording the root package's namespace URI as its metamodel. Fails with [EDOC-103](../reference/errors.md#edoc-103) if the server has the project. |
-| Open | `engines.open(uri)` | Checks the project out, or resumes the workspace's copy with its saved changes pending. [EDOC-601](../reference/errors.md#edoc-601) if the server can't be reached. |
+| Open | `engines.open(uri)` | Checks the project out, or resumes the workspace's copy with its saved changes pending. [EDOC-601](../reference/errors.md#edoc-601) if the server can't be reached and there is no copy whose metamodel is recorded in `copyMetamodels`. |
 | Save | `document.save()` | Hands the edits since the last Save to the workspace, which keeps them pending; needs no server |
 | Save As... | `document.saveAs(uri)` | Shares the model, unsaved changes included, as a new project on the same server; the document then is that project, with no undo history. Another server fails with EDOC-102. |
 | Save On... | `engines.saveOn(document, uri, { confirm })` | A copy made by the target engine's New. Asks first ([EDOC-801](../reference/errors.md#edoc-801)), because the version history stays behind. |
@@ -102,9 +103,19 @@ With `blobs`, attachment content is a Vellum blob named by its SHA-256 digest, a
 - `read` takes content from `pending`, `cache`, the value's `data:` content or the New source, and otherwise fetches it from the server into `cache`; content nobody has fails with [EDOC-305](../reference/errors.md#edoc-305).
 - `removeUnused()` deletes the `File` nodes of unused digests as a change the next Commit sends. The server keeps a blob while any version in the history names it.
 
+## Model upgrades
+
+When an operator [upgrades a project's model](../operate/vellum-server.md#migrating-projects-to-a-new-metamodel-version) on the server, local copies in browsers still have the older one. The browser can't carry changes across, so:
+
+- A copy without uncommitted changes is checked out again at the new version when it is next opened.
+- A copy with uncommitted changes opens read-only at its own version, after asking through `confirm` ([EDOC-202](../reference/errors.md#edoc-202)). `isUpgradeNeeded` is true. Say so in the question, with a button such as **Open Read-Only**: the catalog's recovery text offers to upgrade, which the browser can't. The user can keep the work with Save On... to a file, or discard it with `engine.checkout(uri, { confirm })`, and then redo the changes.
+- Update and Sync of a document that was open during the upgrade fail with [EDOC-301](../reference/errors.md#edoc-301), and the document becomes read-only. Close it and open it again.
+
+For this to work, ship the new app version with **both** metamodel versions registered, and give the engine `copyMetamodels`. Without the older version, a copy with changes fails with EDOC-201. Without the record, it fails with EDOC-301. The copy is kept either way.
+
 ## Not in the browser yet
 
-Upgrading (SPI-05): a project under an older metamodel version can't be opened as an upgraded copy. Model segments other than the project ID.
+Upgrading (SPI-05): the browser has no upgrader, so a project whose server hasn't been upgraded can't be opened by an app that has only the newer metamodel, and uncommitted changes aren't carried across an upgrade. Past versions from before an upgrade are read with the current metamodel, so values of renamed features are missing. Model segments other than the project ID.
 
 ## The browser showcase
 

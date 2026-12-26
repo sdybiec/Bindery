@@ -16,6 +16,8 @@ import { globalRegistry, MemoryURIHandler, type EObject, ResourceSet, URI } from
 import { loadXmi } from "@emf-sapwood/xmi";
 
 export const LIBRARY = "http://bindery.test/interop/library/1.0.0";
+/** The library metamodel's next version, in which a book's `title` is its `heading`. */
+export const LIBRARY_2 = "http://bindery.test/interop/library/2.0.0";
 
 export function fixture(name: string): Uint8Array {
   return new Uint8Array(readFileSync(new URL(`fixtures/${name}`, import.meta.url)));
@@ -27,20 +29,38 @@ export function text(bytes: Uint8Array): string {
 
 let registered = false;
 
+const metamodels = new ResourceSet();
+
 /** Registers the library metamodel and Bindery's types package in Sapwood's global registry, once. */
 export async function registerLibrary(): Promise<void> {
   if (registered) {
     return;
   }
   registered = true;
-  const set = new ResourceSet();
-  for (const name of ["types.ecore", "library.ecore"]) {
-    loadXmi(set.createResource(`file:/fixtures/${name}`), fixture(name));
+  await register({ "types.ecore": fixture("types.ecore"), "library.ecore": fixture("library.ecore") });
+}
+
+/** Registers {@link LIBRARY_2} beside the first version, for a test file of its own: it is the newest from then on. */
+export async function registerLibrary2(): Promise<void> {
+  await registerLibrary();
+  if (globalRegistry.getEPackage(LIBRARY_2) != null) {
+    return;
   }
-  await set.resolveAll();
+  const first = new TextDecoder().decode(fixture("library.ecore"));
+  const second = first.replaceAll(LIBRARY, LIBRARY_2).replace('name="title"', 'name="heading"');
+  await register({ "library2.ecore": new TextEncoder().encode(second) });
+}
+
+async function register(files: Record<string, Uint8Array>): Promise<void> {
+  const resources = Object.entries(files).map(([name, bytes]) => {
+    const resource = metamodels.createResource(`file:/fixtures/${name}`);
+    loadXmi(resource, bytes);
+    return resource;
+  });
+  await metamodels.resolveAll();
   // Sapwood's ResourceSet doesn't look up registered packages when it resolves a reference, so references to
   // Ecore's own types stay proxies until resolved through the registry (00-overview.md, Sapwood).
-  for (const resource of set.resources) {
+  for (const resource of resources) {
     const visit = (object: EObject) => {
       for (const feature of list(object.eClass().eAllReferences)) {
         if (feature.containment || feature.derived || feature.transient) continue;
@@ -61,7 +81,7 @@ export async function registerLibrary(): Promise<void> {
     };
     list(resource.contents).forEach(visit);
   }
-  for (const resource of set.resources) {
+  for (const resource of resources) {
     globalRegistry.register(resource.contents.get(0) as any);
   }
 }

@@ -74,6 +74,14 @@ export class VellumSessions {
     return new VellumDocumentEngine({
       workspace: (server, project) => this.#workspace(server, project),
       metamodel: async (server, project) => (await (await this.client(server)).projects.details(project)).metamodel,
+      copyMetamodels: {
+        get: (server, project) => localStorage.getItem(`bindery.metamodel:${server}/${project}`),
+        set: (server, project, nsUri) => {
+          const key = `bindery.metamodel:${server}/${project}`;
+          if (nsUri === null) localStorage.removeItem(key);
+          else localStorage.setItem(key, nsUri);
+        },
+      },
       watch: (server, project, onVersion) => {
         let stream: { close(): void } | null = null;
         let closed = false;

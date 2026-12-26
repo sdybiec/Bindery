@@ -82,6 +82,6 @@ try {
 - **Writing partitioned documents (FS-03).** Partitioned documents open read-only: no Save, Save As... or Save On... from one, and New or Save As... never write one.
 - **Upgrading (SPI-05).** A document older than the registered package's version fails to open with [EDOC-202](../reference/errors.md#edoc-202). With the `readOnly` option it opens read-only at its own version instead.
 - **CDO and EMFStore.** The browser has XMI and Vellum engines only.
-- **Vellum** documents can't be upgraded, and a model segment other than the project isn't opened yet.
+- **Vellum** documents can't be upgraded in the browser ([Model upgrades](vellum.md#model-upgrades)), and a model segment other than the project isn't opened yet.
 
 The browser showcase, `examples/showcase-web`, uses both packages end to end; see [Try the showcase](../getting-started/showcase.md). The full rules are in [05-browser.md](../../../docs/spec/05-browser.md).

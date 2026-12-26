@@ -81,6 +81,9 @@ committed afterwards. **They can't be when they conflict with a commit from befo
 place for one of them:** the copy then opens read-only, and Save As... to a new project is the way to keep them.
 [Run a Vellum server](vellum-server.md#migrating-projects-to-a-new-metamodel-version) has the steps.
 
+Browser apps don't carry uncommitted changes across: such a copy opens read-only at its old version, so ask browser
+users to commit first. See [Vellum in the browser](../browser/vellum.md#model-upgrades).
+
 Before you migrate, the new application keeps no local copy of the project: it shows the upgraded copy only.
 Save As... to a new project on the same server stores the upgraded copy there at the new version, which users can
 edit right away.

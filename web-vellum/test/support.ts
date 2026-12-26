@@ -38,7 +38,7 @@ import {
 } from "../src/index.ts";
 import { LIBRARY, library, memoryWith } from "../../web/test/fixtures.ts";
 
-export { fixture, LIBRARY, registerLibrary } from "../../web/test/fixtures.ts";
+export { fixture, LIBRARY, LIBRARY_2, registerLibrary, registerLibrary2 } from "../../web/test/fixtures.ts";
 
 let bundle: EngineBundle | null = null;
 

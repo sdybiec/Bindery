@@ -8,7 +8,7 @@
 
 // Bindery's Vellum engine for browser apps (05-browser.md, Vellum engine): the EDocument API of
 // @humanfactor/bindery-web over a Vellum workspace, through @emf-vellum/sapwood's binding (Vellum ADR 0022).
-import { create, type EObject, type EPackage, globalRegistry, type Resource, ResourceSet } from "@emf-sapwood/core";
+import { create, type EObject, type EPackage, globalRegistry, type Resource, ResourceSet, versionOf } from "@emf-sapwood/core";
 import { type CommandStack, EditingDomain } from "@emf-sapwood/edit";
 import {
   confirmFeaturesLeftBehind,
@@ -58,6 +58,8 @@ export interface VellumWorkspace extends BindableWorkspace {
   /** Drops the local copy and its pending operations. */
   forget(): Promise<void>;
   baseVersion(): Promise<string>;
+  /** What an Update would do, without doing it. Open asks it whether a local copy is from before a model upgrade. */
+  previewUpdate?(policy: string): Promise<{ status: string; reloaded?: boolean }>;
   /** The operations the server hasn't received, in Vellum's wire form. */
   pending(): Promise<unknown[]>;
   /**
@@ -128,9 +130,16 @@ export interface VellumDocumentEngineOptions {
    * server. In memory unless given, so a local-only project then reopens only until the page is reloaded.
    */
   readonly localMetamodels?: VellumLocalMetamodels;
+  /**
+   * Where the engine records the metamodel each local copy of a shared project was made with, so Open notices that the
+   * project was upgraded on the server since, reads a copy with uncommitted changes with its own metamodel, and opens
+   * copies without the server. An app keeps it as long as its workspaces (in IndexedDB or `localStorage`, say), in
+   * another place than `localMetamodels`. In memory unless given.
+   */
+  readonly copyMetamodels?: VellumLocalMetamodels;
 }
 
-/** The metamodel namespace URI of each local-only project, by server and project. */
+/** Metamodel namespace URIs, by server and project. */
 export interface VellumLocalMetamodels {
   get(server: string, project: string): string | null | undefined | Promise<string | null | undefined>;
   set(server: string, project: string, nsUri: string | null): void | Promise<void>;
@@ -196,12 +205,14 @@ export class VellumDocumentEngine implements EDocumentEngine {
   readonly schemes: readonly string[] = ["vellum"];
   readonly #options: VellumDocumentEngineOptions;
   readonly #local: VellumLocalMetamodels;
+  readonly #copies: VellumLocalMetamodels;
   /** Content kept in memory for each project, when the app gives no stores. */
   readonly #memory = new Map<string, VellumContent>();
 
   constructor(options: VellumDocumentEngineOptions) {
     this.#options = options;
     this.#local = options.localMetamodels ?? new MemoryLocalMetamodels();
+    this.#copies = options.copyMetamodels ?? new MemoryLocalMetamodels();
   }
 
   canHandle(uri: string): boolean {
@@ -248,11 +259,13 @@ export class VellumDocumentEngine implements EDocumentEngine {
         }
       }
       await shareAs(workspace, seeded, uri, server, pkg, files);
+      await this.recordCopy(server, project, pkg);
       return this.#bind(uri, server, project, workspace, pkg, options);
     }
     if (await hasLocalCopy(workspace)) {
       await askToReplace(uri, options);
       await workspace.forget();
+      await this.recordCopy(server, project, null);
     }
     if (attachments !== undefined) {
       files = await attachments.keepLocally([root], options.contentSource === undefined, displayName(uri));
@@ -270,22 +283,115 @@ export class VellumDocumentEngine implements EDocumentEngine {
    * Open: resumes the workspace's local copy with its saved changes pending, or checks the project out. With
    * checking out on Open off, a model with no local copy fails with EDOC-108. A local-only project opens without the
    * server.
+   *
+   * A local copy from before the project's model was upgraded on the server is never read with the new metamodel
+   * (05-browser.md, Model upgrades). Without uncommitted changes it is checked out again; with them, Open asks
+   * (EDOC-202), then opens it read-only with its own metamodel.
    */
   async open(uri: string, options: VellumOptions = {}): Promise<EDocument> {
     const { server, project } = this.address(uri);
     const workspace = await this.workspaceFor(server, project);
-    if (!(options.checkoutOnOpen ?? this.#options.checkoutOnOpen ?? true)) {
-      if (!(await hasLocalCopy(workspace))) {
-        throw new EDocumentException(EDocumentError.NO_LOCAL_COPY, { uri: displayName(uri), server });
-      }
+    const hasCopy = await hasLocalCopy(workspace);
+    if (!hasCopy && !(options.checkoutOnOpen ?? this.#options.checkoutOnOpen ?? true)) {
+      throw new EDocumentException(EDocumentError.NO_LOCAL_COPY, { uri: displayName(uri), server });
     }
+    if (hasCopy && !(await this.isLocalOnly(server, project))) {
+      return this.#openCopy(uri, server, project, workspace, options);
+    }
+    return this.#checkOut(uri, server, project, workspace, options);
+  }
+
+  /** Checks the project out, or resumes a local-only one, and opens it. */
+  async #checkOut(
+    uri: string,
+    server: string,
+    project: string,
+    workspace: VellumWorkspace,
+    options: VellumOptions,
+  ): Promise<VellumDocument> {
     const pkg = await this.#packageOf(uri, server, project);
     try {
       await workspace.checkout();
     } catch (e) {
       throw failure(e, uri, server);
     }
+    if (!(await this.isLocalOnly(server, project))) {
+      await this.recordCopy(server, project, pkg);
+    }
     return this.#bind(uri, server, project, workspace, pkg, options);
+  }
+
+  /** Opens the local copy of a shared project, which `workspace` has open. */
+  async #openCopy(
+    uri: string,
+    server: string,
+    project: string,
+    workspace: VellumWorkspace,
+    options: VellumOptions,
+  ): Promise<VellumDocument> {
+    const recorded = (await this.#copies.get(server, project)) ?? null;
+    let current: string | null;
+    try {
+      current = await this.#options.metamodel(server, project);
+    } catch (e) {
+      const failed = failure(e, uri, server);
+      if (recorded === null || failed.code !== EDocumentError.SERVER_UNREACHABLE.code) {
+        throw failed;
+      }
+      current = recorded; // the copy opens without the server
+    }
+    if (current === null) {
+      throw notInstalled(uri, null);
+    }
+    let upgraded: boolean;
+    let pending: boolean;
+    try {
+      upgraded = recorded === null ? await upgradedSince(workspace, this.policy) : recorded !== current;
+      pending = await workspace.hasPending();
+    } catch (e) {
+      throw failure(e, uri, server);
+    }
+    if (!upgraded) {
+      const pkg = installed(uri, current);
+      await this.recordCopy(server, project, pkg);
+      return this.#bind(uri, server, project, workspace, pkg, options);
+    }
+    if (!pending) {
+      installed(uri, current); // before the copy goes
+      try {
+        await workspace.forget();
+      } catch (e) {
+        throw failure(e, uri, server);
+      }
+      await this.recordCopy(server, project, null);
+      return this.#checkOut(uri, server, project, workspace, options);
+    }
+    if (recorded === null) {
+      throw new EDocumentException(EDocumentError.UNREADABLE, {
+        uri: displayName(uri),
+        detail: "its metamodel was upgraded on the server since your local copy was made, and which version the copy uses" +
+          " wasn't recorded; the copy and your changes are kept",
+      });
+    }
+    const pkg = installed(uri, recorded);
+    if (options.readOnly !== true) {
+      const older = new EDocumentException(EDocumentError.UPGRADE_NEEDED, {
+        uri: displayName(uri),
+        from: versionText(recorded),
+        to: versionText(current),
+      });
+      if (options.confirm === undefined || !(await options.confirm(older.diagnostic))) {
+        throw older;
+      }
+    }
+    const document = await this.#bind(uri, server, project, workspace, pkg, { ...options, readOnly: true });
+    document.isUpgradeNeeded = true;
+    return document;
+  }
+
+  /** @internal Records the metamodel a shared project's local copy was made with, or that it isn't known. */
+  async recordCopy(server: string, project: string, pkg: EPackage | null): Promise<void> {
+    await this.#copies.set(server, project, pkg?.nsURI ?? null);
   }
 
   /**
@@ -299,14 +405,9 @@ export class VellumDocumentEngine implements EDocumentEngine {
       await askToReplace(uri, options);
       await workspace.forget();
       await this.#local.set(server, project, null);
+      await this.recordCopy(server, project, null);
     }
-    const pkg = await this.#packageOf(uri, server, project);
-    try {
-      await workspace.checkout();
-    } catch (e) {
-      throw failure(e, uri, server);
-    }
-    return this.#bind(uri, server, project, workspace, pkg, options);
+    return this.#checkOut(uri, server, project, workspace, options);
   }
 
   /** The package a project's model is read against: a local-only project's as kept, else the server's (EDOC-201). */
@@ -319,14 +420,7 @@ export class VellumDocumentEngine implements EDocumentEngine {
         throw failure(e, uri, server);
       }
     }
-    const pkg = nsUri === null ? null : globalRegistry.getEPackage(nsUri);
-    if (pkg === null || pkg === undefined) {
-      throw new EDocumentException(EDocumentError.UNKNOWN_CONTENT_TYPE, {
-        uri: displayName(uri),
-        nsUri: nsUri ?? "(none recorded)",
-      });
-    }
-    return pkg;
+    return installed(uri, nsUri);
   }
 
   /** @internal Whether a project exists only in the local workspace, not yet shared. */
@@ -432,7 +526,14 @@ export class VellumDocumentEngine implements EDocumentEngine {
 /** A document a Vellum workspace keeps (05-browser.md, Vellum engine). */
 export class VellumDocument implements EDocument {
   readonly engine: VellumDocumentEngine;
-  readonly isReadOnly: boolean;
+  readonly #readOnly: boolean;
+  /**
+   * Whether this is a local copy from before the project's model was upgraded on the server, opened read-only for its
+   * uncommitted changes (05-browser.md, Model upgrades).
+   */
+  isUpgradeNeeded = false;
+  /** Whether the project's model was upgraded on the server while the document was open. */
+  #upgraded = false;
   #domain: EditingDomain;
   readonly #listeners: EDocumentListener[] = [];
   readonly #pkg: EPackage;
@@ -486,7 +587,7 @@ export class VellumDocument implements EDocument {
     this.#workspace = workspace;
     this.#binding = binding;
     this.#pkg = pkg;
-    this.isReadOnly = readOnly;
+    this.#readOnly = readOnly;
     this.#domain = this.#domainFor(binding.resource);
     this.#startWatching();
   }
@@ -502,6 +603,11 @@ export class VellumDocument implements EDocument {
 
   get displayName(): string {
     return displayName(this.#uri);
+  }
+
+  /** Whether it was opened read-only, or its project's model was upgraded on the server since. */
+  get isReadOnly(): boolean {
+    return this.#readOnly || this.#upgraded;
   }
 
   /** The server the document's project is on. */
@@ -704,6 +810,7 @@ export class VellumDocument implements EDocument {
       }
     }
     await shareAs(workspace, this.#binding.resource, uri, server, this.#pkg, files);
+    await this.engine.recordCopy(server, project, this.#pkg);
     let binding: SapwoodBinding;
     try {
       binding = await SapwoodBinding.open(newResource(uri), this.#pkg, workspace);
@@ -758,6 +865,7 @@ export class VellumDocument implements EDocument {
     }
     await this.attachments?.sent(named);
     await this.engine.shared(this.#server, this.#project);
+    await this.engine.recordCopy(this.#server, this.#project, this.#pkg);
     this.localOnly = false;
     await this.loadStates();
     this.#stopWatching();
@@ -786,6 +894,7 @@ export class VellumDocument implements EDocument {
       throw failure(e, this.#uri, this.#server);
     }
     await this.engine.shared(this.#server, this.#project);
+    await this.engine.recordCopy(this.#server, this.#project, this.#pkg);
     this.localOnly = false;
     await this.#rebind(binding, workspace, this.#uri, this.#server, this.#project);
   }
@@ -876,6 +985,13 @@ export class VellumDocument implements EDocument {
     try {
       status = await this.#binding.update(this.engine.policy);
     } catch (e) {
+      if (isModelUpgrade(e)) {
+        this.#upgraded = true;
+        if (kindOf(e) === "MetamodelUpgradedError") {
+          // The workspace had no uncommitted changes and holds the upgraded project now.
+          await this.engine.recordCopy(this.#server, this.#project, null);
+        }
+      }
       await this.loadStates();
       throw failure(e, this.#uri, this.#server);
     }
@@ -1135,6 +1251,9 @@ export class VellumDocument implements EDocument {
   }
 
   #mustBeWritable(): void {
+    if (this.#upgraded) {
+      throw upgradedWhileOpen(this.displayName);
+    }
     if (this.isReadOnly) {
       throw new EDocumentException(EDocumentError.READ_ONLY, { uri: this.displayName });
     }
@@ -1182,6 +1301,56 @@ async function hasLocalCopy(workspace: VellumWorkspace): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** Whether the server refuses to update the copy `workspace` has open because its project's model was upgraded since. */
+async function upgradedSince(workspace: VellumWorkspace, policy: string): Promise<boolean> {
+  try {
+    if ((await workspace.baseVersion()) === LOCAL_VERSION) {
+      return false; // never shared, so there is nothing on the server to have been upgraded
+    }
+    return (await workspace.previewUpdate?.(policy))?.reloaded === true;
+  } catch (e) {
+    if (isModelUpgrade(e)) {
+      return true;
+    }
+    throw e;
+  }
+}
+
+/** The package registered under a namespace URI (EDOC-201). */
+function installed(uri: string, nsUri: string | null): EPackage {
+  const pkg = nsUri === null ? null : globalRegistry.getEPackage(nsUri);
+  if (pkg === null || pkg === undefined) {
+    throw notInstalled(uri, nsUri);
+  }
+  return pkg;
+}
+
+function notInstalled(uri: string, nsUri: string | null): EDocumentException {
+  return new EDocumentException(EDocumentError.UNKNOWN_CONTENT_TYPE, {
+    uri: displayName(uri),
+    nsUri: nsUri ?? "(none recorded)",
+  });
+}
+
+/** The version a namespace URI ends with, or all of it when it has none, as EDOC-202's values. */
+function versionText(nsUri: string): string {
+  const version = versionOf(nsUri)?.version;
+  return version === undefined ? nsUri : `${version.major}.${version.minor}.${version.patch}`;
+}
+
+/** Whether Vellum refused because the project's model was upgraded, or reloaded the workspace because of it. */
+function isModelUpgrade(e: unknown): boolean {
+  return kindOf(e) === "MetamodelUpgradedError" ||
+    (kindOf(e) === "ConflictError" && (e as { reason?: unknown }).reason === "model-upgraded");
+}
+
+/** EDOC-301 for a document open across a model upgrade, as the desktop's Update gives it. */
+function upgradedWhileOpen(name: string, cause?: unknown): EDocumentException {
+  const detail = "its metamodel was upgraded on the server since your local copy was made; your changes are kept, so" +
+    " close it and open it again";
+  return new EDocumentException(EDocumentError.UNREADABLE, { uri: name, detail }, { cause });
 }
 
 /** Asks before replacing a local copy (EDOC-103); without a yes, fails with it. */
@@ -1258,6 +1427,9 @@ function failure(
   }
   const name = displayName(uri);
   const detail = detailOf(e);
+  if (isModelUpgrade(e)) {
+    return upgradedWhileOpen(name, e);
+  }
   switch (kindOf(e)) {
     case "NotFoundError":
       return new EDocumentException(EDocumentError.NOT_FOUND, { uri: name }, { cause: e });

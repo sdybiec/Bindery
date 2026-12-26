@@ -103,21 +103,21 @@ describe("a Vellum document across a model upgrade", () => {
     expect(JSON.stringify(server.state("library"))).toContain("Renamed");
   });
 
-  it("EDOC-202 a copy with uncommitted changes opens read-only at its own version, after asking", async () => {
+  it("EDOC-206 a copy with uncommitted changes opens read-only at its own version, after asking", async () => {
     const before = await share();
     set(before, books(before)[0], "title", "Mine");
     await before.close("save");
     upgrade();
 
     const { engines, vellum } = await app();
-    const refused = await rejects(engines.open(URI), "EDOC-202");
-    expect(refused.message).toContain("1.0.0");
-    expect(refused.message).toContain("2.0.0");
-    await rejects(engines.open(URI, { confirm: async () => false }), "EDOC-202");
+    const refused = await rejects(engines.open(URI), "EDOC-206");
+    expect(refused.message).toBe("Your uncommitted changes to library can't move to version 2.0.0 of its metamodel: " +
+      "changes can't be moved to a new version in the browser.");
+    await rejects(engines.open(URI, { confirm: async () => false }), "EDOC-206");
 
     const asked: EDocumentDiagnostic[] = [];
     const document = (await engines.open(URI, { confirm: async (d) => asked.push(d) > 0 })) as VellumDocument;
-    expect(asked.map((each) => each.error.code)).toEqual(["EDOC-202"]);
+    expect(asked.map((each) => each.error.code)).toEqual(["EDOC-206"]);
     expect(versionOf(document)).toBe(LIBRARY);
     expect(valuesOf(document, "title")).toEqual(["Mine", "Plain"]);
     expect(document.isReadOnly).toBe(true);
@@ -135,6 +135,23 @@ describe("a Vellum document across a model upgrade", () => {
     const fresh = (await vellum.checkout(URI, { confirm: async () => true })) as VellumDocument;
     expect(valuesOf(fresh, "heading")).toEqual(["Covered", "Plain"]);
     expect(await fresh.hasPending()).toBe(false);
+  });
+
+  it("EDOC-206 Save As... keeps the changes in a new project at the old version, which can be edited", async () => {
+    const before = await share();
+    set(before, books(before)[0], "title", "Mine");
+    await before.close("save");
+    upgrade();
+    const document = (await (await load()).open(URI, { confirm: async () => true })) as VellumDocument;
+
+    await document.saveAs(`vellum://${SERVER}/mine/mine`);
+    expect(document.isReadOnly).toBe(false);
+    expect(document.isUpgradeNeeded).toBe(false);
+    expect(valuesOf(document, "title")).toEqual(["Mine", "Plain"]);
+    set(document, books(document)[1], "title", "Also mine");
+    await document.commit("Mine");
+    expect(JSON.stringify(server.state("mine"))).toContain("Also mine");
+    expect(JSON.stringify(server.state("library"))).not.toContain("Mine");
   });
 
   it("EDOC-201 a copy whose own version isn't installed is kept, and so is one when the new version isn't", async () => {

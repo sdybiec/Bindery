@@ -46,6 +46,21 @@ public final class EDocumentKeyPolicies {
 	/** The source of the annotation on a reference, whose details {@link EDocumentKeySettings#parse} reads. */
 	public static final String ANNOTATION = "http://humanfactor.com/emf/conflict";
 
+	/**
+	 * Open and New option: what the application's code says about a reference's key, a {@link Function} from
+	 * {@link EReference} to {@link EDocumentKeySettings}, or null for one it says nothing about. It can only make a
+	 * policy stricter. Engines that don't check keys ignore it.
+	 */
+	public static final String OPTION_KEY_SETTINGS = "com.humanfactor.emf.bindery.keys.keySettings";
+
+	/** The settings {@link #OPTION_KEY_SETTINGS} gives in these options, or null. */
+	@SuppressWarnings("unchecked")
+	public static Function<? super EReference, EDocumentKeySettings> codeFrom(Map<String, ?> options) {
+		return options != null && options.get(OPTION_KEY_SETTINGS) instanceof Function<?, ?> code
+				? (Function<? super EReference, EDocumentKeySettings>) code
+				: null;
+	}
+
 	private record Resolved(EDocumentKeyPolicy policy, List<EDocumentKeyProblem> problems) {
 	}
 

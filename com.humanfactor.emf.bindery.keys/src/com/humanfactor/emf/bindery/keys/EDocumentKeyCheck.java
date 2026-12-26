@@ -17,7 +17,6 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -29,7 +28,6 @@ import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.util.InternalEList;
 
-import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicy.Comparison;
 import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicy.EmptyKeys;
 import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicy.OnDuplicate;
 import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicy.Scope;
@@ -128,43 +126,7 @@ public final class EDocumentKeyCheck {
 	}
 
 	private static List<Object> key(EObject element, EDocumentKeyPolicy policy) {
-		List<Object> key = new ArrayList<>(policy.keys().size());
-		for (EAttribute attribute : policy.keys()) {
-			Object value = element.eGet(attribute);
-			key.add(value instanceof String text ? comparable(text, policy.comparison()) : value);
-		}
-		return key;
-	}
-
-	private static String comparable(String text, Comparison comparison) {
-		if (comparison == Comparison.EXACT) {
-			return text;
-		}
-		String spaced = comparison == Comparison.NORMALIZED ? singleSpaced(text) : text;
-		// Upper case first: "ß" and "SS", or the two forms of the Greek "s", are then the same.
-		return spaced.toUpperCase(Locale.ROOT).toLowerCase(Locale.ROOT);
-	}
-
-	private static String singleSpaced(String text) {
-		StringBuilder result = new StringBuilder(text.length());
-		boolean space = false;
-		for (int i = 0; i < text.length(); i++) {
-			char c = text.charAt(i);
-			if (isSpace(c)) {
-				space = true;
-			} else {
-				if (space && !result.isEmpty()) {
-					result.append(' ');
-				}
-				space = false;
-				result.append(c);
-			}
-		}
-		return result.toString();
-	}
-
-	private static boolean isSpace(char c) {
-		return Character.isWhitespace(c) || Character.isSpaceChar(c); // the second has the no-break spaces
+		return policy.comparable(policy.keys().stream().map(element::eGet).toList());
 	}
 
 	private static boolean isEmpty(EObject element, EAttribute key) {
@@ -172,7 +134,7 @@ public final class EDocumentKeyCheck {
 			return true;
 		}
 		Object value = element.eGet(key);
-		return value == null || value instanceof String text && text.chars().allMatch(c -> isSpace((char) c));
+		return value == null || value instanceof String text && text.chars().allMatch(c -> EDocumentKeyPolicy.isSpace((char) c));
 	}
 
 	/** The elements of the owner's list that are loaded, each once. */

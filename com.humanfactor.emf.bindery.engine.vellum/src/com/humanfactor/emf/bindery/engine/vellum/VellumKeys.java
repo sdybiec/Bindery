@@ -1,0 +1,184 @@
+/*
+ * Copyright (c) 2026 Bindery contributors.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package com.humanfactor.emf.bindery.engine.vellum;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.eclipse.emf.ecore.EAttribute;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.xmi.XMIException;
+import org.eclipse.emf.ecore.xmi.XMIResource;
+
+import com.humanfactor.emf.bindery.core.EDocumentKeyConflict;
+import com.humanfactor.emf.bindery.keys.EDocumentDuplicateKey;
+import com.humanfactor.emf.bindery.keys.EDocumentKeyCheck;
+import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicies;
+import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicy.OnDuplicate;
+import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicy.Scope;
+import com.humanfactor.emf.bindery.keys.EDocumentKeyProblem;
+import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
+import com.humanfactor.emf.repository.model.ModelElement;
+import com.humanfactor.emf.repository.model.ModelElementId;
+import com.humanfactor.emf.repository.model.Project;
+import com.humanfactor.emf.repository.operation.AbstractOperation;
+
+/**
+ * The duplicates a document's user has to decide before a Commit (SH-10; 02-engines.md, Vellum engine, Business
+ * keys): those its key policies make a conflict or reject, and its uncommitted changes brought about.
+ */
+final class VellumKeys {
+
+	/** A duplicate to decide, as callers see it and as the check found it. */
+	record Found(EDocumentKeyConflict conflict, EDocumentDuplicateKey duplicate) {
+	}
+
+	/** Elements the user chose to keep though they share a key, by ID. */
+	private record Kept(EReference reference, Set<String> ids) {
+	}
+
+	private final EDocumentKeyPolicies policies;
+	private final Set<Kept> kept = new HashSet<>();
+	/** The mistakes in the key policies, once looked for. */
+	private List<Resource.Diagnostic> mistakes;
+
+	VellumKeys(Map<String, ?> options) {
+		policies = new EDocumentKeyPolicies(null, EDocumentKeyPolicies.codeFrom(options));
+	}
+
+	/**
+	 * Adds a warning to the model's resource for each mistake in the key policies of its metamodel, unless they are
+	 * there: EMF clears a resource's warnings when it is saved.
+	 */
+	void report(Resource resource) {
+		if (mistakes == null) {
+			mistakes = new ArrayList<>();
+			if (!resource.getContents().isEmpty()) {
+				EPackage metamodel = resource.getContents().get(0).eClass().getEPackage();
+				for (EDocumentKeyProblem problem : policies.getProblems(List.of(metamodel))) {
+					mistakes.add(new XMIException(problem.message()));
+				}
+			}
+		}
+		if (!resource.getWarnings().containsAll(mistakes)) {
+			resource.getWarnings().addAll(mistakes);
+		}
+	}
+
+	/** Keeps these elements with the key they share, until they are committed or the document closes. */
+	void keep(Found found, XMIResource resource) {
+		kept.add(new Kept(found.conflict().reference(), ids(found.duplicate(), resource)));
+	}
+
+	/** Forgets what the user chose to keep: it was committed, or the document shows another project. */
+	void forget() {
+		kept.clear();
+	}
+
+	/** The duplicates to decide in the model as it is now. */
+	List<Found> find(EmfWorkspaceProject handle) {
+		List<AbstractOperation> pending = handle.space().pendingOperations();
+		if (pending.isEmpty()) {
+			return List.of();
+		}
+		List<EDocumentDuplicateKey> duplicates = new ArrayList<>();
+		for (EDocumentDuplicateKey each : new EDocumentKeyCheck(policies).check(handle.resource().getContents())) {
+			if (each.policy().onDuplicate() == OnDuplicate.REJECT || each.policy().onDuplicate() == OnDuplicate.CONFLICT
+					&& !isKept(each, handle.resource())) {
+				duplicates.add(each);
+			}
+		}
+		if (duplicates.isEmpty()) {
+			return List.of();
+		}
+		return handle.space().onModelThread(() -> {
+			Project now = handle.space().project();
+			// What the server holds at the version this copy is based on: the copy without its pending changes.
+			Project committed = now.copy();
+			for (int i = pending.size() - 1; i >= 0; i--) {
+				pending.get(i).reverse().apply(committed);
+			}
+			List<Found> found = new ArrayList<>();
+			for (EDocumentDuplicateKey duplicate : duplicates) {
+				EDocumentKeyConflict conflict = conflict(duplicate, now, committed, handle.resource());
+				if (conflict != null) {
+					found.add(new Found(conflict, duplicate));
+				}
+			}
+			return found;
+		});
+	}
+
+	/** The duplicate as a conflict, or null if it was committed as one already. */
+	private static EDocumentKeyConflict conflict(EDocumentDuplicateKey duplicate, Project now, Project committed,
+			XMIResource resource) {
+		List<EObject> mine = new ArrayList<>();
+		List<EObject> theirs = new ArrayList<>();
+		List<Object> first = null;
+		boolean sameBefore = true;
+		for (EObject element : duplicate.elements()) {
+			List<Object> before = key(duplicate, element, committed, resource);
+			List<Object> after = key(duplicate, element, now, resource);
+			boolean had = before != null && after != null && duplicate.policy().isSameKey(before, after);
+			(had ? theirs : mine).add(element);
+			first = first == null ? before : first;
+			sameBefore &= before != null && duplicate.policy().isSameKey(first, before);
+		}
+		if (mine.isEmpty() || sameBefore) {
+			return null;
+		}
+		return new EDocumentKeyConflict(duplicate.policy().reference(), duplicate.owner(), duplicate.policy().keys(),
+				duplicate.values(), mine, theirs, duplicate.policy().onDuplicate() == OnDuplicate.REJECT);
+	}
+
+	/** The element's key in {@code project}, or null if it isn't there, or not in the owner's list. */
+	private static List<Object> key(EDocumentDuplicateKey duplicate, EObject element, Project project,
+			XMIResource resource) {
+		ModelElement found = element(element, project, resource);
+		if (found == null) {
+			return null;
+		}
+		if (duplicate.policy().scope() == Scope.OWNER) {
+			ModelElement owner = element(duplicate.owner(), project, resource);
+			if (owner == null || !owner.allReferences().getOrDefault(duplicate.policy().reference().getName(), List.of())
+					.contains(found.id())) {
+				return null;
+			}
+		}
+		List<Object> key = new ArrayList<>();
+		for (EAttribute attribute : duplicate.policy().keys()) {
+			key.add(found.getAttribute(attribute.getName()));
+		}
+		return key;
+	}
+
+	private static ModelElement element(EObject element, Project project, XMIResource resource) {
+		String id = resource.getID(element);
+		ModelElementId key = id == null ? null : ModelElementId.fromString(id);
+		return key == null || !project.contains(key) ? null : project.elementForReading(key);
+	}
+
+	private boolean isKept(EDocumentDuplicateKey duplicate, XMIResource resource) {
+		Set<String> ids = ids(duplicate, resource);
+		return kept.stream().anyMatch(k -> k.reference() == duplicate.policy().reference() && k.ids().containsAll(ids));
+	}
+
+	private static Set<String> ids(EDocumentDuplicateKey duplicate, XMIResource resource) {
+		Set<String> ids = new HashSet<>();
+		duplicate.elements().forEach(element -> ids.add(resource.getID(element)));
+		return ids;
+	}
+}

@@ -12,9 +12,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.function.Function;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAttribute;
@@ -35,18 +36,22 @@ import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.humanfactor.emf.bindery.core.EDocument;
-import com.humanfactor.emf.bindery.core.EDocumentConflict;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
+import com.humanfactor.emf.bindery.core.EDocumentKeyConflict;
+import com.humanfactor.emf.bindery.core.EDocumentKeyConflict.Resolution;
 import com.humanfactor.emf.bindery.core.EDocumentObjectState;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocument;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocumentEngine;
+import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicies;
+import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicy.OnDuplicate;
+import com.humanfactor.emf.bindery.keys.EDocumentKeySettings;
 
 /**
- * Conflicts over a shared key (SH-09): two users' changes that together leave two elements of one owner's list with the
- * same {@code eKeys}, which Vellum reports from 1.4.0 on. The two changes are on different elements, so the conflict is
- * on mine, with no feature in common (02-engines.md, Conflicts).
+ * Elements that share a business key (SH-10): two users' changes, or one user's, that leave two elements of one owner's
+ * list with the same {@code eKeys}, and what the key policy has the user do about it (02-engines.md, Vellum engine,
+ * Business keys).
  *
  * <p>The metamodel is a company of departments, whose {@code staff} have the composite key {@code first}, {@code last}.
  * It has its own class because no other metamodel in the tests declares keys.
@@ -60,6 +65,7 @@ class VellumKeyConflictTest {
 	private static final EClass PERSON;
 	private static final EReference DEPARTMENTS;
 	private static final EReference STAFF;
+	private static final EReference HEAD;
 	private static final EAttribute FIRST = attribute("first");
 	private static final EAttribute LAST = attribute("last");
 
@@ -75,6 +81,10 @@ class VellumKeyConflictTest {
 		PERSON.getEStructuralFeatures().addAll(List.of(FIRST, LAST));
 		DEPARTMENTS = contents(COMPANY, "departments", DEPARTMENT);
 		STAFF = contents(DEPARTMENT, "staff", PERSON);
+		HEAD = EcoreFactory.eINSTANCE.createEReference();
+		HEAD.setName("head");
+		HEAD.setEType(PERSON);
+		DEPARTMENT.getEStructuralFeatures().add(HEAD);
 		STAFF.getEKeys().addAll(List.of(FIRST, LAST));
 	}
 
@@ -87,6 +97,7 @@ class VellumKeyConflictTest {
 	private VellumDocumentEngine other;
 	private EDocument mine;
 	private EDocument theirs;
+	private URI uri;
 
 	@BeforeAll
 	static void startServer() throws Exception {
@@ -108,11 +119,10 @@ class VellumKeyConflictTest {
 		other = new VellumDocumentEngine(() -> engines, VellumDocumentEngine.HTTP, () -> dir.resolve("theirs"));
 		engines.register(engine, "vellum");
 		String project = test.getTestMethod().orElseThrow().getName().replaceAll("[^A-Za-z0-9]", "-").toLowerCase();
-		URI uri = URI.createURI("vellum://" + VellumDocumentEngineTest.host() + "/" + project + "/" + project);
+		uri = URI.createURI("vellum://" + VellumDocumentEngineTest.host() + "/" + project + "/" + project);
 		EObject company = EcoreUtil.create(COMPANY);
 		list(company, DEPARTMENTS).addAll(List.of(department(person("Ann"), person("Bob")), department(person("Cy"))));
-		mine = engine.create(uri, company, signedIn(), null);
-		theirs = other.open(uri, signedIn(), null);
+		theirs = other.create(uri, company, signedIn(), null);
 	}
 
 	@AfterEach
@@ -122,114 +132,268 @@ class VellumKeyConflictTest {
 	}
 
 	@Test
-	void sh09_twoPeopleRenamedToOneKeyConflictOnMine() throws Exception {
-		set(theirs, staff(theirs, 0).get(0), FIRST, "Eve");
-		commit(theirs);
-		EObject bob = staff(mine, 0).get(1);
-		set(mine, bob, FIRST, "Eve");
+	void sh10_aDuplicateIsOnlyAWarningUnlessThePolicySaysMore() throws Exception {
+		openMine((OnDuplicate) null);
+		bothAddEve();
 
-		assertConflictOn(bob);
-		assertEquals(List.of("Ann Lee", "Eve Lee"), names(mine, 0), "their rename waits for the decision");
+		((VellumDocument) mine).update(null, null);
+
+		assertEquals(4, staff(mine, 0).size(), "merged without asking");
+		assertEquals(List.of(), mine.getConflicts().getKeyConflicts());
+		assertBothSee(names(mine, 0));
 	}
 
 	@Test
-	void sh09_keepingTheirsDropsMyRename() throws Exception {
-		set(theirs, staff(theirs, 0).get(0), FIRST, "Eve");
-		commit(theirs);
-		EObject bob = staff(mine, 0).get(1);
-		set(mine, bob, FIRST, "Eve");
-		set(mine, staff(mine, 1).get(0), FIRST, "Cyd");
-		assertConflictOn(bob);
-
-		mine.getConflicts().resolve(Map.of(bob, EDocumentConflict.Resolution.KEEP_THEIRS), null);
-
-		assertEquals(List.of("Eve Lee", "Bob Lee"), names(mine, 0));
-		assertEquals(List.of("Cyd Lee"), names(mine, 1), "my change in no conflict is kept");
-		assertFalse(((VellumDocument) mine).hasConflicts());
-		assertBothSee(List.of("Eve Lee", "Bob Lee"));
-	}
-
-	/** An addition is a change to the department's staff too, so the two are listed, and decided together. */
-	@Test
-	void sh09_addingAPersonWhoseKeyTheyAddedConflictsOnBothThePersonAndTheDepartment() throws Exception {
+	void sh10_updateMergesThenAsksAboutTheDuplicate() throws Exception {
+		openMine(OnDuplicate.CONFLICT);
 		EObject eve = bothAddEve();
 
-		EDocumentException e = assertThrows(EDocumentException.class, () -> ((VellumDocument) mine).update(null, null));
+		EDocumentKeyConflict conflict = updateFindsOne();
+
+		assertSame(STAFF, conflict.reference());
+		assertSame(department(mine, 0), conflict.owner());
+		assertEquals(List.of(FIRST, LAST), conflict.keys());
+		assertEquals(List.of("Eve", "Lee"), conflict.values());
+		assertEquals(List.of(eve), conflict.mine());
+		assertEquals(1, conflict.theirs().size());
+		assertFalse(conflict.rejected());
+		assertEquals(List.of(), mine.getConflicts().getConflicts(), "no element is in conflict by itself (SH-09)");
+		assertEquals(4, staff(mine, 0).size(), "their Eve is in the document already");
+		assertEquals(EDocumentObjectState.CONFLICT, mine.getObjectState(eve));
+		assertEquals(EDocumentObjectState.CONFLICT, mine.getObjectState(conflict.theirs().get(0)));
+		assertTrue(((VellumDocument) mine).hasConflicts());
+	}
+
+	@Test
+	void sh10_theRenamedPersonIsMineWhicheverComesFirst() throws Exception {
+		openMine(OnDuplicate.CONFLICT);
+		set(theirs, staff(theirs, 0).get(0), FIRST, "Eve");
+		commit(theirs);
+		EObject bob = staff(mine, 0).get(1);
+		set(mine, bob, FIRST, "Eve");
+
+		EDocumentKeyConflict conflict = updateFindsOne();
+
+		assertEquals(List.of(bob), conflict.mine());
+		assertEquals(List.of(staff(mine, 0).get(0)), conflict.theirs());
+	}
+
+	@Test
+	void sh10_commitIsRefusedUntilTheDuplicateIsDecided() throws Exception {
+		openMine(OnDuplicate.CONFLICT);
+		bothAddEve();
+		updateFindsOne();
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> commit(mine));
+
+		assertEquals(EDocumentError.DUPLICATE_KEY, error(e));
+		assertEquals(1, e.getDiagnostic().getValues().get("count"));
+		((VellumDocument) theirs).update(null, null);
+		assertEquals(3, staff(theirs, 0).size(), "nothing was sent");
+	}
+
+	@Test
+	void sh10_changingTheKeySettlesIt() throws Exception {
+		openMine(OnDuplicate.REJECT);
+		EObject eve = bothAddEve();
+		updateFindsOne();
+
+		set(mine, eve, FIRST, "Eva");
+
+		assertEquals(List.of(), mine.getConflicts().getKeyConflicts());
+		assertEquals(EDocumentObjectState.NEW, mine.getObjectState(eve));
+		assertFalse(((VellumDocument) mine).hasConflicts());
+		assertBothSee(names(mine, 0));
+	}
+
+	@Test
+	void sh10_keepingAllCommitsBoth() throws Exception {
+		openMine(OnDuplicate.CONFLICT);
+		bothAddEve();
+
+		decide(updateFindsOne(), Resolution.KEEP_ALL);
+
+		assertEquals(List.of(), mine.getConflicts().getKeyConflicts());
+		assertBothSee(names(mine, 0));
+		assertEquals(4, staff(theirs, 0).size());
+	}
+
+	@Test
+	void sh10_keepingAllDoesNotGetARejectedKeyCommitted() throws Exception {
+		openMine(OnDuplicate.REJECT);
+		bothAddEve();
+		EDocumentKeyConflict conflict = updateFindsOne();
+		assertTrue(conflict.rejected());
+
+		decide(conflict, Resolution.KEEP_ALL);
+
+		assertEquals(EDocumentError.DUPLICATE_KEY,
+				error(assertThrows(EDocumentException.class, () -> commit(mine))));
+	}
+
+	@Test
+	void sh10_aThirdPersonWithTheKeyIsANewQuestion() throws Exception {
+		openMine(OnDuplicate.CONFLICT);
+		bothAddEve();
+		decide(updateFindsOne(), Resolution.KEEP_ALL);
+
+		add(mine, 0, person("Eve"));
+
+		assertEquals(EDocumentError.DUPLICATE_KEY,
+				error(assertThrows(EDocumentException.class, () -> commit(mine))));
+	}
+
+	@Test
+	void sh10_keepingMineDeletesTheirsAndTakesOverReferencesToIt() throws Exception {
+		openMine(OnDuplicate.CONFLICT);
+		EObject eve = bothAddEveAndTheirsLeads();
+
+		decide(updateFindsOne(), Resolution.KEEP_MINE);
+
+		assertEquals(List.of("Ann Lee", "Bob Lee", "Eve Lee"), names(mine, 0));
+		assertSame(eve, staff(mine, 0).get(2));
+		assertSame(eve, department(mine, 1).eGet(HEAD));
+		assertBothSee(List.of("Ann Lee", "Bob Lee", "Eve Lee"));
+		assertSame(staff(theirs, 0).get(2), department(theirs, 1).eGet(HEAD));
+	}
+
+	@Test
+	void sh10_keepingTheirsDeletesMineAndUndoBringsItBack() throws Exception {
+		openMine(OnDuplicate.CONFLICT);
+		EObject eve = bothAddEve();
+		set(mine, department(mine, 0), HEAD, eve);
+		EDocumentKeyConflict conflict = updateFindsOne();
+		EObject theirEve = conflict.theirs().get(0);
+
+		decide(conflict, Resolution.KEEP_THEIRS);
+
+		assertFalse(staff(mine, 0).contains(eve));
+		assertSame(theirEve, department(mine, 0).eGet(HEAD));
+		mine.getEditingDomain().getCommandStack().undo();
+		assertTrue(staff(mine, 0).contains(eve));
+		assertSame(eve, department(mine, 0).eGet(HEAD));
+		assertEquals(1, mine.getConflicts().getKeyConflicts().size(), "undecided again");
+		mine.getEditingDomain().getCommandStack().redo();
+		assertBothSee(List.of("Ann Lee", "Bob Lee", "Eve Lee"));
+		assertSame(staff(theirs, 0).get(2), department(theirs, 0).eGet(HEAD));
+	}
+
+	@Test
+	void sh10_commitFindsADuplicateThatIsAllMine() throws Exception {
+		openMine(OnDuplicate.CONFLICT);
+		add(mine, 0, person("Eve"));
+		add(mine, 0, person("Eve"));
+
+		assertEquals(EDocumentError.DUPLICATE_KEY,
+				error(assertThrows(EDocumentException.class, () -> commit(mine))));
+
+		EDocumentKeyConflict conflict = mine.getConflicts().getKeyConflicts().get(0);
+		assertEquals(2, conflict.mine().size());
+		assertEquals(List.of(), conflict.theirs());
+		assertThrows(IllegalArgumentException.class, () -> decide(conflict, Resolution.KEEP_THEIRS));
+		assertEquals(4, staff(mine, 0).size(), "nothing was changed");
+	}
+
+	@Test
+	void sh10_syncStopsBetweenTheMergeAndTheCommit() throws Exception {
+		openMine(OnDuplicate.CONFLICT);
+		bothAddEve();
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> ((VellumDocument) mine).sync(null, null));
 
 		assertEquals(EDocumentError.MERGE_NEEDED, error(e));
-		EObject department = list(mine.getRoot(), DEPARTMENTS).get(0);
-		EDocumentConflict onDepartment = conflictOn(department);
-		assertEquals(List.of(STAFF), onDepartment.features().stream().map(EDocumentConflict.FeatureConflict::feature).toList());
-		assertEquals(Set.of(eve), onDepartment.linked());
-		EDocumentConflict onEve = conflictOn(eve);
-		assertFalse(onEve.deleted(), "I added her; nobody deleted her");
-		assertEquals(List.of(), onEve.features());
-		assertEquals(Set.of(department), onEve.linked());
+		assertEquals(1, e.getDiagnostic().getValues().get("count"));
+		assertEquals(4, staff(mine, 0).size(), "their Eve came in");
+		((VellumDocument) theirs).update(null, null);
+		assertEquals(3, staff(theirs, 0).size(), "mine wasn't sent");
+		decide(mine.getConflicts().getKeyConflicts().get(0), Resolution.KEEP_ALL);
+		((VellumDocument) mine).sync(null, null);
+		((VellumDocument) theirs).update(null, null);
+		assertEquals(4, staff(theirs, 0).size());
 	}
 
 	@Test
-	void sh09_keepingTheirsDropsThePersonIAdded() throws Exception {
-		EObject eve = bothAddEve();
-		assertThrows(EDocumentException.class, () -> ((VellumDocument) mine).update(null, null));
-
-		mine.getConflicts().resolve(Map.of(eve, EDocumentConflict.Resolution.KEEP_THEIRS), null);
-
-		assertEquals(List.of("Ann Lee", "Bob Lee", "Eve Lee"), names(mine, 0), "theirs, and not mine beside it");
-		assertFalse(staff(mine, 0).contains(eve));
-		assertEquals(EDocumentObjectState.CLEAN, mine.getObjectState(staff(mine, 0).get(2)));
-	}
-
-	@Test
-	void sh09_keepingMineByDefaultKeepsThePersonIAdded() throws Exception {
-		EObject eve = bothAddEve();
-		assertThrows(EDocumentException.class, () -> ((VellumDocument) mine).update(null, null));
-
-		mine.getConflicts().resolve(Map.of(), null);
-
-		assertTrue(staff(mine, 0).contains(eve));
-		assertBothSee(names(mine, 0));
-		assertEquals(4, staff(mine, 0).size(), "both Eves");
-	}
-
-	@Test
-	void sh09_keepingMineLeavesBothWithTheKey() throws Exception {
-		set(theirs, staff(theirs, 0).get(0), FIRST, "Eve");
+	void sh10_aDuplicateThatWasCommittedNeverStopsACommit() throws Exception {
+		add(theirs, 0, person("Eve"));
+		add(theirs, 0, person("Eve"));
 		commit(theirs);
-		EObject bob = staff(mine, 0).get(1);
-		set(mine, bob, FIRST, "Eve");
-		assertConflictOn(bob);
+		openMine(OnDuplicate.REJECT);
+		EObject eve = staff(mine, 0).get(2);
+		set(mine, eve, FIRST, "Eva");
+		set(mine, eve, FIRST, "Eve");
+		set(mine, staff(mine, 0).get(0), FIRST, "Anna");
 
-		mine.getConflicts().resolve(Map.of(), null);
+		commit(mine);
 
-		assertEquals(List.of("Eve Lee", "Eve Lee"), names(mine, 0), "the choice is about my change, not theirs");
-		assertBothSee(List.of("Eve Lee", "Eve Lee"));
+		assertEquals(List.of(), mine.getConflicts().getKeyConflicts());
 	}
 
 	@Test
-	void sh09_oneKeyInTwoDepartmentsIsNoConflict() throws Exception {
+	void sh10_resolvingElementConflictsFindsTheDuplicatesTheMergeLeaves() throws Exception {
+		openMine(OnDuplicate.CONFLICT);
+		bothAddEve();
+		set(theirs, staff(theirs, 0).get(0), FIRST, "Anna");
+		commit(theirs);
+		set(mine, staff(mine, 0).get(0), FIRST, "Annie");
+		assertThrows(EDocumentException.class, () -> ((VellumDocument) mine).update(null, null));
+		assertEquals(1, mine.getConflicts().getConflicts().size(), "only the name both changed");
+		assertEquals(List.of(), mine.getConflicts().getKeyConflicts(), "nothing is merged yet");
+
+		mine.getConflicts().resolve(Map.of(), null);
+
+		assertEquals(List.of(), mine.getConflicts().getConflicts());
+		assertEquals(1, mine.getConflicts().getKeyConflicts().size());
+	}
+
+	@Test
+	void sh10_oneKeyInTwoDepartmentsIsNoDuplicate() throws Exception {
+		openMine(OnDuplicate.REJECT);
 		add(theirs, 0, person("Eve"));
 		commit(theirs);
 		add(mine, 1, person("Eve"));
 
 		((VellumDocument) mine).update(null, null);
 
-		assertEquals(List.of("Ann Lee", "Bob Lee", "Eve Lee"), names(mine, 0));
-		assertEquals(List.of("Cy Lee", "Eve Lee"), names(mine, 1));
+		assertBothSee(List.of("Ann Lee", "Bob Lee", "Eve Lee"));
+		assertEquals(List.of("Cy Lee", "Eve Lee"), names(theirs, 1));
+	}
+
+	@Test
+	void sh10_aMistakeInThePolicyIsAWarningOfTheResource() throws Exception {
+		openMine(new EDocumentKeySettings(List.of("surname"), null, null, null, OnDuplicate.REJECT));
+
+		assertEquals(1, mine.getRootResource().getWarnings().size());
+		assertTrue(mine.getRootResource().getWarnings().get(0).getMessage().startsWith("Department.staff: "));
+		mine.save(null, null);
+		assertEquals(1, mine.getRootResource().getWarnings().size(), "still there after a save, which clears EMF's");
 	}
 
 	// --- Helpers ---
 
-	/** An Update fails with EDOC-702 for one element, mine, with no feature both users changed. */
-	private void assertConflictOn(EObject element) {
+	private void openMine(OnDuplicate onDuplicate) throws Exception {
+		openMine(onDuplicate == null ? null : EDocumentKeySettings.onDuplicate(onDuplicate));
+	}
+
+	/** Opens my copy, whose code gives the staff these key settings. */
+	private void openMine(EDocumentKeySettings settings) throws Exception {
+		Map<String, Object> options = new HashMap<>(signedIn());
+		Function<EReference, EDocumentKeySettings> code = reference -> reference == STAFF ? settings : null;
+		options.put(EDocumentKeyPolicies.OPTION_KEY_SETTINGS, code);
+		mine = engine.open(uri, options, null);
+	}
+
+	/** An Update merges, and fails with EDOC-702 for one duplicate. */
+	private EDocumentKeyConflict updateFindsOne() {
 		EDocumentException e = assertThrows(EDocumentException.class, () -> ((VellumDocument) mine).update(null, null));
 		assertEquals(EDocumentError.MERGE_NEEDED, error(e));
 		assertEquals(1, e.getDiagnostic().getValues().get("count"));
-		List<EDocumentConflict> conflicts = mine.getConflicts().getConflicts();
+		List<EDocumentKeyConflict> conflicts = mine.getConflicts().getKeyConflicts();
 		assertEquals(1, conflicts.size(), conflicts::toString);
-		assertSame(element, conflicts.get(0).element());
-		assertFalse(conflicts.get(0).deleted());
-		assertEquals(List.of(), conflicts.get(0).features(), "each user changed a different person");
-		assertEquals(EDocumentObjectState.CONFLICT, mine.getObjectState(element));
+		return conflicts.get(0);
+	}
+
+	private void decide(EDocumentKeyConflict conflict, Resolution resolution) {
+		mine.getConflicts().resolveKeys(Map.of(conflict, resolution));
 	}
 
 	/** They add an Eve Lee and commit; I add another, and get her back. */
@@ -241,8 +405,16 @@ class VellumKeyConflictTest {
 		return eve;
 	}
 
-	private EDocumentConflict conflictOn(EObject element) throws Exception {
-		return mine.getConflicts().getConflicts().stream().filter(c -> c.element() == element).findFirst().orElseThrow();
+	/** As {@link #bothAddEve}, with their Eve the head of the second department. */
+	private EObject bothAddEveAndTheirsLeads() throws Exception {
+		EObject eve = bothAddEve();
+		set(theirs, department(theirs, 1), HEAD, staff(theirs, 0).get(2));
+		commit(theirs);
+		return eve;
+	}
+
+	private static EObject department(EDocument document, int index) {
+		return list(document.getRoot(), DEPARTMENTS).get(index);
 	}
 
 	/** Commits mine, updates theirs, and checks the first department in both. */

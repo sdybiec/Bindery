@@ -60,6 +60,7 @@ export type EDocumentCode =
   | "EDOC-705"
   | "EDOC-706"
   | "EDOC-707"
+  | "EDOC-708"
   | "EDOC-801"
   | "EDOC-802";
 
@@ -591,6 +592,17 @@ export const EDocumentError = {
     message: "{uri} is being synced by another user. Your changes were not sent.",
     recovery: "Retry",
     placeholders: ["uri"],
+  },
+  DUPLICATE_KEY: {
+    code: "EDOC-708",
+    constant: "DUPLICATE_KEY",
+    name: "Duplicate key",
+    category: "Conflicts and locks",
+    severity: "error",
+    engines: ["vellum", "emfstore", "cdo"],
+    message: "{uri} has {count} {count:element/elements} with a key already in use. Nothing was sent.",
+    recovery: "Change the key, or choose which to keep, then commit",
+    placeholders: ["count", "uri"],
   },
   FEATURE_NOT_CARRIED: {
     code: "EDOC-801",

@@ -114,6 +114,8 @@ public enum EDocumentError {
 	NOT_SHARED(706, Severity.ERROR, "Not shared", new String[] { "vellum", "emfstore", "cdo" }),
 	/** EDOC-707 Busy (Conflicts and locks): {uri} is being synced by another user. Your changes were not sent. */
 	BUSY(707, Severity.ERROR, "Busy", new String[] { "vellum", "emfstore", "cdo" }),
+	/** EDOC-708 Duplicate key (Conflicts and locks): {uri} has {count} {count:element/elements} with a key already in use. Nothing was sent. */
+	DUPLICATE_KEY(708, Severity.ERROR, "Duplicate key", new String[] { "vellum", "emfstore", "cdo" }),
 	/** EDOC-801 Feature not carried (Moving between engines): {target} can't keep the {feature} of {uri}. */
 	FEATURE_NOT_CARRIED(801, Severity.WARNING, "Feature not carried", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-802 Move failed (Moving between engines): {uri} could not be moved to {target}: {detail}. */

@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -39,6 +40,7 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.util.EContentAdapter;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
+import org.eclipse.emf.edit.command.ChangeCommand;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 
@@ -57,6 +59,7 @@ import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentHistory;
 import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.EDocumentListeners;
+import com.humanfactor.emf.bindery.core.EDocumentKeyConflict;
 import com.humanfactor.emf.bindery.core.EDocumentObjectState;
 import com.humanfactor.emf.bindery.core.EDocumentStackOperation;
 import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
@@ -75,6 +78,7 @@ import com.humanfactor.emf.repository.event.VersionEvent;
 import com.humanfactor.emf.repository.transport.VersionSummary;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.Branch;
+import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.merge.MergeAbortedException;
 import com.humanfactor.emf.repository.model.ModelElement;
@@ -119,6 +123,11 @@ public final class VellumDocument implements EDocument {
 	/** The elements the last Update or Sync conflicted over (SH-09), until they are resolved or the copy moves on. */
 	private List<EmfConflict> conflicts = List.of();
 	private final Conflicts conflictsView = new Conflicts();
+	private final VellumKeys keys;
+	/** Whether an Update, Sync, Commit or resolution found duplicates to decide (SH-10), until there are none left. */
+	private boolean keysToDecide;
+	/** The duplicates to decide, while {@link #keysToDecide}; null until asked, or after a change. */
+	private List<VellumKeys.Found> keyConflicts;
 	private final History history = new History();
 	/** Whether the document shows a past version of its project (ON-06), from {@link EDocumentHistory#open}. */
 	private boolean past;
@@ -180,6 +189,8 @@ public final class VellumDocument implements EDocument {
 			this.editingDomain = new Domain(adapterFactory, commandStack, resourceSet);
 		}
 		this.attachments = new VellumAttachments(this);
+		this.keys = new VellumKeys(this.options);
+		keys.report(handle.resource());
 		track(handle.resource());
 		handle.resource().eAdapters().add(stateWatcher);
 	}
@@ -322,10 +333,11 @@ public final class VellumDocument implements EDocument {
 
 	/**
 	 * The Conflict overlay (04-icons.md): true from an Update or Sync that failed with EDOC-702 until the
-	 * conflicts are resolved (SH-09) or another Commit, Update or Sync clears them.
+	 * conflicts are resolved (SH-09) or another Commit, Update or Sync clears them, and while there are duplicates to
+	 * decide (SH-10).
 	 */
 	public boolean hasConflicts() {
-		return open && !conflicts.isEmpty();
+		return open && (!conflicts.isEmpty() || !keyConflicts().isEmpty());
 	}
 
 	/**
@@ -439,6 +451,7 @@ public final class VellumDocument implements EDocument {
 		Resource oldResource = old.resource();
 		handle = copy.handle;
 		nsURI = copy.nsURI;
+		keys.forget();
 		address = target;
 		upgrade = null; // Save As... stored the upgraded copy: the new project is at the current version
 		upgradedCopy = null;
@@ -493,7 +506,8 @@ public final class VellumDocument implements EDocument {
 	 * an offline Open confirms the copy's history first (EDOC-705).
 	 *
 	 * @throws EDocumentException EDOC-402 if read-only; EDOC-703 if the server has newer versions, so the user runs
-	 *                            Update first; EDOC-405 if the server found the model invalid; EDOC-705 if the local
+	 *                            Update first; EDOC-708 if the changes make a duplicate key the policy doesn't let
+	 *                            through (SH-10), with nothing sent; EDOC-405 if the server found the model invalid; EDOC-705 if the local
 	 *                            copy is from another history; EDOC-706 if the document was never shared; EDOC-501,
 	 *                            EDOC-502, EDOC-503, EDOC-601 or EDOC-603; EDOC-401 otherwise. The changes stay
 	 *                            pending in every case.
@@ -501,6 +515,7 @@ public final class VellumDocument implements EDocument {
 	public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		checkShared();
+		checkKeys();
 		keep();
 		connect(options);
 		upload();
@@ -513,6 +528,7 @@ public final class VellumDocument implements EDocument {
 		}
 		switch (result.status()) {
 		case COMMITTED -> {
+			keys.forget();
 			forgetSharing();
 			sent();
 			keep();
@@ -539,7 +555,8 @@ public final class VellumDocument implements EDocument {
 	/**
 	 * Update (OFF-01): brings in the server's newer versions and saves the local copy. A conflict with pending
 	 * changes leaves the copy untouched and fails with EDOC-702; {@link #getConflicts()} then lists them, and
-	 * resolving them merges the newer versions in (SH-09).
+	 * resolving them merges the newer versions in (SH-09). When the merge leaves duplicate keys to decide (SH-10), it
+	 * fails with EDOC-702 too, with the newer versions already in the document.
 	 *
 	 * @throws EDocumentException EDOC-702 on conflicts; EDOC-706 if the document was never shared; EDOC-705,
 	 *                            EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603; EDOC-301 otherwise
@@ -574,6 +591,9 @@ public final class VellumDocument implements EDocument {
 				showUpgraded(upgrade, monitor); // the newer versions, upgraded in turn
 			}
 			listeners.fire(l -> l.updated(this));
+			if (findKeyConflicts()) {
+				throw keysNeeded(EDocumentError.MERGE_NEEDED);
+			}
 		}
 		}
 	}
@@ -596,12 +616,14 @@ public final class VellumDocument implements EDocument {
 	 * fails with the error Sync was waiting on. After a failure, other users' changes may already be in the document,
 	 * and listeners have then heard {@code updated}; the document's own changes stay pending.
 	 *
-	 * @throws EDocumentException EDOC-702 on conflicts, with nothing committed; EDOC-707 if another user still held
+	 * @throws EDocumentException EDOC-702 on conflicts, with nothing committed; EDOC-708 if the changes make a
+	 *                            duplicate key the policy doesn't let through before anything is merged; EDOC-707 if another user still held
 	 *                            the project, or EDOC-703 if others kept committing first; otherwise as {@link #commit}
 	 */
 	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		checkShared();
+		checkKeys();
 		keep();
 		connect(options);
 		upload();
@@ -617,6 +639,9 @@ public final class VellumDocument implements EDocument {
 			throw mergeNeeded(e);
 		} catch (RuntimeException e) {
 			updatedBeforeFailing(before);
+			if (invalid(e) && findKeyConflicts()) {
+				throw keysNeeded(EDocumentError.MERGE_NEEDED);
+			}
 			if (committedFirst(e)) {
 				throw engine.diagnostic(EDocumentError.OUT_OF_DATE, getURI()).cause(e).toException();
 			}
@@ -627,6 +652,7 @@ public final class VellumDocument implements EDocument {
 			forgetSharing();
 			throw mergeNeeded(null);
 		}
+		keys.forget();
 		forgetSharing();
 		sent();
 		stack().flush();
@@ -643,6 +669,20 @@ public final class VellumDocument implements EDocument {
 				.begin();
 		VersionId before = handle.baseVersion();
 		boolean merged = false;
+		// The merge and the commit are one step on the server, so the check between them runs as Vellum's own does.
+		handle.sync().controller().withPreCommitValidator(project -> keys.find(handle).stream().map(found -> Violation
+				.element(EDocumentError.DUPLICATE_KEY.getCode(), handle.resource().getID(found.conflict().mine().get(0)),
+						"duplicate key"))
+				.toList());
+		try {
+			return syncWhenFree(comment, budget, before, merged, monitor);
+		} finally {
+			handle.sync().controller().withPreCommitValidator(null);
+		}
+	}
+
+	private SyncResult syncWhenFree(String comment, SyncRetry.Budget budget, VersionId before, boolean merged,
+			Monitor monitor) {
 		while (true) {
 			try {
 				// The policy-taking sync merges changes that don't conflict; the plain one reports any divergence as one.
@@ -666,6 +706,11 @@ public final class VellumDocument implements EDocument {
 	private static boolean committedFirst(RuntimeException e) {
 		// Vellum has no type for it: the other outcome that throws this is an invalid model, which has violations.
 		return e instanceof SyncOutcomeException outcome && outcome.violations().isEmpty();
+	}
+
+	/** @return whether Sync failed because a check refused the merged model */
+	private static boolean invalid(RuntimeException e) {
+		return e instanceof SyncOutcomeException outcome && !outcome.violations().isEmpty();
 	}
 
 	/** Keeps and announces what a failed Sync had already brought in, if anything. */
@@ -717,6 +762,11 @@ public final class VellumDocument implements EDocument {
 					states.put(conflictId, EDocumentObjectState.CONFLICT);
 				}
 			}
+			for (VellumKeys.Found duplicate : keyConflicts()) {
+				for (EObject element : duplicate.duplicate().elements()) {
+					states.put(handle.resource().getID(element), EDocumentObjectState.CONFLICT);
+				}
+			}
 		}
 		return states.getOrDefault(id, EDocumentObjectState.CLEAN);
 	}
@@ -742,12 +792,47 @@ public final class VellumDocument implements EDocument {
 
 	private synchronized void forgetStates() {
 		states = null;
+		keyConflicts = null;
+	}
+
+	/** The duplicates to decide (SH-10): none until an action found some, and then as the model is now. */
+	private synchronized List<VellumKeys.Found> keyConflicts() {
+		if (!open || readOnly || !keysToDecide) {
+			return List.of();
+		}
+		if (keyConflicts == null) {
+			keyConflicts = keys.find(handle);
+		}
+		return keyConflicts;
+	}
+
+	/** Looks for duplicates to decide, which {@link #getConflicts()} then lists; @return whether there are any */
+	private synchronized boolean findKeyConflicts() {
+		forgetStates();
+		keysToDecide = true;
+		return !keyConflicts().isEmpty();
+	}
+
+	/** @throws EDocumentException EDOC-708 if there are duplicates to decide */
+	private void checkKeys() throws EDocumentException {
+		if (findKeyConflicts()) {
+			throw keysNeeded(EDocumentError.DUPLICATE_KEY);
+		}
+	}
+
+	/** EDOC-702 counts the duplicates; EDOC-708, which says that nothing was sent, counts my elements in them. */
+	private EDocumentException keysNeeded(EDocumentError error) {
+		List<VellumKeys.Found> found = keyConflicts();
+		long count = error == EDocumentError.MERGE_NEEDED ? found.size()
+				: found.stream().flatMap(f -> f.conflict().mine().stream()).distinct().count();
+		return engine.diagnostic(error, getURI()).value("count", (int) count).toException();
 	}
 
 	/** After the copy moved on (Commit, Update, Sync, Save As..., resolving): states and conflicts are stale. */
 	private synchronized void forgetSharing() {
-		states = null;
+		forgetStates();
 		conflicts = List.of();
+		keysToDecide = false;
 	}
 
 	/** Conflicts (SH-09), from the last Update or Sync that met them. */
@@ -823,6 +908,7 @@ public final class VellumDocument implements EDocument {
 		}
 		stack().saveIsDone();
 		handle.resource().setModified(false);
+		keys.report(handle.resource());
 	}
 
 	/**
@@ -1132,7 +1218,61 @@ public final class VellumDocument implements EDocument {
 			forgetSharing();
 			stack().flush();
 			keep();
+			findKeyConflicts();
 			listeners.fire(l -> l.updated(VellumDocument.this));
+		}
+
+		@Override
+		public List<EDocumentKeyConflict> getKeyConflicts() {
+			return keyConflicts().stream().map(VellumKeys.Found::conflict).toList();
+		}
+
+		@Override
+		public void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices) {
+			Map<VellumKeys.Found, EDocumentKeyConflict.Resolution> chosen = new LinkedHashMap<>();
+			for (VellumKeys.Found found : keyConflicts()) {
+				EDocumentKeyConflict.Resolution choice = choices.get(found.conflict());
+				if (choice != null) {
+					chosen.put(found, choice);
+				}
+			}
+			List<Runnable> changes = new ArrayList<>();
+			for (Map.Entry<VellumKeys.Found, EDocumentKeyConflict.Resolution> each : chosen.entrySet()) {
+				EDocumentKeyConflict conflict = each.getKey().conflict();
+				if (each.getValue() == EDocumentKeyConflict.Resolution.KEEP_ALL) {
+					continue;
+				}
+				if (conflict.theirs().isEmpty()) {
+					throw new IllegalArgumentException("All the elements with this key are mine");
+				}
+				boolean mine = each.getValue() == EDocumentKeyConflict.Resolution.KEEP_MINE;
+				EObject kept = (mine ? conflict.mine() : conflict.theirs()).get(0);
+				List<EObject> dropped = mine ? conflict.theirs() : conflict.mine();
+				if (conflict.reference().isContainment() && EcoreUtil.isAncestor(dropped, kept)) {
+					throw new IllegalArgumentException("The element to keep is in one that would be deleted");
+				}
+				changes.add(() -> {
+					// Another choice may have deleted some of them, or something they were in.
+					List<EObject> left = dropped.stream().filter(e -> e.eResource() == handle.resource()).toList();
+					if (kept.eResource() == handle.resource()) {
+						each.getKey().duplicate().keep(kept, left, handle.resource().getContents());
+					}
+				});
+			}
+			if (!changes.isEmpty()) {
+				stack().execute(new ChangeCommand(handle.resource()) {
+					@Override
+					protected void doExecute() {
+						changes.forEach(Runnable::run);
+					}
+				});
+			}
+			chosen.forEach((found, choice) -> {
+				if (choice == EDocumentKeyConflict.Resolution.KEEP_ALL) {
+					keys.keep(found, handle.resource());
+				}
+			});
+			forgetStates();
 		}
 	}
 

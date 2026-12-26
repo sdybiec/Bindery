@@ -815,6 +815,24 @@
       "recovery": "Retry"
     },
     {
+      "code": "EDOC-708",
+      "constant": "DUPLICATE_KEY",
+      "name": "Duplicate key",
+      "category": "Conflicts and locks",
+      "severity": "error",
+      "engines": [
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} has {count} {count:element/elements} with a key already in use. Nothing was sent.",
+      "placeholders": [
+        "count",
+        "uri"
+      ],
+      "recovery": "Change the key, or choose which to keep, then commit"
+    },
+    {
       "code": "EDOC-801",
       "constant": "FEATURE_NOT_CARRIED",
       "name": "Feature not carried",

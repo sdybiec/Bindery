@@ -9,7 +9,9 @@
  */
 package com.humanfactor.emf.bindery.keys;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EReference;
@@ -73,5 +75,55 @@ public record EDocumentKeyPolicy(EReference reference, List<EAttribute> keys, Sc
 		if (keys.isEmpty()) {
 			throw new IllegalArgumentException("A key policy needs at least one key");
 		}
+	}
+
+	/**
+	 * Whether two elements with these values have the same key.
+	 *
+	 * @param one   an element's value of each of {@link #keys}, in their order, null for one that is unset
+	 * @param other another element's, the same way
+	 */
+	public boolean isSameKey(List<?> one, List<?> other) {
+		return comparable(one).equals(comparable(other));
+	}
+
+	/** The values as they are compared: equal exactly when the keys are the same. */
+	List<Object> comparable(List<?> values) {
+		List<Object> key = new ArrayList<>(values.size());
+		for (Object value : values) {
+			key.add(value instanceof String text ? comparable(text) : value);
+		}
+		return key;
+	}
+
+	private String comparable(String text) {
+		if (comparison == Comparison.EXACT) {
+			return text;
+		}
+		String spaced = comparison == Comparison.NORMALIZED ? singleSpaced(text) : text;
+		// Upper case first: "ß" and "SS", or the two forms of the Greek "s", are then the same.
+		return spaced.toUpperCase(Locale.ROOT).toLowerCase(Locale.ROOT);
+	}
+
+	private static String singleSpaced(String text) {
+		StringBuilder result = new StringBuilder(text.length());
+		boolean space = false;
+		for (int i = 0; i < text.length(); i++) {
+			char c = text.charAt(i);
+			if (isSpace(c)) {
+				space = true;
+			} else {
+				if (space && !result.isEmpty()) {
+					result.append(' ');
+				}
+				space = false;
+				result.append(c);
+			}
+		}
+		return result.toString();
+	}
+
+	static boolean isSpace(char c) {
+		return Character.isWhitespace(c) || Character.isSpaceChar(c); // the second has the no-break spaces
 	}
 }

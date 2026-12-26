@@ -20,6 +20,7 @@ The API reference is generated from the source on every build of the published s
 | `EDocumentListener` | Hears saves, closes, updates, commits and lock changes |
 | `EDocumentAttachments`, `EDocumentAttachment` | Attachment content and values |
 | `EDocumentConflicts`, `EDocumentConflict` | Conflicts on the sharable engines, and resolving them |
+| `EDocumentKeyConflict` | Elements with the same business key, to decide before a Commit (SH-10) |
 | `XmiDocumentEngine`, `VellumDocumentEngine`, `EmfStoreDocumentEngine`, `CdoDocumentEngine` | Each engine's options and settings |
 | `VellumDocument`, `EmfStoreDocument`, `CdoDocument` | Each engine's extra actions, such as Commit and Update |
 

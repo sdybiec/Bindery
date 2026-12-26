@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
@@ -279,7 +280,93 @@ class EDocumentKeysTest {
 		assertFalse(ann.eIsProxy());
 	}
 
+	// ---- keeping one ----------------------------------------------------------------------------------------------
+
+	@Test
+	void keepingOneDeletesTheOthersAndTakesOverTheirReferences() {
+		EObject kept = employee("Ann", "Lee");
+		EObject dropped = employee("Ann", "Lee");
+		EObject other = department();
+		EObject root = department(kept, dropped);
+		add(root, departments, other);
+		add(root, visitors, kept, dropped);
+		add(other, visitors, dropped);
+
+		only(check(root)).keep(kept, List.of(dropped), List.of(root));
+
+		assertEquals(List.of(kept), employees(root));
+		assertEquals(List.of(kept), list(root, visitors), "not listed twice");
+		assertEquals(List.of(kept), list(other, visitors));
+	}
+
+	@Test
+	void keepingOneLeavesItsOwnReferences() {
+		EReference mentor = single(employee, "mentor", employee);
+		EReference desk = single(employee, "desk", department);
+		EReference sitter = single(department, "sitter", employee);
+		desk.setEOpposite(sitter);
+		sitter.setEOpposite(desk);
+		EObject kept = employee("Ann", "Lee");
+		EObject dropped = employee("Ann", "Lee");
+		EObject itsDesk = department();
+		EObject othersDesk = department();
+		EObject root = department(kept, dropped);
+		add(root, departments, itsDesk, othersDesk);
+		kept.eSet(mentor, dropped);
+		kept.eSet(desk, itsDesk);
+		dropped.eSet(desk, othersDesk);
+
+		only(check(root)).keep(kept, List.of(dropped), List.of(root));
+
+		assertNull(kept.eGet(mentor), "nobody is their own mentor");
+		assertSame(itsDesk, kept.eGet(desk));
+		assertNull(othersDesk.eGet(sitter));
+	}
+
+	@Test
+	void aListThatOnlyRefersToItsElementsLosesThemAndTheDocumentDoesNot() {
+		annotate(visitors, Map.of("key", "first", "key.scope", "document"));
+		employees.getEKeys().clear();
+		EObject kept = employee("Ann", "Lee");
+		EObject dropped = employee("Ann", "Ray");
+		EObject other = department();
+		EObject root = department(kept, dropped);
+		add(root, departments, other);
+		add(root, visitors, kept);
+		add(other, visitors, dropped);
+
+		only(check(root)).keep(kept, List.of(dropped), List.of(root));
+
+		assertEquals(List.of(), list(other, visitors));
+		assertEquals(List.of(kept, dropped), employees(root));
+	}
+
+	@Test
+	void anElementInsideADroppedOneCannotBeKept() {
+		EAttribute name = attribute(department, "name", EcorePackage.Literals.ESTRING);
+		departments.getEKeys().add(name);
+		annotate(departments, Map.of("key.scope", "document"));
+		EObject outer = department();
+		EObject inner = department();
+		outer.eSet(name, "Sales");
+		inner.eSet(name, "Sales");
+		add(outer, departments, inner);
+		EObject root = department();
+		add(root, departments, outer);
+
+		EDocumentDuplicateKey duplicate = only(check(root));
+
+		assertThrows(IllegalArgumentException.class, () -> duplicate.keep(inner, List.of(outer), List.of(root)));
+		assertEquals(List.of(outer), list(root, departments));
+	}
+
 	// ---- helpers --------------------------------------------------------------------------------------------------
+
+	private static EReference single(EClass owner, String name, EClass type) {
+		EReference reference = reference(owner, name, type, false);
+		reference.setUpperBound(1);
+		return reference;
+	}
 
 	private EDocumentKeyPolicy policy(EDocumentKeyPolicies policies) {
 		return policies.getPolicy(employees).orElseThrow();

@@ -52,6 +52,7 @@ public final class EDocumentDialogs {
 	static final Map<EDocumentError, String> CONTINUE_VERBS = Map.of(
 			EDocumentError.ALREADY_EXISTS, "Replace",
 			EDocumentError.UPGRADE_NEEDED, "Upgrade",
+			EDocumentError.CHANGES_NOT_CARRIED, "Open Read-Only",
 			EDocumentError.UNRESOLVED_REFERENCES, "Open Anyway",
 			EDocumentError.CHANGED_ELSEWHERE, "Overwrite",
 			EDocumentError.FEATURE_NOT_CARRIED, "Continue Without It");

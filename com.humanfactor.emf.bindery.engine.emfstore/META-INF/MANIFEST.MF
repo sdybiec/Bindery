@@ -14,7 +14,6 @@ Require-Bundle: com.humanfactor.emf.bindery.core;visibility:=reexport,
  org.eclipse.emf.emfstore.client;visibility:=reexport,
  org.eclipse.emf.emfstore.common,
  org.eclipse.emf.emfstore.common.model,
- org.eclipse.emf.emfstore.migration,
  org.eclipse.emf.emfstore.server.model,
  com.humanfactor.emf.bindery.engine.xmi,
  com.humanfactor.emf.emodel;bundle-version="[2.3.2,3.0.0)"

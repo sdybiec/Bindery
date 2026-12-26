@@ -91,8 +91,9 @@ class EmfStoreUpgradingTest {
 
 	@BeforeAll
 	static void startServer() throws Exception {
-		server = TestServer.start();
 		tracker = TrackerEvolution.get();
+		CambiumUpgraders.getDefault().register(tracker.upgrader());
+		server = TestServer.start();
 		old = tracker.version(TrackerEvolution.OLD);
 		current = tracker.version(TrackerEvolution.NEW);
 	}
@@ -131,7 +132,6 @@ class EmfStoreUpgradingTest {
 		document.close(EDocument.UnsavedChanges.DISCARD, options, null);
 		deleteLocalCopies(projectId);
 
-		CambiumUpgraders.getDefault().register(tracker.upgrader());
 		server.migrate();
 
 		EmfStoreDocument upgraded = (EmfStoreDocument) engine.checkout(uri, options, null);
@@ -152,7 +152,31 @@ class EmfStoreUpgradingTest {
 		assertEquals(List.of("First", "Two"), current.titlesOf(first.getModelElements().get(0)));
 	}
 
+	@Test
+	void edoc705_aCopyThatWasNotUpgradedCannotCommitToAnUpgradedServer() throws Exception {
+		EmfStoreDocument document = create("Left behind", "One");
+		// EMFStore keeps no checksum for a project's first version, so the copy is based on the second.
+		set(document, issue(document, 0), old.title(), "Committed");
+		document.commit(options, null);
+		server.migrate();
+		set(document, issue(document, 0), old.title(), "Pending");
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> document.commit(options, null));
+
+		assertEquals(EDocumentError.DIFFERENT_HISTORY, e.getError(), e.getMessage());
+		assertEquals("Pending", issue(document, 0).eGet(old.title()));
+		assertTrue(document.isCommitNeeded(), "the copy keeps its change");
+	}
+
 	// --- A client's local copy ---
+
+	@Test
+	void edoc301_aLocalCopyThatCannotBeUpgradedKeepsTheWorkspaceClosed() {
+		EDocumentException e = TestServer.openWithBrokenCopy();
+
+		assertEquals(EDocumentError.UNREADABLE, e.getError(), e.getMessage());
+		assertTrue(e.getMessage().contains("ps-broken"), e.getMessage());
+	}
 
 	@Test
 	void spi05_aLocalCopyAndItsUncommittedChangesAreUpgraded() throws Exception {

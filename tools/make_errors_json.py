@@ -2,6 +2,7 @@ import json, re, sys
 
 src, out = sys.argv[1], sys.argv[2]
 ENGINES = {
+    "Vellum": ["vellum"],
     "EMFStore": ["emfstore"],
     "Vellum, EMFStore": ["vellum", "emfstore"],
     "All": ["xmi", "vellum", "emfstore", "cdo"],

@@ -39,8 +39,8 @@ failures without Bindery's dialogs logs them with `EDocumentDialogs.log`. A few 
 - An engine that can't be registered, because another already owns its URI scheme, is logged through Java's
   `System.Logger` as "Bindery engine '...' was not registered".
 - Cambium logs through the SLF4J API; without an SLF4J provider in the application, its messages are dropped.
-- The EMFStore engine logs through EMFStore when upgrading local copies fails ("Upgrading the local copies in ...
-  failed").
+- EMFStore's client logs each local copy it upgraded ("Upgraded the local copy ..."), and where it keeps the copy as it
+  was.
 
 ## Common codes
 
@@ -56,6 +56,7 @@ failures without Bindery's dialogs logs them with `EDocumentDialogs.log`. A few 
 | [EDOC-111](../reference/errors.md#edoc-111) Not deleted | The server refused to delete the document. On CDO, other documents refer to its elements: the repository has `ensureReferentialIntegrity`, or the reference is two-way | Remove the references from the other documents, then delete again |
 | [EDOC-201](../reference/errors.md#edoc-201) Unknown content type | The document's metamodel isn't installed in the application | The metamodel bundle and its version |
 | [EDOC-204](../reference/errors.md#edoc-204) Newer version | Someone saved the document with a newer application | Every user runs the same application version; see [Upgrades](upgrades.md) |
+| [EDOC-206](../reference/errors.md#edoc-206) Changes not carried | A Vellum project was upgraded while a user had uncommitted changes that can't move to the new version | The message says why. The user opens the copy read-only and uses Save As... to a new project, or Checkout to discard the changes; see [Upgrades](upgrades.md#vellum) |
 
 ### Access: 5xx
 

@@ -654,45 +654,52 @@ class VellumUpgradingTest {
 		}
 	}
 
-	/** Opens twice, since the first Open must leave the copy as it was, and checks why the changes weren't carried. */
+	/**
+	 * Cancels, then opens twice, since neither may change the copy, and checks what EDOC-206 says about why the changes
+	 * weren't carried.
+	 */
 	void opensTheKeptCopyReadOnly(URI uri, String why, String... summaries) throws Exception {
+		EDocumentException cancelled = assertThrows(EDocumentException.class,
+				() -> engine.open(uri, signedIn(Decision.CANCEL, new ArrayList<>()), null));
+		assertEquals(EDocumentError.CHANGES_NOT_CARRIED, cancelled.getError());
 		for (int time = 1; time <= 2; time++) {
 			List<EDocumentDiagnostic> asked = new ArrayList<>();
 			EDocument doc = engine.open(uri, signedIn(Decision.CONTINUE, asked), null);
 			assertTrue(doc.isReadOnly());
 			assertEquals(List.of(summaries), V2.summaries(doc.getRoot()));
 			assertEquals(1, asked.size());
-			assertEquals(EDocumentError.UPGRADE_NEEDED, asked.get(0).getError());
-			assertNotNull(asked.get(0).getException(), "the question says why the changes weren't carried");
-			assertTrue(asked.get(0).getException().getMessage().contains(why), asked.get(0).getException().getMessage());
+			assertEquals(EDocumentError.CHANGES_NOT_CARRIED, asked.get(0).getError());
+			assertEquals("Your uncommitted changes to " + engine.getDisplayName(uri)
+					+ " can't move to version 2.0.0 of its metamodel: " + why + ".", asked.get(0).getMessage());
+			assertNotNull(asked.get(0).getException(), "Vellum's own reason, for Details");
 			doc.close(UnsavedChanges.DISCARD, null, null);
 		}
 	}
 
 	@Test
-	void spi05_changesThatConflictWithCommitsBeforeTheUpgradeAreKeptReadOnly() throws Exception {
+	void edoc206_changesThatConflictWithCommitsBeforeTheUpgradeAreKeptReadOnly() throws Exception {
 		URI uri = savedBeforeTheUpgrade();
 		anotherUserCommits(uri, 0, "theirs");
 		migrate(uri);
 
-		opensTheKeptCopyReadOnly(uri, "conflict", "mine", "b");
+		opensTheKeptCopyReadOnly(uri, "they conflict with changes committed before the upgrade", "mine", "b");
 	}
 
 	@Test
-	void spi05_changesTheNewVersionHasNoPlaceForAreKeptReadOnly() throws Exception {
+	void edoc206_changesTheNewVersionHasNoPlaceForAreKeptReadOnly() throws Exception {
 		URI uri = savedBeforeTheUpgrade();
 		upgrader.forgetsTitles = true;
 		migrate(uri, "tracker-2-forgetting");
 
-		opensTheKeptCopyReadOnly(uri, "no place for your changes to 1 element", "new", "new");
+		opensTheKeptCopyReadOnly(uri, "it has no place for your changes to 1 element", "new", "new");
 	}
 
 	@Test
-	void spi05_changesAreKeptReadOnlyWhenThisApplicationsUpgradeIsNotTheServers() throws Exception {
+	void edoc206_changesAreKeptReadOnlyWhenThisApplicationsUpgradeIsNotTheServers() throws Exception {
 		URI uri = savedBeforeTheUpgrade();
 		migrate(uri, "tracker-2-forgetting");
 
-		opensTheKeptCopyReadOnly(uri, "is not what the server's made", "mine", "b");
+		opensTheKeptCopyReadOnly(uri, "this application's upgrade differs from the server's", "mine", "b");
 	}
 
 	@Test

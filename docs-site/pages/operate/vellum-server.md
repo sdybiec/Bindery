@@ -97,7 +97,7 @@ To close a project yourself, run `maintenance-enter <project> back at 5 pm`, and
 EDOC-604 then shows your reason.
 Clients at the new version then open and commit the project as usual, and clients still at the old one are refused.
 A local copy from before the migration is replaced when it is next opened online, with its uncommitted changes carried across. If they
-can't be, the copy is kept and opens read-only. The migration is refused, with nothing written, if the branch moved while it ran; run it again.
+can't be, Open says why ([EDOC-206](../reference/errors.md#edoc-206)), and the copy is kept and opens read-only. The migration is refused, with nothing written, if the branch moved while it ran; run it again.
 
 The versions before the migration stay in the project's history, stored under the older version, and Vellum 1.3.0
 records which metamodel each version was stored under. Bindery opens such a version from the history upgraded, so

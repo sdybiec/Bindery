@@ -10,6 +10,7 @@
 package com.humanfactor.emf.bindery.engine.emfstore.migration.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -25,13 +26,17 @@ import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
+import org.eclipse.emf.emfstore.internal.client.model.ModelFactory;
 import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 
+import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
 
 /**
@@ -54,6 +59,7 @@ final class TestServer {
 
 	private static TestServer started;
 	private static Path clientFolder;
+	private static EDocumentException openWithBrokenCopy;
 
 	private final int port;
 	private final Path certificate;
@@ -106,9 +112,34 @@ final class TestServer {
 		EMFStoreController.runAsNewThread(); // stops with the test runtime
 		awaitListening(port);
 
+		openWithBrokenCopy = openWithBrokenCopy(port);
 		URI uri = new EmfStoreDocumentEngine().addServer("localhost", port, Files.newInputStream(certificate));
 		started = new TestServer(port, certificate, uri);
 		return started;
+	}
+
+	/**
+	 * Opens a document before EMFStore's workspace has started, while the workspace has a local copy of an
+	 * older version that can't be read. The workspace starts once per runtime, so this can't be a test of its own.
+	 */
+	private static EDocumentException openWithBrokenCopy(int port) throws Exception {
+		Resource workspace = new XMIResourceImpl(
+				URI.createFileURI(clientFolder.resolve("workspace.ucw").toString()));
+		workspace.getContents().add(ModelFactory.eINSTANCE.createWorkspace());
+		workspace.save(null);
+		Path copy = Files.createDirectories(clientFolder.resolve("ps-broken"));
+		Path model = Files.writeString(copy.resolve("project.ecp"),
+				"<?xml version=\"1.0\"?>\n<Tracker:Board xmlns:Tracker=\"" + TrackerEvolution.OLD + "\"");
+		EDocumentException refused = assertThrows(EDocumentException.class,
+				() -> new EmfStoreDocumentEngine().open(URI.createURI("emfstore://localhost:" + port + "/any"), null, null));
+		Files.delete(model);
+		Files.delete(copy);
+		return refused;
+	}
+
+	/** @return how Open failed while a local copy in the workspace couldn't be upgraded */
+	static EDocumentException openWithBrokenCopy() {
+		return openWithBrokenCopy;
 	}
 
 	/** @return the folder of the client workspace, which holds a {@code ps-*} folder for each local copy */

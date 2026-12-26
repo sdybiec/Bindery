@@ -1,6 +1,6 @@
 # Error catalog (SPI-07)
 
-Every engine reports persistence failures with the 47 codes below, so applications handle the same situation the same way on any engine. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
+Every engine reports persistence failures with the 48 codes below, so applications handle the same situation the same way on any engine. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
 
 ## Rules for every error
 
@@ -37,6 +37,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-202 | Upgrade needed | Warning | All | {uri} uses version {from} of its metamodel. The current version is {to}. | Upgrade, or open the upgraded version read-only |
 | EDOC-203 | Upgrade failed | Error | All | Upgrading {uri} from {from} to {to} failed: {detail}. | Report the failure; the document was not changed |
 | EDOC-204 | Newer version | Error | All | {uri} uses version {version}, newer than this application supports. | Update the application |
+| EDOC-206 | Changes not carried | Warning | Vellum | Your uncommitted changes to {uri} can't move to version {to} of its metamodel: {detail}. | Open your copy read-only and Save As... to keep them, or cancel |
 
 ## Loading (3xx)
 

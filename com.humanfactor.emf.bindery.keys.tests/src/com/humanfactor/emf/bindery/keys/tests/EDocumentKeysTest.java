@@ -362,6 +362,34 @@ class EDocumentKeysTest {
 
 	// ---- helpers --------------------------------------------------------------------------------------------------
 
+	@Test
+	void theNewOnesAreThoseThatDidNotHaveTheKeyBefore() {
+		employees.getEKeys().addAll(List.of(first, last));
+		EObject old = employee("Ann", "Lee");
+		EObject renamed = employee("Ann", "Lee");
+		EObject added = employee("Ann", "Lee");
+		EDocumentDuplicateKey duplicate = only(check(department(old, renamed, added)));
+		Map<EObject, List<String>> before = Map.of(old, List.of("Ann", "Lee"), renamed, List.of("Bob", "Lee"));
+
+		assertEquals(List.of(renamed, added), duplicate.getNew(before::get));
+		assertEquals(List.of(), duplicate.getNew(element -> List.of("Ann", "Lee")), "it was there before");
+		assertEquals(List.of(), duplicate.getNew(element -> List.of("Eve", "Lee")), "they shared another key before");
+	}
+
+	@Test
+	void anEngineCanGiveTheElementsItself() {
+		employees.getEKeys().addAll(List.of(first, last));
+		EDocumentKeyPolicy policy = policy(new EDocumentKeyPolicies());
+		EObject ann = employee("Ann", "Lee");
+		EObject other = employee("Ann", "Lee");
+
+		EDocumentDuplicateKey duplicate = only(
+				EDocumentKeyCheck.checkElements(policy, null, List.of(ann, employee("Bob", "Lee"), other, ann)));
+
+		assertEquals(List.of(ann, other), duplicate.elements());
+		assertNull(duplicate.owner());
+	}
+
 	private static EReference single(EClass owner, String name, EClass type) {
 		EReference reference = reference(owner, name, type, false);
 		reference.setUpperBound(1);

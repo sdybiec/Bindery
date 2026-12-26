@@ -45,6 +45,7 @@ need. Add them to your product by bundle ID:
 | Bundle | Add it when | It needs |
 | --- | --- | --- |
 | `com.humanfactor.emf.bindery.engine.cdo.offline` | Users work on CDO documents offline (`CdoDocumentEngine.OPTION_OFFLINE`) | CDO's workspace, server and DB store bundles, and H2, all in Eclipse 2025-09 |
+| `com.humanfactor.emf.bindery.engine.cdo.server` | A CDO server should refuse duplicate business keys. Install it in the server, not in the application ([Run a CDO server](cdo-server.md#business-keys)) | CDO's server bundle and `com.humanfactor.emf.bindery.keys` |
 | `com.humanfactor.emf.bindery.engine.emfstore` | The application uses EMFStore | The EMFStore fork's client |
 | `com.humanfactor.emf.bindery.engine.emfstore.ui` | The application uses EMFStore in the Eclipse workbench: Commit, Update, Sync, Checkout and Share commands, and EMFStore's overlays | The EMFStore engine bundle |
 | `org.eclipse.emf.emfstore.migration.cambium`, from the EMFStore fork | Stored EMFStore projects must be upgraded to a new metamodel version, on the server and on clients | Cambium and EMFStore's `org.eclipse.emf.emfstore.migration` |

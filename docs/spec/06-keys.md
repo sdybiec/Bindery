@@ -1,6 +1,6 @@
 # Business keys
 
-**Status: partly built.** `com.humanfactor.emf.bindery.keys` has the key policy and the check for duplicates, and the Vellum engine uses them (SH-10 in [02-engines.md](02-engines.md), EDOC-708 in [03-errors.md](03-errors.md)). `com.humanfactor.emf.bindery.ui` has the dialog that asks the user (01-base-spi.md, Deciding duplicate keys). EMFStore, CDO, XMI, project settings and the browser are still to come; those pages say what Bindery does now. "Decisions" and "To settle while building", at the end, list what was decided and what the work has to answer.
+**Status: partly built.** `com.humanfactor.emf.bindery.keys` has the key policy and the check for duplicates, and the Vellum and CDO engines use them (SH-10 in [02-engines.md](02-engines.md), EDOC-708 in [03-errors.md](03-errors.md)). `com.humanfactor.emf.bindery.ui` has the dialog that asks the user (01-base-spi.md, Deciding duplicate keys). `com.humanfactor.emf.bindery.engine.cdo.server` has the check for a CDO server. EMFStore, XMI, project settings and the browser are still to come; those pages say what Bindery does now. "Decisions" and "To settle while building", at the end, list what was decided and what the work has to answer.
 
 A business key is what people use to tell elements apart: a book's ISBN, or an employee's first and last name within a department. Ecore declares one with `EReference.eKeys`. This page says how Bindery's engines find two elements with the same key when users work at once, and how a project says what to do about it.
 
@@ -101,10 +101,18 @@ A mistake, such as a key that is missing or many-valued, a value that isn't in t
 | XMI | Before Save, as a warning | None |
 | Vellum | After Update and before Commit. Commit refuses a stale base (EDOC-703), so clients that check can't race each other. | `KeyedUniquenessConstraint`, extended with scope and composite keys. It reports duplicates after the commit; refusing them would be new. Its own `eKeys` check stays as it is: a project that refuses metamodel violations refuses a duplicate a commit introduces, whatever the policy says. |
 | EMFStore | As Vellum, with Bindery's policy in place of EMFStore's own report. EMFStore's sync updates and commits in one call, so there the check is an `ESCommitCheck`, which comes with the fork's version 2.4. Automatic repairs can run in an `ESSyncObserver`. | None at first |
-| CDO, online | Before Commit, on the lists that are loaded | A check in the repository's `WriteAccessHandler`, before the commit |
+| CDO, online | Before Commit, on the lists that are loaded | A check in the repository's `WriteAccessHandler`, before the commit, in a repository that serializes its commits |
 | CDO, offline mode | As Vellum | As CDO online |
 
-The CDO row depends on a prototype: whether commits are serialized when the handler runs decides whether that check is free of races.
+**What the prototype of CDO's server check showed** (CDO 4.28, with its memory store and an H2 database). The check is built, as 02-engines.md, CDO engine, describes:
+
+- **It works only if the repository serializes its commits.** By default CDO locks just the elements a commit changes while the handler runs. Two users who each rename a different element to the same key share no lock, so both passed the check and the duplicate was stored. Two users who add to the same list do share one, and the second was refused as a conflict (EDOC-701). With CDO's repository property `serializeCommits` set to `true`, the lock, the check and the commit are one step, and the second rename was refused. That property is off by default, so the check refuses to start in a repository without it, rather than seem to protect it.
+- **Serializing costs little.** Four users committing one change each, over and over, to documents of their own on one machine managed about 880 commits a second either way. A check runs inside that step, so a slow one holds up everyone's commits.
+- **The metamodel in the repository is enough.** CDO stores `eKeys` and annotations with the package, and a server without the application's metamodel applied the policy from them.
+- **It reads only the lists a commit touches:** those of each element that is new or changed, and the one that contains it. A list of 10,000 took about 25 ms, and 155 ms when the server had to load it first. For lists that only refer to their elements, and for the scope `document`, the check reads the whole document, and only when a commit changes a key or a list they compare.
+- **An old duplicate stops nobody.** The handler can see the model before the commit as well, so it can leave alone a duplicate the commit has no part in.
+- **The client is told.** A refused commit fails with CDO's `ValidationException`, online and from offline mode, and the changes stay pending, so changing the key and committing again works. Bindery reports it as EDOC-708.
+- **Test it on a database.** CDO's memory store keeps the record of a commit that was refused, so an offline copy then thinks it is behind the server (EDOC-703). With H2 it doesn't.
 
 **Existing duplicates.** A document may already hold duplicates when a rule is added. They are reported as warnings whatever the policy says. Only a duplicate that this user's uncommitted changes create or keep in a merge can stop a commit, so adding a rule never locks people out of a document.
 
@@ -152,7 +160,7 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 ## Costs
 
 - A check of a whole document took about 56 ms for 100,000 elements in memory with a two-part key in `owner` scope, and 85 ms with `document` scope and normalized text. That is quick enough before a commit, so Bindery doesn't keep track of which lists changed.
-- On CDO, a check of the whole document would load it. There, `owner` checks only the lists that changed, with `checkLists`, and `document` should run as a query on the server.
+- On CDO, a check of the whole document would load it. There, `owner` checks only the lists that changed, and the client compares keys across the document only among loaded elements. The server's check reads the whole document for that.
 - Neither needs a stored index. One is worth adding only if a measurement shows it.
 
 ## Order of work
@@ -161,7 +169,7 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 2. Vellum's merge and server check read `eKeys`, with the owner's scope and composite keys. *Done in Vellum 1.4.0.*
 3. Vellum's merge lets its caller say which references it asks about, so that `warn` and `allow` can be kept and a user isn't asked twice. *Done in Vellum 1.7.0.*
 4. Bindery gets the policy and the check, then `EDocumentKeyConflict`, with SH-10 and EDOC-708, on the Vellum engine, and the dialog that decides them. *Done.* Next, EMFStore.
-5. Prototype CDO's server check, then add it.
+5. Check keys on CDO, on the client and in the repository. *Done.*
 6. Vernacular on the desktop: validation by the key policy, checks in forms and wizards, key conflicts in the conflict dialog, and the policy in the workbench.
 7. The browser packages, then Vernacular in the browser. They need step 1 on npm.
 
@@ -175,6 +183,6 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 
 ## To settle while building
 
-1. **CDO's server check.** The prototype decides whether it is possible without races. If it isn't, CDO gets the client's check only, and this page says so.
+1. **Large documents on CDO.** Comparing keys across a document makes the server read all of it while other commits wait. If that proves too slow, a query or an index should replace it.
 2. **Where EMFStore and CDO keep project settings.** Vellum has a place for them. Until the others do, a policy there comes from the metamodel and its annotation, which every client reads alike.
 3. **The `key` detail on Vellum.** `EmfModelMapper.conflictPolicy` reads it as one attribute compared across the project, for applications that build that policy. Here it is several, compared within the policy's scope. Vellum has to read both ways alike before a project can rely on it.

@@ -7,8 +7,8 @@ The EMFStore engine keeps each document as a project on an EMFStore server. It u
 ## Get the server
 
 Download the server for Linux, Windows or macOS from the fork's
-[release 2.2.0](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/releases/tag/v2.2.0). To build it into a product
-of your own, take its bundles from the release's p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.2.0/`.
+[release 2.3.0](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/releases/tag/v2.3.0). To build it into a product
+of your own, take its bundles from the release's p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.3.0/`.
 Use the client and server of the same version.
 
 A 2.0.0 server stored commits as links that are empty after a restart, though not those of clients that use Bindery's
@@ -23,10 +23,16 @@ answers over HTTPS through the Jetty it embeds, so it doesn't need a servlet con
 To upgrade stored projects when the metamodel changes, you also install EMFStore's Cambium migration on the server,
 with the application's upgraders (see [Upgrades](#upgrades)).
 
+To run it in a container, use the image `ghcr.io/sdybiec/emfstore-server:2.3.0`
+([In a container](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.3.0/docs/administration.md#in-a-container)).
+
 ## Configure the server
 
 The server reads `conf/es.properties` in its folder, but fills in no missing setting, so start from the
-`es.properties` that EMFStore writes when it first starts and change what you need. The settings Bindery's tests and showcase set:
+`es.properties` that EMFStore writes when it first starts and change what you need. An environment variable can set each
+of them too, such as `EMFSTORE_CONNECTION_PORT` for `emfstore.connection.port`, except the keystore's
+([Settings from environment variables](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.3.0/docs/administration.md#settings-from-environment-variables)).
+The settings Bindery's tests and showcase set:
 
 | Property | What to set |
 | --- | --- |
@@ -48,7 +54,12 @@ EMFStore's client trusts a server only by a certificate it holds, and a new clie
    password. The tests and showcase do that with the JDK's `keytool`.
 2. Give the certificate to the application, which installs it on each client with
    `EmfStoreDocumentEngine.addServer(host, port, certificate)`. It takes PEM or DER, and calling it again replaces the
-   certificate, for example after you renew the key.
+   certificate.
+
+To replace the server's certificate without interrupting users, prepare the next one with `certificate-prepare` and switch
+later with `certificate-switch`. Clients learn the next certificate when they sign in to the server. A client that didn't
+sign in between the two needs `addServer` with the new certificate
+([The server's certificate](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.3.0/docs/administration.md#the-servers-certificate)).
 
 Every call to the server fails on a client that was never given the certificate. A server that still uses the keystore
 EMFStore 1.x shipped needs a new one, because everybody has that key.
@@ -60,6 +71,11 @@ to a server, up to three times, and fails with [EDOC-501](../reference/errors.md
 or not given (SH-07). EMFStore never keeps the password on the client. Users and their access to projects are EMFStore's
 own; Bindery adds none.
 
+A new server keeps passwords in its own data, so you create users and set passwords with `user-create` and
+`user-password`. A server set up before 2.3.0 keeps them in a file until you run `passwords-import`. To block a user
+without deleting the account, run `user-disable`: it ends their sessions, and signing in fails until `user-enable`. They see
+the same message as for a wrong password, so tell them. Their local copies stay on their computers.
+
 Create users on the server. A project's administrators can then give them roles on that project from an application
 ([Who has access](../guides/sharing-and-conflicts.md#who-has-access-to-a-stored-document-adm-03)). Only an administrator of the
 server can lower or remove a project administrator. To keep all role changes to the server's administrators, leave
@@ -67,7 +83,7 @@ server can lower or remove a project administrator. To keep all role changes to 
 
 | Server answer | Users see |
 | --- | --- |
-| Refused sign-in | [EDOC-501](../reference/errors.md#edoc-501) |
+| Refused sign-in, or a disabled account | [EDOC-501](../reference/errors.md#edoc-501) |
 | Session timed out or unknown | [EDOC-503](../reference/errors.md#edoc-503); the next call signs in again |
 | Access control refused the call | [EDOC-502](../reference/errors.md#edoc-502), naming read, write, administrator or server administrator access |
 | Unknown project ID | [EDOC-101](../reference/errors.md#edoc-101) |
@@ -92,7 +108,7 @@ When an application deletes a document ([Details and deletion](../guides/sharing
 privacy, have a server administrator do the deletion, then run `trash-purge`. When the user is an administrator of
 that project but not of the server, its attachments stay on the server's disk until you remove them. Backups still
 hold the project
-([Deleted projects](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.2.0/docs/administration.md#deleted-projects)).
+([Deleted projects](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.3.0/docs/administration.md#deleted-projects)).
 
 EMFStore keeps a whole project in memory, on the server and the client. Update and Checkout fetch large change sets in
 pages of at most 10,000 operations. Documents too large for memory belong on Vellum or CDO.
@@ -101,7 +117,7 @@ pages of at most 10,000 operations. Documents too large for memory belong on Vel
 
 To stop changes for a while, for example before you move the server, put it in maintenance with
 `maintenance on --message "Back at 5 pm."` and end it with `maintenance off`
-([EMFStore's administration guide](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.2.0/docs/administration.md#maintenance-and-stopping)).
+([EMFStore's administration guide](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.3.0/docs/administration.md#maintenance-and-stopping)).
 A restart ends it too. Meanwhile:
 
 - Users can sign in, open, check out and update documents, and save to their local copies.
@@ -111,9 +127,11 @@ A restart ends it too. Meanwhile:
 
 ## Backups and the disk
 
-EMFStore's command line backs up a running server, restores one project from a backup (`project-restore`), and checks
+Set `emfstore.admin.backup.time`, such as `02:15`, and the server makes a backup every day. With
+`emfstore.admin.backup.password` it encrypts them; without that password nobody can restore them. EMFStore's command line
+also backs up a running server, restores one project from a backup (`project-restore`), and checks
 that every stored version can still be read (`check`). See
-[EMFStore's administration guide](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.2.0/docs/administration.md#backup-and-restore).
+[EMFStore's administration guide](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.3.0/docs/administration.md#backup-and-restore).
 After you restore an older state, users whose local copies are ahead of it get
 [EDOC-705](../reference/errors.md#edoc-705). They save their work with Save On... and check the document out again.
 

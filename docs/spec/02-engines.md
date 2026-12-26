@@ -224,7 +224,7 @@ Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore en
 
 ### EMFStore engine
 
-`EmfStoreDocumentEngine` uses the client of a [fork of EMFStore](https://github.com/sdybiec/org.eclipse.emf.emfstore.core) rather than EMFStore 1.9.0, its last release (May 2017). Bindery uses the fork's version 2.2.0. The fork adds a sync that holds the project on the server, HTTPS with compression in place of XML-RPC, and fixes. A 1.9.0 server doesn't understand its client, so the server must be the fork's too. A prototype (`EmfStorePrototypeTest` in `com.humanfactor.emf.bindery.engine.emfstore.tests`) found the following:
+`EmfStoreDocumentEngine` uses the client of a [fork of EMFStore](https://github.com/sdybiec/org.eclipse.emf.emfstore.core) rather than EMFStore 1.9.0, its last release (May 2017). Bindery uses the fork's version 2.3.0. The fork adds a sync that holds the project on the server, HTTPS with compression in place of XML-RPC, and fixes. A 1.9.0 server doesn't understand its client, so the server must be the fork's too. A prototype (`EmfStorePrototypeTest` in `com.humanfactor.emf.bindery.engine.emfstore.tests`) found the following:
 
 - The client and server resolve against Eclipse 2025-09 with nothing else. The server answers over HTTPS through the Jetty it embeds, so it needs no servlet container.
 - Neither the server nor the client ships a key or certificate. A server without a keystore (`emfstoreServer.keystore` in the server's folder) makes one with the JDK's `keytool` when it first starts, and writes its certificate next to it (`emfstoreServer.crt`). A client needs that certificate. The tests make their own keystore, so they know the certificate before the server starts.

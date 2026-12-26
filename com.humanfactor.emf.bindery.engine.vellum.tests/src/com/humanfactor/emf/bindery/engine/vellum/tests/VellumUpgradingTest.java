@@ -719,18 +719,25 @@ class VellumUpgradingTest {
 		set(doc, issues(doc.getRoot()).get(0), TITLE, "mine");
 		var operator = server.sessions().login(new com.humanfactor.emf.repository.security.Credentials("admin", "admin"))
 				.id();
-		server.admin().enterMaintenance(operator, uri.segment(0), "upgrading");
+		server.admin().enterMaintenance(operator, uri.segment(0), "Upgrading (about an hour). Back at 5 pm.");
 		try {
 			for (org.junit.jupiter.api.function.Executable send : List.<org.junit.jupiter.api.function.Executable>of(
 					() -> ((VellumDocument) doc).commit(null, null), () -> ((VellumDocument) doc).sync(null, null))) {
 				EDocumentException e = assertThrows(EDocumentException.class, send);
-				assertEquals(EDocumentError.SERVER_IN_MAINTENANCE, e.getError());
-				assertTrue(e.getMessage().contains("closed for maintenance"), e.getMessage());
+				assertEquals(EDocumentError.IN_MAINTENANCE, e.getError());
+				assertTrue(e.getMessage().endsWith(" right now: Upgrading (about an hour). Back at 5 pm."),
+						e.getMessage());
 				assertTrue(((VellumDocument) doc).isCommitNeeded());
 			}
 		} finally {
 			server.admin().exitMaintenance(operator, uri.segment(0));
 		}
+		server.admin().enterMaintenance(operator, uri.segment(0), "");
+		EDocumentException unexplained = assertThrows(EDocumentException.class,
+				() -> ((VellumDocument) doc).commit(null, null));
+		server.admin().exitMaintenance(operator, uri.segment(0));
+		assertTrue(unexplained.getMessage().endsWith(" right now: the project is closed for maintenance."),
+				unexplained.getMessage());
 		((VellumDocument) doc).commit(null, null);
 		assertFalse(((VellumDocument) doc).isCommitNeeded());
 	}

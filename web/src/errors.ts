@@ -492,16 +492,16 @@ export const EDocumentError = {
     recovery: "Retry",
     placeholders: ["seconds", "server"],
   },
-  SERVER_IN_MAINTENANCE: {
+  IN_MAINTENANCE: {
     code: "EDOC-604",
-    constant: "SERVER_IN_MAINTENANCE",
-    name: "Server in maintenance",
+    constant: "IN_MAINTENANCE",
+    name: "In maintenance",
     category: "Connection",
     severity: "error",
     engines: ["vellum", "emfstore"],
-    message: "{server} isn't accepting changes right now: {detail}.",
+    message: "{server} isn't accepting changes to {uri} right now: {detail}.",
     recovery: "Try again later; changes in a local copy are kept",
-    placeholders: ["detail", "server"],
+    placeholders: ["detail", "server", "uri"],
   },
   COMMIT_REFUSED: {
     code: "EDOC-701",

@@ -983,7 +983,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			}
 			if (t instanceof ESServerMaintenanceException) {
 				// The operator's own text, or that the server's disk is almost full.
-				return diagnostic(EDocumentError.SERVER_IN_MAINTENANCE, uri).value("server", address.serverName())
+				return diagnostic(EDocumentError.IN_MAINTENANCE, uri).value("server", address.serverName())
 						.value("detail", detail(t)).cause(e).toException();
 			}
 			// OperationCanceledException: canceled while waiting in line for a project another user holds

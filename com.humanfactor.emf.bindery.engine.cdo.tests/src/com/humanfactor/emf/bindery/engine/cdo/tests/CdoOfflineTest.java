@@ -18,13 +18,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import org.eclipse.emf.common.util.BasicMonitor;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.edit.command.RemoveCommand;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,12 +58,15 @@ class CdoOfflineTest {
 	private CdoDocumentEngine sam;
 	private URI uri;
 	private EDocument online;
+	/** Runs before Sam's engine connects to the server. */
+	private Runnable beforeConnecting = () -> {
+	};
 
 	@BeforeEach
 	void setUp() throws Exception {
 		server = new CdoTestServer(Map.of("sam", "secret", "dana", "secret"), true, true, true, "repo");
 		dana = CdoTestServer.engine(new EDocumentEngines());
-		sam = CdoTestServer.engine(new EDocumentEngines());
+		sam = CdoTestServer.engine(new EDocumentEngines(), server -> beforeConnecting.run());
 		sam.setOfflineFolder(folder.toFile());
 		uri = server.uri("repo/Orders.tracker");
 		online = dana.create(uri, Tracker.newTracker("Orders", "One", "Two"), as("dana"), null);
@@ -338,6 +345,168 @@ class CdoOfflineTest {
 		mine.sync(null, null); // Update, then Commit
 		assertTrue(await(() -> "Uno".equals(title(online, 0))));
 		assertEquals("Dos", title(mine, 1));
+	}
+
+	private interface Change {
+		void run(int connection) throws EDocumentException;
+	}
+
+	/** Runs before each connection Sam's engine makes from now on, with its number; returns how many it made. */
+	private AtomicInteger beforeEachConnection(Change change) {
+		AtomicInteger made = new AtomicInteger();
+		beforeConnecting = () -> {
+			try {
+				change.run(made.incrementAndGet());
+			} catch (EDocumentException e) {
+				throw new IllegalStateException(e);
+			}
+		};
+		return made;
+	}
+
+	/** Commit asks for the server's newest commit with one connection, and sends the changes with the next. */
+	@Test
+	void off01_aCommitThatLandsJustBeforeMineIsNotSkipped() throws Exception {
+		CdoDocument mine = openOffline();
+		CdoDocumentEngineTest.set(mine, issue(mine, 0), Tracker.TITLE, "Uno");
+		mine.save(null, null);
+		List<String> heard = new ArrayList<>();
+		mine.addListener(new EDocumentListener() {
+			@Override
+			public void updated(EDocument document) {
+				heard.add("updated");
+			}
+
+			@Override
+			public void committed(EDocument document) {
+				heard.add("committed");
+			}
+		});
+		beforeEachConnection(connection -> {
+			if (connection == 2) {
+				danaSets(1, "Dos");
+			}
+		});
+
+		mine.commit(null, null);
+
+		assertTrue(await(() -> "Uno".equals(title(online, 0))));
+		assertEquals("Dos", title(online, 1), "Dana did commit first");
+		assertFalse(mine.isCommitNeeded());
+		mine.update(null, null);
+		assertEquals("Uno", title(mine, 0));
+		assertEquals("Dos", title(mine, 1), "Dana's change reaches the local copy");
+		assertFalse(mine.isOutOfDate());
+		assertEquals(List.of("updated", "committed"), heard);
+	}
+
+	/** Dana deletes the element Sam changed, just before the check-in, which can't apply the change. */
+	@Test
+	void edoc703_commitOfAnElementDeletedMeanwhileIsOutOfDate() throws Exception {
+		CdoDocument mine = openOffline();
+		CdoDocumentEngineTest.set(mine, issue(mine, 0), Tracker.TITLE, "Uno");
+		beforeEachConnection(connection -> {
+			if (connection == 2) {
+				online.getEditingDomain().getCommandStack()
+						.execute(RemoveCommand.create(online.getEditingDomain(), online.getRoot(),
+								Tracker.ISSUES, issue(online, 0)));
+				assertTrue(online.isSaveNeeded());
+				online.save(null, null);
+			}
+		});
+
+		EDocumentException failure = assertThrows(EDocumentException.class, () -> mine.commit(null, null));
+
+		assertEquals(EDocumentError.OUT_OF_DATE, failure.getError());
+		assertTrue(mine.isCommitNeeded());
+		assertEquals("Uno", title(mine, 0));
+	}
+
+	// --- Sync while others commit (OFF-01, Several users at once) ---
+
+	/** Sync's Update makes the first connection, and its Commit the second and third. */
+	@Test
+	void off01_syncTriesAgainWhenAnotherUserCommitsFirst() throws Exception {
+		CdoDocument mine = openOffline();
+		CdoDocumentEngineTest.set(mine, issue(mine, 0), Tracker.TITLE, "Uno");
+		AtomicInteger made = beforeEachConnection(connection -> {
+			if (connection <= 4 && connection % 2 == 0) { // after each of the first two Updates
+				danaSets(1, "Dos " + connection);
+			}
+		});
+
+		mine.sync(null, null);
+
+		assertEquals(7, made.get(), "twice refused, then an Update and a Commit");
+		assertTrue(await(() -> "Uno".equals(title(online, 0))));
+		assertEquals("Dos 4", title(mine, 1));
+		assertFalse(mine.isCommitNeeded());
+		assertFalse(mine.isOutOfDate());
+	}
+
+	@Test
+	void edoc703_syncStopsAtTheTimeLimit() throws Exception {
+		Map<String, Object> options = offline("sam");
+		options.put(EDocument.OPTION_SYNC_TIMEOUT, Duration.ZERO); // the document's, tried once
+		CdoDocument mine = (CdoDocument) sam.open(uri, options, null);
+		CdoDocumentEngineTest.set(mine, issue(mine, 0), Tracker.TITLE, "Uno");
+		AtomicInteger made = beforeEachConnection(connection -> danaSets(1, "Dos " + connection));
+
+		EDocumentException once = assertThrows(EDocumentException.class, () -> mine.sync(null, null));
+		assertEquals(EDocumentError.OUT_OF_DATE, once.getError());
+		assertEquals(2, made.get());
+
+		// One Sync's own limit wins over the document's.
+		EDocumentException longer = assertThrows(EDocumentException.class,
+				() -> mine.sync(Map.of(EDocument.OPTION_SYNC_TIMEOUT, Duration.ofMillis(700)), null));
+		assertEquals(EDocumentError.OUT_OF_DATE, longer.getError());
+		assertTrue(made.get() >= 6, "tried again: " + made);
+		assertTrue(mine.isCommitNeeded());
+		assertEquals("Uno", title(mine, 0));
+		assertEquals("One", title(online, 0), "nothing was sent");
+
+		beforeConnecting = () -> {
+		};
+		mine.sync(null, null);
+		assertTrue(await(() -> "Uno".equals(title(online, 0))));
+	}
+
+	@Test
+	void off01_cancelingEndsSyncsRetries() throws Exception {
+		CdoDocument mine = openOffline();
+		CdoDocumentEngineTest.set(mine, issue(mine, 0), Tracker.TITLE, "Uno");
+		BasicMonitor monitor = new BasicMonitor();
+		AtomicInteger made = beforeEachConnection(connection -> {
+			danaSets(1, "Dos " + connection);
+			if (connection == 4) {
+				monitor.setCanceled(true);
+			}
+		});
+
+		EDocumentException failure = assertThrows(EDocumentException.class, () -> mine.sync(null, monitor));
+
+		assertEquals(EDocumentError.OUT_OF_DATE, failure.getError());
+		assertEquals(4, made.get());
+		assertTrue(mine.isCommitNeeded());
+	}
+
+	/** The commit that got in first changed the same title, so trying again finds a conflict. */
+	@Test
+	void edoc702_syncThatTriesAgainStopsAtAConflict() throws Exception {
+		CdoDocument mine = openOffline();
+		CdoDocumentEngineTest.set(mine, issue(mine, 0), Tracker.TITLE, "Uno");
+		beforeEachConnection(connection -> {
+			if (connection == 2) {
+				danaSets(0, "Eins");
+			}
+		});
+
+		EDocumentException failure = assertThrows(EDocumentException.class, () -> mine.sync(null, null));
+
+		assertEquals(EDocumentError.MERGE_NEEDED, failure.getError());
+		assertEquals("Uno", title(mine, 0));
+		assertEquals("Eins", title(online, 0));
+		assertTrue(mine.hasConflicts());
 	}
 
 	// --- Conflicts (OFF-02, SH-08, SH-09) ---

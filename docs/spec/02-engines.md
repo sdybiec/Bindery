@@ -180,7 +180,7 @@ An offline sharable engine lets users keep working while disconnected and reconc
 - **Failure.** The user's own changes stay pending. Other users' changes may already be in the document. Running Sync again after a lost answer commits nothing twice.
 - **List order.** A new local copy returns the lists at both ends of a two-way reference in the order the other copies have, unless the metamodel says the reference's order means nothing (`ordered="false"`).
 
-Not every engine meets these rules yet. EMFStore and Vellum meet them all; the list order needs Vellum 1.3.1 or later. CDO's offline mode doesn't wait for other users yet. `SynchronizationContract` in `com.humanfactor.emf.bindery.core.tests` tests the rules on each engine, and each engine's subclass lists the tests it doesn't pass yet. The tests with several users syncing at the same moment run on Vellum only: one Java process holds one EMFStore workspace, and one CDO offline copy of a repository.
+Vellum, EMFStore and CDO's offline mode meet these rules; the list order needs Vellum 1.3.1 or later. CDO's offline mode never holds the repository, so its Sync tries again rather than waiting in line, and doesn't fail with EDOC-707. `SynchronizationContract` in `com.humanfactor.emf.bindery.core.tests` tests the rules on each engine, and an engine's subclass lists any test it doesn't pass yet. The tests with several users syncing at the same moment run on Vellum only: one Java process holds one EMFStore workspace, and one CDO offline copy of a repository.
 
 Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore engine, and the CDO engine's offline mode's in CDO engine, Offline mode.
 
@@ -398,9 +398,9 @@ In offline mode, Save doesn't check, because it sends nothing. Commit checks eve
 | Open | Resumes the local copy, without the server, or checks the repository out first (`checkout`); with `OPTION_CHECKOUT_ON_OPEN` `false`, a repository with no local copy fails with EDOC-108. A document not in the local copy fails with EDOC-101. Open doesn't bring in other users' commits: Update does, and the Out of date overlay says when there are some |
 | Save | Commits the document's transaction to the local copy; sends nothing to the server |
 | Save As... | As online, within the local copy |
-| Commit | Saves, then sends the local copy's saved changes to the server as one commit (`checkin`), with `EDocument.OPTION_COMMIT_COMMENT`. A local copy behind the server is refused with EDOC-703, and nothing is sent: the user runs Update first. Does nothing when there's nothing to save or send |
+| Commit | Saves, then sends the local copy's saved changes to the server as one commit (`checkin`), with `EDocument.OPTION_COMMIT_COMMENT`. A local copy behind the server is refused with EDOC-703, and nothing is sent: the user runs Update first. If another user's commit lands after that check and doesn't touch the same elements, the server takes both, and Commit then brings the other one into the local copy as Update does. Does nothing when there's nothing to save or send |
 | Update | Saves, then brings the server's newer commits on `MAIN` into the local copy, merged with its saved changes by CDO's per-feature merger (`update`). Changes to different features of one element both stay. A conflict leaves the local copy untouched, fails with EDOC-702, and lists the conflicts to resolve (SH-09) |
-| Sync | Update, then Commit |
+| Sync | Update, then Commit. When another user commits in between, Sync starts again, after a short pause, until `EDocument.OPTION_SYNC_TIMEOUT` ([Several users at once](#extended-actions)), then fails with EDOC-703 |
 | Rollback | Rolls back the document's transaction: edits made since the last Save are discarded, and saved changes stay |
 | Checkout | `CdoDocumentEngine.checkout(uri, options, monitor)` checks the repository out into a new local copy and opens the document. A local copy already there is replaced after asking (EDOC-103), losing its saved changes |
 | Share | Not needed: a document created offline is in the local copy, and Commit publishes it. `share` commits |

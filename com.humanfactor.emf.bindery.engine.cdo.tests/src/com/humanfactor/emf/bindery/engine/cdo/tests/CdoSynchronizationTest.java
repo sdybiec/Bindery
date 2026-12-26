@@ -71,14 +71,14 @@ class CdoSynchronizationTest extends SynchronizationContract {
 	}
 
 	@Override
-	protected Map<String, String> knownGaps() {
-		return Map.of("off01_syncSucceedsWhenAnotherUserCommitsMeanwhile",
-				"Sync is an Update and then a Commit, which fails with EDOC-703 if another user commits in between");
+	protected boolean hasConcurrentClients() {
+		return false;
 	}
 
 	@Override
-	protected boolean hasConcurrentClients() {
-		return false;
+	protected boolean loseNextCommitAnswer(EDocumentEngine engine) {
+		server.loseNextCommitAnswer("repo", "u1");
+		return true;
 	}
 
 	/** Opens the document online. */

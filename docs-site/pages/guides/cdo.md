@@ -101,7 +101,7 @@ The repository must make object IDs on the client (CDO's `idGenerationLocation` 
 | Save | Commits to the local copy; sends nothing |
 | Commit | Saves, then sends the local copy's saved changes as one commit. A copy behind the server fails with EDOC-703: run Update first. A duplicate key to decide fails with EDOC-708 |
 | Update | `CdoDocument.update`: brings the server's newer commits in, merged with the saved changes. A conflict leaves the copy untouched and fails with EDOC-702. So do duplicate keys the merge leaves, but with the server's changes merged |
-| Sync | `CdoDocument.sync`: Update, then Commit |
+| Sync | `CdoDocument.sync`: Update, then Commit. If another user commits in between, it tries again until `EDocument.OPTION_SYNC_TIMEOUT`, 30 seconds by default, then fails with EDOC-703 |
 | Rollback | Discards edits since the last Save; saved changes stay |
 | Checkout | `CdoDocumentEngine.checkout(uri, options, monitor)`: checks the repository out into a new local copy, replacing one already there after asking (EDOC-103) |
 

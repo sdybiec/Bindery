@@ -19,6 +19,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.emf.cdo.server.CDOServerUtil;
 import org.eclipse.emf.cdo.common.branch.CDOBranchPoint;
+import org.eclipse.emf.cdo.common.commit.CDOCommitInfo;
+import org.eclipse.emf.cdo.common.commit.CDOCommitInfoHandler;
 import org.eclipse.emf.cdo.common.revision.CDORevision;
 import org.eclipse.emf.cdo.common.security.CDOPermission;
 import org.eclipse.emf.cdo.server.IPermissionManager;
@@ -26,6 +28,7 @@ import org.eclipse.emf.cdo.server.IRepository;
 import org.eclipse.emf.cdo.server.ISession;
 import org.eclipse.emf.cdo.server.mem.MEMStoreUtil;
 import org.eclipse.emf.cdo.server.net4j.CDONet4jServerUtil;
+import org.eclipse.emf.cdo.spi.server.InternalSession;
 import org.eclipse.emf.cdo.spi.server.InternalSessionManager;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.net4j.Net4jUtil;
@@ -152,6 +155,43 @@ final class CdoTestServer implements AutoCloseable {
 		CdoDocumentEngine engine = new CdoDocumentEngine(() -> engines, JVM);
 		engines.register(engine, "cdo");
 		return engine;
+	}
+
+	/**
+	 * @param before runs before each connection, with the server's name
+	 * @return a new engine that runs something before it connects, such as another user's commit
+	 */
+	static CdoDocumentEngine engine(EDocumentEngines engines, java.util.function.Consumer<String> before) {
+		Thread test = Thread.currentThread();
+		CdoDocumentEngine engine = new CdoDocumentEngine(() -> engines, (container, server) -> {
+			if (Thread.currentThread() == test) { // not the engine's own watch for other users' commits
+				before.accept(server);
+			}
+			return JVM.connect(container, server);
+		});
+		engines.register(engine, "cdo");
+		return engine;
+	}
+
+	/**
+	 * Ends the session of {@code user} at their next commit: once the server has it and has told the other sessions,
+	 * and before its answer leaves.
+	 */
+	void loseNextCommitAnswer(String repository, String user) {
+		InternalRepository repo = (InternalRepository) CDOServerUtil.getRepository(container, repository);
+		repo.getCommitInfoManager().addCommitInfoHandler(new CDOCommitInfoHandler() {
+			@Override
+			public void handleCommitInfo(CDOCommitInfo commit) {
+				if (user.equals(commit.getUserID())) {
+					repo.getCommitInfoManager().removeCommitInfoHandler(this);
+					for (InternalSession session : repo.getSessionManager().getSessions()) {
+						if (user.equals(session.getUserID())) {
+							LifecycleUtil.deactivate(session);
+						}
+					}
+				}
+			}
+		});
 	}
 
 	/** Lets {@code user} read the repository and change nothing in it. */

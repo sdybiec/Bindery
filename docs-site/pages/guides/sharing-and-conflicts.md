@@ -31,7 +31,7 @@ if (synchronization != null && synchronization.isCommitNeeded()) {
 | --- | --- | --- |
 | Commit | `commit(options, monitor)` | Saves, then sends the pending changes as a new version, with the comment `EDocument.OPTION_COMMIT_COMMENT` gives. A copy behind the server fails with [EDOC-703](../reference/errors.md#edoc-703): Update or Sync first. |
 | Update | `update(options, monitor)` | Brings in the server's newer versions. Changes to different elements merge; a conflict leaves the copy untouched and fails with [EDOC-702](../reference/errors.md#edoc-702). |
-| Sync | `sync(options, monitor)` | Update, then Commit. Nothing is committed if the Update conflicts. On Vellum and EMFStore it waits its turn while other users sync, up to `EDocument.OPTION_SYNC_TIMEOUT`, then fails with [EDOC-707](../reference/errors.md#edoc-707) or EDOC-703. |
+| Sync | `sync(options, monitor)` | Update, then Commit. Nothing is committed if the Update conflicts. While other users sync or commit first, it waits or tries again, up to `EDocument.OPTION_SYNC_TIMEOUT`, then fails with [EDOC-707](../reference/errors.md#edoc-707) or EDOC-703. |
 | Share | `share(options, monitor)` | Publishes a document that exists only locally. `isShared()` says whether it has been. |
 | Checkout | `checkout(uri, options, monitor)` on the engine | Copies a document from the server into the local workspace and opens it. A local copy already there is replaced after asking ([EDOC-103](../reference/errors.md#edoc-103)). |
 

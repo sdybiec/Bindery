@@ -1,14 +1,14 @@
 # Business keys
 
-**Status: proposed.** Nothing on this page is built. It proposes a requirement, SH-10, an error code, EDOC-708, and an API, and none of them enters [02-engines.md](02-engines.md), [03-errors.md](03-errors.md) or `errors.json` until the design is agreed. "Decisions to make", at the end, lists what is still open.
+**Status: agreed, not built.** This page designs a requirement, SH-10, an error code, EDOC-708, and an API. Each enters [02-engines.md](02-engines.md), [03-errors.md](03-errors.md) and `errors.json` in the pull request that builds it, so that those pages go on saying what Bindery does. "Decisions" and "To settle while building", at the end, list what was decided and what the work has to answer.
 
-A business key is what people use to tell elements apart: a book's ISBN, or an employee's first and last name within a department. Ecore declares one with `EReference.eKeys`. This page proposes how Bindery's engines find two elements with the same key when users work at once, and how a project says what to do about it.
+A business key is what people use to tell elements apart: a book's ISBN, or an employee's first and last name within a department. Ecore declares one with `EReference.eKeys`. This page says how Bindery's engines find two elements with the same key when users work at once, and how a project says what to do about it.
 
 **In short:**
 
 - `eKeys` in the metamodel is the default. An annotation, then project settings, can override it.
 - A key is never an element's identity. Engines go on tracking elements by their own IDs.
-- One check, in Bindery's core, compares the merged model on every engine. Servers add their own check, for clients that skip it.
+- One check, in Bindery, compares the merged model on every engine. Servers add their own check, for clients that skip it.
 - A duplicate is a warning unless the project says otherwise.
 
 ## What EMF does with eKeys
@@ -36,13 +36,13 @@ So `eKeys` says what should be unique, but doesn't enforce it, and a path made f
 | CDO | No use of `eKeys` found in the bundles checked. It has merge hooks on the client and a write access handler on the server. |
 | Bindery | Doesn't use `eKeys` itself. A conflict (SH-09) is about one element, so it can't describe two elements that share a key: on Vellum, one is listed as a conflict on my element with no feature in common. |
 | Vernacular | Shows EMF's validation error for a duplicate. Its own `uniqueBy` rule takes one attribute and is separate from `eKeys`. |
-| Sapwood | Validates `eKeys`, but neither writes nor reads paths made from them. |
+| Sapwood | Validates `eKeys`, and reads and writes paths made from them as EMF does. The paths came after 0.5.2, so they aren't on npm yet. |
 
 ## Fix first
 
-These are defects today, whatever is decided about the rest.
+These were defects, whatever was decided about the rest.
 
-1. **Sapwood and keyed paths.** Given `//@es[first='Ann',last='Lee']`, Sapwood fails with "class 'D' has no feature…", so a browser app can't open some files the desktop saved. It writes `//@es.0` for the same reference, which breaks WEB-03: the browser must write what the desktop writes, byte for byte. Sapwood needs to read and write keyed paths, including escaped characters and `null` for an unset key.
+1. **Sapwood and keyed paths.** *Fixed in Sapwood, after 0.5.2.* Up to 0.5.2, given `//@es[first='Ann',last='Lee']`, Sapwood fails with "class 'D' has no feature…", so a browser app can't open some files the desktop saved. It writes `//@es.0` for the same reference, which breaks WEB-03: the browser must write what the desktop writes, byte for byte. Bindery's browser packages need the first version on npm that has the fix.
 2. **Vellum's scope.** *Fixed in Vellum 1.4.0*, which compares `eKeys` within one owner's list: an Ann Lee in each of two departments is allowed.
 3. **Vellum's composite keys.** *Fixed in Vellum 1.4.0*, which compares every key of `eKeys` together. `FeatureConflictPolicy.uniqueKey` still takes one attribute, and is a separate rule.
 
@@ -65,8 +65,8 @@ Each many-valued reference has at most one key policy:
 **Where it comes from.** Each source overrides the ones before it, setting by setting:
 
 1. **The metamodel:** `eKeys`, with the defaults above.
-2. **An annotation** on the reference in the `.ecore`, for what the model's designer knows. It extends the one Vellum reads today, `http://humanfactor.com/emf/conflict`, whose `key` detail would take several names separated by spaces, with new details `key.scope`, `key.compare`, `key.empty` and `key.onDuplicate`.
-3. **Project settings,** stored with the shared project, for a model the project doesn't own or a rule only this project needs. Every client and the server read the same settings. Vellum already keeps key rules this way.
+2. **An annotation** on the reference in the `.ecore`, for what the model's designer knows. It extends the one Vellum reads today, `http://humanfactor.com/emf/conflict`, whose `key` detail takes several names separated by spaces, with new details `key.scope`, `key.compare`, `key.empty` and `key.onDuplicate`. `key` works without `eKeys` too: the check is the same, and saved references are not written by key.
+3. **Project settings,** stored with the shared project, for a model the project doesn't own or a rule only this project needs. Every client and the server read the same settings. They can loosen a rule or turn it off, as well as tighten it. Vellum already keeps key rules this way.
 4. **Code:** a policy provider given to Open, for rules the settings can't express. A server doesn't see it, so it can only make a rule stricter for that client.
 
 A policy that names a missing or many-valued attribute is reported when the document opens, and is ignored.
@@ -83,34 +83,36 @@ A policy that names a missing or many-valued attribute is reported when the docu
 
 ## Finding duplicates
 
-**Check the merged model, not pairs of changes.** Vellum's client rule compares two additions. A duplicate can also come from a rename, a move, an undo, or two commits that were never merged together. Bindery's core would instead check the model after Update has merged and again before Commit, only in lists that changed. One implementation then serves every engine, and it finds a duplicate however it arose.
+**Check the merged model, not pairs of changes.** Vellum's client rule compares two additions. A duplicate can also come from a rename, a move, an undo, or two commits that were never merged together. Bindery instead checks the model after Update has merged and again before Commit, only in lists that changed. One implementation then serves every engine, and it finds a duplicate however it arose.
+
+**A bundle of its own.** The policy and the check are in `com.humanfactor.emf.bindery.keys`, which needs only EMF's core. Bindery's core uses it, and so can a CDO server and an application's validation, neither of which should need EMF.Edit.
 
 **Servers check too.** A check on the client can't cover a client that doesn't run it. It also isn't enough for an online engine, where two users can commit to different elements at the same moment.
 
 | Engine | On the client | On the server |
 | --- | --- | --- |
 | XMI | Before Save, as a warning | None |
-| Vellum | After Update and before Commit. Commit refuses a stale base (EDOC-703), so clients that check can't race each other. | `KeyedUniquenessConstraint`, extended with scope and composite keys. It reports duplicates after the commit; refusing them would be new. |
+| Vellum | After Update and before Commit. Commit refuses a stale base (EDOC-703), so clients that check can't race each other. | `KeyedUniquenessConstraint`, extended with scope and composite keys. It reports duplicates after the commit; refusing them would be new. Its own `eKeys` check stays as it is: a project that refuses metamodel violations refuses a duplicate a commit introduces, whatever the policy says. |
 | EMFStore | As Vellum. Automatic repairs can run in an `ESSyncObserver`. | None at first |
 | CDO, online | Before Commit, on the lists that are loaded | A check in the repository's `WriteAccessHandler`, before the commit |
 | CDO, offline mode | As Vellum | As CDO online |
 
-The CDO row needs a prototype before it is agreed: whether commits are serialized when the handler runs decides whether that check is free of races.
+The CDO row depends on a prototype: whether commits are serialized when the handler runs decides whether that check is free of races.
 
 **Existing duplicates.** A document may already hold duplicates when a rule is added. They are reported as warnings whatever the policy says. Only a duplicate that this user's uncommitted changes create or keep in a merge can stop a commit, so adding a rule never locks people out of a document.
 
 ## Deciding a duplicate (SH-10)
 
-Proposed requirement: *SH-10: Finds elements that share a business key after a merge, and lets the user decide each.*
+Requirement: *SH-10: Finds elements that share a business key after a merge, and lets the user decide each.*
 
-`EDocumentConflicts` would gain a second list beside SH-09's, so existing code that reads `getConflicts()` is unaffected:
+`EDocumentConflicts` gains a second list beside SH-09's, so existing code that reads `getConflicts()` is unaffected:
 
 ```java
 /** Two or more elements of one reference that have the same key (SH-10). */
 public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAttribute> keys,
         List<Object> values, List<EObject> mine, List<EObject> theirs) {
 
-    public enum Resolution { KEEP_ALL, KEEP_MINE, KEEP_THEIRS, COMBINE }
+    public enum Resolution { KEEP_ALL, KEEP_MINE, KEEP_THEIRS }
 }
 ```
 
@@ -121,13 +123,13 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 | Keep all | Keeps every element. Under `reject`, one of them must be given a different key before the commit. |
 | Keep mine | Deletes theirs, and points references to it at mine |
 | Keep theirs | Deletes mine, and points references to it at theirs |
-| Combine | Keeps theirs, fills its unset features from mine, adds mine's list elements, then points references at it. Features set differently are shown like any conflict (SH-09). |
 
+- **Combine, later.** A fourth choice would keep theirs, fill its unset features from mine, add mine's list elements, and show features set differently like any conflict (SH-09).
 - **Never automatic.** Equal keys don't prove that two elements are the same thing. Two employees can both be named Ann Lee.
 - **The survivor keeps its ID,** so its history and references from other documents still work. The other element's ID is gone, and references to it from documents that aren't open break. The dialog says so.
 - **After a decision,** the changes stay uncommitted, as with SH-09.
 
-**Errors.** After Update, duplicates under `conflict` or `reject` count toward EDOC-702, Merge needed. A commit refused by the policy needs a code of its own, proposed as:
+**Errors.** After Update, duplicates under `conflict` or `reject` count toward EDOC-702, Merge needed. A commit refused by the policy has a code of its own:
 
 | Code | Name | Severity | Engines | Message | Recovery |
 | --- | --- | --- | --- | --- | --- |
@@ -135,7 +137,7 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 
 ## Applications and the browser
 
-- **Validation.** EMF reports every `eKeys` duplicate as an error, even when the policy says `warn` or `allow`. An application that shows the policy's result should show it in place of EMF's, not beside it. In Vernacular, a `uniqueBy` without attributes would use the key policy.
+- **Validation.** EMF reports every `eKeys` duplicate as an error, even when the policy says `warn` or `allow`. An application that shows the policy's result should show it in place of EMF's, not beside it. Vernacular's validation does this for every reference that has a key policy.
 - **Earlier warnings.** A form or new-object wizard can check a key as it is typed, before there is a conflict to resolve.
 - **Editing the policy.** The annotation is part of the metamodel, so Vernacular's validation rules editor is a natural place for it.
 - **The browser.** `web/` and `web-vellum/` need the same policy, check and conflict type in TypeScript. One set of example models and expected results should test both implementations.
@@ -148,20 +150,24 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 
 ## Order of work
 
-1. Sapwood reads and writes keyed paths, with test documents written by Java EMF.
-2. Vellum's merge and server check read `eKeys`, with the owner's scope and composite keys. *Done in Vellum 1.4.0.* They don't read a policy: a merge always asks.
-3. Agree this page. Move SH-10 into 02-engines.md and EDOC-708 into 03-errors.md.
-4. Bindery's core gets the policy, the check and `EDocumentKeyConflict`, used first by the Vellum engine, then EMFStore.
+1. Sapwood reads and writes keyed paths, with test documents written by Java EMF. *Done, to be published.*
+2. Vellum's merge and server check read `eKeys`, with the owner's scope and composite keys. *Done in Vellum 1.4.0.*
+3. Vellum's merge lets its caller say which references it asks about. Today it always asks, so `warn` and `allow` can't be kept, and a user would be asked twice, once by Vellum and once by Bindery.
+4. Bindery gets the policy, the check and `EDocumentKeyConflict`, with SH-10 and EDOC-708, used first by the Vellum engine, then EMFStore.
 5. Prototype CDO's server check, then add it.
-6. The browser packages.
-7. Vernacular: `uniqueBy` from the key policy, checks in forms and wizards, key conflicts in the conflict dialog, and the policy in the workbench.
+6. Vernacular on the desktop: validation by the key policy, checks in forms and wizards, key conflicts in the conflict dialog, and the policy in the workbench.
+7. The browser packages, then Vernacular in the browser. They need step 1 on npm.
 
-Steps 1 and 2 don't depend on the rest and can start now.
+## Decisions
 
-## Decisions to make
+1. **A duplicate is a warning** unless the model or the project says otherwise. Existing models declare `eKeys` without expecting it to stop anyone.
+2. **A project may loosen the metamodel's rule** as well as tighten it, for a team that uses a model it doesn't own.
+3. **The annotation is the one Vellum already reads,** `http://humanfactor.com/emf/conflict`, so there is only one to learn.
+4. **Combine comes later.** Keep mine and Keep theirs cover the simple cases, and Combine needs the conflict dialog again for each value that differs.
+5. **Keyed paths are written as EMF writes them,** so desktop and browser files stay the same. They break when a key changes; a document whose elements have IDs avoids them.
 
-1. **The default for a duplicate.** `warn` is proposed, because existing models declare `eKeys` without expecting it to stop anyone. Since Vellum 1.4.0 a merge on Vellum asks about a duplicate that two users' changes make together, so `warn` and `allow` would need a way to turn that off.
-2. **Whether a project may loosen the metamodel.** As proposed, project settings can turn a rule off. The alternative is that they may only make it stricter.
-3. **The annotation's source.** Reusing Vellum's avoids a second vocabulary, but its name says "conflict" while the policy also covers validation.
-4. **Whether Combine belongs in the first version.** It is the most work of the four choices, and Keep mine and Keep theirs cover the simple cases.
-5. **Whether keyed paths should be written at all.** They are what EMF writes, but they break when a key changes. A document whose elements have IDs avoids them.
+## To settle while building
+
+1. **CDO's server check.** The prototype decides whether it is possible without races. If it isn't, CDO gets the client's check only, and this page says so.
+2. **Where EMFStore and CDO keep project settings.** Vellum has a place for them. Until the others do, a policy there comes from the metamodel and its annotation, which every client reads alike.
+3. **The `key` detail on Vellum.** `EmfModelMapper.conflictPolicy` reads it as one attribute compared across the project, for applications that build that policy. Here it is several, compared within the policy's scope. Vellum has to read both ways alike before a project can rely on it.

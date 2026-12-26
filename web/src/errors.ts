@@ -29,6 +29,7 @@ export type EDocumentCode =
   | "EDOC-202"
   | "EDOC-203"
   | "EDOC-204"
+  | "EDOC-206"
   | "EDOC-301"
   | "EDOC-302"
   | "EDOC-303"
@@ -249,6 +250,17 @@ export const EDocumentError = {
     message: "{uri} uses version {version}, newer than this application supports.",
     recovery: "Update the application",
     placeholders: ["uri", "version"],
+  },
+  CHANGES_NOT_CARRIED: {
+    code: "EDOC-206",
+    constant: "CHANGES_NOT_CARRIED",
+    name: "Changes not carried",
+    category: "Content type and migration",
+    severity: "warning",
+    engines: ["vellum"],
+    message: "Your uncommitted changes to {uri} can't move to version {to} of its metamodel: {detail}.",
+    recovery: "Open your copy read-only and Save As... to keep them, or cancel",
+    placeholders: ["detail", "to", "uri"],
   },
   UNREADABLE: {
     code: "EDOC-301",

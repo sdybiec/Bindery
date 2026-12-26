@@ -52,6 +52,8 @@ public enum EDocumentError {
 	UPGRADE_FAILED(203, Severity.ERROR, "Upgrade failed", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-204 Newer version (Content type and migration): {uri} uses version {version}, newer than this application supports. */
 	NEWER_VERSION(204, Severity.ERROR, "Newer version", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
+	/** EDOC-206 Changes not carried (Content type and migration): Your uncommitted changes to {uri} can't move to version {to} of its metamodel: {detail}. */
+	CHANGES_NOT_CARRIED(206, Severity.WARNING, "Changes not carried", new String[] { "vellum" }),
 	/** EDOC-301 Unreadable (Loading): {uri} could not be read: {detail}. */
 	UNREADABLE(301, Severity.ERROR, "Unreadable", new String[] { "xmi", "vellum", "emfstore", "cdo" }),
 	/** EDOC-302 Missing root (Loading): {uri} has no root element. */

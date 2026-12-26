@@ -78,7 +78,8 @@ re-baselined at the new version and records the new metamodel. From then on, cli
 commit it as usual, and clients still at the old one are refused when they commit. A local copy from before the migration
 is replaced when the new application opens it online. Changes in it that weren't committed are upgraded too, and can be
 committed afterwards. **They can't be when they conflict with a commit from before the migration, or the new version has no
-place for one of them:** the copy then opens read-only, and Save As... to a new project is the way to keep them.
+place for one of them:** Open then says why ([EDOC-206](../reference/errors.md#edoc-206))
+and offers the copy read-only, and Save As... to a new project is the way to keep them.
 [Run a Vellum server](vellum-server.md#migrating-projects-to-a-new-metamodel-version) has the steps.
 
 Before you migrate, the new application keeps no local copy of the project: it shows the upgraded copy only.

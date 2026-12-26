@@ -230,6 +230,24 @@ class EDocumentDialogsTest {
 	}
 
 	@Test
+	void edoc206_changesThatWerentCarriedSayWhyAndOfferTheCopyReadOnly() {
+		com.humanfactor.emf.bindery.core.EDocumentDiagnostic warning = com.humanfactor.emf.bindery.core.EDocumentDiagnostic
+				.of(EDocumentError.CHANGES_NOT_CARRIED).document(URI.createURI("vellum://models.example.com/orders/orders"),
+						"orders")
+				.value("to", "2.0.0").value("detail", "they conflict with changes committed before the upgrade").build();
+		String[] question = new String[1];
+		driver.when("Changes not carried", shell -> {
+			question[0] = text(shell);
+			press(button(shell, "Open Read-Only"));
+		});
+
+		assertEquals(com.humanfactor.emf.bindery.core.EDocumentWarningHandler.Decision.CONTINUE,
+				EDocumentDialogs.warningHandler(() -> parent).handle(warning));
+		assertTrue(question[0].contains("Your uncommitted changes to orders can't move to version 2.0.0 of its metamodel:"
+				+ " they conflict with changes committed before the upgrade."), question[0]);
+	}
+
+	@Test
 	void spi07_errorsShowTheCatalogMessageWithDetailsBelow() {
 		EDocumentException failure = assertThrowsReadOnly();
 		IStatus status = EDocumentDialogs.status(failure);

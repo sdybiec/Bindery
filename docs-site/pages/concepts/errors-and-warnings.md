@@ -70,6 +70,7 @@ The warnings engines ask:
 | --- | --- | --- |
 | [EDOC-103 Already exists](../reference/errors.md#edoc-103) | Actions that would replace a document, such as New, Save As... and, on Vellum, Checkout and Share | Replace the existing document |
 | [EDOC-202 Upgrade needed](../reference/errors.md#edoc-202) | Open | Upgrade the document with Cambium |
+| [EDOC-206 Changes not carried](../reference/errors.md#edoc-206) | Open on Vellum, after the project was upgraded on the server | Open the local copy read-only, with the changes that couldn't be carried to the new version |
 | [EDOC-303 Unresolved references](../reference/errors.md#edoc-303) | Open | Open with the references unresolved |
 | [EDOC-403 Changed elsewhere](../reference/errors.md#edoc-403) | Save on XMI | Overwrite the changes made on disk |
 | [EDOC-801 Feature not carried](../reference/errors.md#edoc-801) | Save On... | Copy without the feature, such as the version history |

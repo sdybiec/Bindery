@@ -171,7 +171,7 @@ for (EDocumentKeyConflict duplicate : conflicts.getKeyConflicts()) {
 - Duplicates that were committed already never stop a Commit, so adding a policy locks nobody out.
 - To make a policy stricter for one application, give New and Open `EDocumentKeyPolicies.OPTION_KEY_SETTINGS`.
 
-In an Eclipse application you rarely call `resolveKeys` yourself: `EDocumentDialogs.showError(shell, failure, document)` offers Resolve..., which opens Duplicate Keys. It shows what the elements differ in, and lets the user keep all of them, mine or theirs. Only the Vellum engine checks keys so far. [06-keys.md](../../../docs/spec/06-keys.md) has every setting.
+In an Eclipse application you rarely call `resolveKeys` yourself: `EDocumentDialogs.showError(shell, failure, document)` offers Resolve..., which opens Duplicate Keys. It shows what the elements differ in, and lets the user keep all of them, mine or theirs. The Vellum and EMFStore engines check keys; CDO doesn't yet. [06-keys.md](../../../docs/spec/06-keys.md) has every setting.
 
 ## Out of date
 

@@ -168,6 +168,7 @@ for (EDocumentKeyConflict duplicate : conflicts.getKeyConflicts()) {
 - `KEEP_ALL` keeps every element with the key. `KEEP_MINE` and `KEEP_THEIRS` delete the others, with everything in them, and point references to them at the one kept. Ask the user: equal keys don't prove that two elements are the same thing.
 - Deciding is a command, so Undo takes it back, and the result stays uncommitted.
 - `theirs()` is empty when all the elements are mine. Then only `KEEP_ALL` or another key settles it.
+- Vellum and CDO check keys; EMFStore doesn't yet. On CDO, a [check in the server](../operate/cdo-server.md#business-keys) also refuses duplicates under `reject` when two users commit at the same moment.
 - Duplicates that were committed already never stop a Commit, so adding a policy locks nobody out.
 - To make a policy stricter for one application, give New and Open `EDocumentKeyPolicies.OPTION_KEY_SETTINGS`.
 

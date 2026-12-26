@@ -20,7 +20,7 @@ Then read [Concepts](../concepts/index.md) for the model behind the API, and the
 | Bundle | What it has | You need it for |
 | --- | --- | --- |
 | `com.humanfactor.emf.bindery.core` | The `EDocument` API, the engine registry, the error catalog, the `Attachment` type | Always |
-| `com.humanfactor.emf.bindery.keys` | Business keys: the key policy and the check for duplicates | The Vellum engine needs it; also to check keys in your own code |
+| `com.humanfactor.emf.bindery.keys` | Business keys: the key policy and the check for duplicates | The Vellum and CDO engines need it; also to check keys in your own code |
 | `com.humanfactor.emf.bindery.engine.xmi` | The XMI engine, with Tessera partitioning | Files; it's the default engine |
 | `com.humanfactor.emf.bindery.ui` | Document actions, dialogs, the namespace browser, icons | Eclipse UI applications |
 | `com.humanfactor.emf.bindery.codegen` | Additions to EMF's code generator | Generating document editors |

@@ -27,6 +27,7 @@ Which repository properties you need depends on what users do:
 | Offline mode | `idGenerationLocation` `CLIENT`, `supportingAudits` `true` and `supportingBranches` `true` | Checkout fails with [EDOC-109](../reference/errors.md#edoc-109) and changes nothing |
 | Server queries (ON-05) | CDO's OCL query handler, bundle `org.eclipse.emf.cdo.server.ocl`, on the server | Queries fail with [EDOC-306](../reference/errors.md#edoc-306) |
 | Deletion that never breaks references from other documents | `ensureReferentialIntegrity` `true` | Deleting a document leaves other documents' one-way references to it broken |
+| No duplicate business keys, whatever the client (SH-10) | `serializeCommits` `true`, and [`<keyCheck/>`](#business-keys) | Only Bindery's clients check |
 | Sign-in (ON-08) | A user manager on the repository's session manager | The server asks for no sign-in |
 
 Offline mode needs object IDs made on the client because the local copy creates the IDs of objects added offline,
@@ -54,6 +55,35 @@ Bindery takes no locks on its own; users lock elements (ON-10). Locking waits up
 user holds, then fails with [EDOC-704](../reference/errors.md#edoc-704). Each view has CDO's lock notifications on,
 so a Save that would touch a locked element fails at once. Commit, Rollback and Close release the document's locks,
 and a dropped session's locks are released by the server.
+
+## Business keys
+
+A metamodel can say that the elements of a list must not share a key, such as an ISBN (SH-10). Bindery's clients check
+that before they commit. Two users who commit at the same moment can still get past them, and so can clients that aren't
+Bindery's. To have the server refuse such commits, install the bundles `com.humanfactor.emf.bindery.engine.cdo.server`
+and `com.humanfactor.emf.bindery.keys` in the server, and turn the check on for each repository in `cdo-server.xml`:
+
+```xml
+<repository name="library">
+  <property name="serializeCommits" value="true"/>
+  <!-- your other properties, and the store -->
+  <keyCheck/>
+</repository>
+```
+
+A server that creates its repositories in code calls `CdoKeyCheck.install(repository)` instead.
+
+- **`serializeCommits` must be `true`.** Commits then run one after another, which the check relies on. Without it the
+  server stops with an error that names the property.
+- **Look for the line `CDO repository library refuses duplicate business keys` in the server's log.** CDO ignores an
+  element it doesn't know, so if the bundles are missing, `<keyCheck/>` does nothing and there is no such line.
+- **Only the policy `reject` is enforced.** Under `conflict`, a user may choose to keep both elements, so the server
+  lets them through. See [Elements with the same key](../guides/sharing-and-conflicts.md#elements-with-the-same-key-sh-10).
+- **Duplicates already stored stop nobody.** Only a commit that makes a new one is refused, with
+  [EDOC-708](../reference/errors.md#edoc-708).
+- **Large documents.** Other commits wait during a check. One list of 10,000 elements took about 25 ms, or 155 ms when it
+  had to be read from the database. A key compared across the document (`key.scope` `document`) makes the server read the
+  whole document each time such a key changes.
 
 ## Connections
 

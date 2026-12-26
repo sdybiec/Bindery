@@ -66,6 +66,7 @@ If another user deletes a document you have open, CDO empties it, and changes th
 These are reached from the document, and each returns null where it doesn't apply, so test for null:
 
 - **Locks (ON-10).** `getLocks()` returns an `EDocumentLocks`. `getLockState(element)` is `NONE`, `YOURS` or `OTHERS`, and `getLockHolder(element)` names who holds another user's lock. `lock(elements, monitor)` takes a write lock on each element, waiting up to five seconds for one another user holds before failing with EDOC-704. `unlock(elements)` releases them, and so do Commit, Rollback and Close. Bindery takes no locks on its own.
+- **Business keys (SH-10).** Where a reference's key policy says `conflict` or `reject`, Commit checks the lists you changed and fails with EDOC-708 if your changes give two elements the same key ([Elements with the same key](sharing-and-conflicts.md#elements-with-the-same-key-sh-10)). Keys compared across the whole document are checked only among the elements that are loaded. To cover the rest, and two users who commit at the same moment, [turn the check on in the server](../operate/cdo-server.md#business-keys).
 - **History (ON-06).** `getHistory()` returns an `EDocumentHistory`, or null for a repository that keeps no audits. `getCommits(monitor)` lists the commits that changed the document, newest first, and `open(commit, options, monitor)` opens it read-only as that commit left it.
 - **Branches (ON-06).** `getBranches()` returns an `EDocumentBranches`, or null for a repository that keeps no branches. It can `createBranch`, `switchTo` and `merge`; a merge reports conflicts in `getConflicts()` for the user to review and commit.
 - **Server queries (ON-05).** `getQueries()` returns an `EDocumentQueries`, whose `query(expression, context, parameters, monitor)` runs an OCL expression on the server and loads only the matching elements. A server without CDO's OCL query handler, or an expression it can't evaluate, fails with EDOC-306.
@@ -98,8 +99,8 @@ The repository must make object IDs on the client (CDO's `idGenerationLocation` 
 | New | Creates the resource in the local copy and commits locally; the server gets it with the next Commit |
 | Open | Resumes the local copy without the server, or checks the repository out first |
 | Save | Commits to the local copy; sends nothing |
-| Commit | Saves, then sends the local copy's saved changes as one commit. A copy behind the server fails with EDOC-703: run Update first |
-| Update | `CdoDocument.update`: brings the server's newer commits in, merged with the saved changes. A conflict leaves the copy untouched and fails with EDOC-702 |
+| Commit | Saves, then sends the local copy's saved changes as one commit. A copy behind the server fails with EDOC-703: run Update first. A duplicate key to decide fails with EDOC-708 |
+| Update | `CdoDocument.update`: brings the server's newer commits in, merged with the saved changes. A conflict leaves the copy untouched and fails with EDOC-702. So do duplicate keys the merge leaves, but with the server's changes merged |
 | Sync | `CdoDocument.sync`: Update, then Commit |
 | Rollback | Discards edits since the last Save; saved changes stay |
 | Checkout | `CdoDocumentEngine.checkout(uri, options, monitor)`: checks the repository out into a new local copy, replacing one already there after asking (EDOC-103) |
@@ -130,6 +131,7 @@ The bundle doesn't place Update and Sync for offline documents; an application t
 | [EDOC-702](../reference/errors.md#edoc-702) | Offline Update found conflicts to resolve |
 | [EDOC-703](../reference/errors.md#edoc-703) | Offline Commit from a copy behind the server |
 | [EDOC-704](../reference/errors.md#edoc-704) | Another user holds a lock on an element |
+| [EDOC-708](../reference/errors.md#edoc-708) | A commit would store a duplicate key that the key policy doesn't let through |
 
 ## See also
 

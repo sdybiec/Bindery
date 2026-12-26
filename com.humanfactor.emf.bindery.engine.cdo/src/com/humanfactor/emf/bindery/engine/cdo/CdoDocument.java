@@ -20,7 +20,9 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.time.Instant;
 import java.util.Comparator;
@@ -30,11 +32,14 @@ import org.eclipse.emf.cdo.common.branch.CDODuplicateBranchException;
 import org.eclipse.emf.cdo.common.commit.CDOCommitInfo;
 import org.eclipse.emf.cdo.internal.common.revision.delta.CDORevisionDeltaImpl;
 import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevisionDelta;
+import org.eclipse.emf.cdo.transaction.CDOTransactionHandler1;
+import org.eclipse.emf.edit.command.ChangeCommand;
 import org.eclipse.emf.spi.cdo.DefaultCDOMerger;
 import org.eclipse.net4j.util.collection.Pair;
 import com.humanfactor.emf.bindery.core.EDocumentBranches;
 import com.humanfactor.emf.bindery.core.EDocumentCommit;
 import com.humanfactor.emf.bindery.core.EDocumentHistory;
+import com.humanfactor.emf.bindery.core.EDocumentKeyConflict;
 import com.humanfactor.emf.bindery.core.EDocumentQueries;
 import org.eclipse.emf.cdo.view.CDOQuery;
 import org.eclipse.emf.cdo.CDOState;
@@ -58,6 +63,7 @@ import com.humanfactor.emf.bindery.core.EDocumentLocks;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 
@@ -161,6 +167,16 @@ public final class CdoDocument implements EDocument {
 	private final History history = new History();
 	private final Branches branches = new Branches();
 	private final Queries queries = new Queries();
+	private final CdoKeys keys;
+	/** Whether an action found duplicates to decide (SH-10), until a commit or Rollback. */
+	private volatile boolean keysToDecide;
+	/** The server found a duplicate this document hadn't: search all of it, not only what is loaded, until then. */
+	private volatile boolean searchAll;
+	/** The duplicates to decide, while {@link #keysToDecide}; null until asked, or after a change. */
+	private volatile List<CdoKeys.Found> keyConflicts;
+	/** Counts what {@link #keyConflicts} depends on, so that a search a change overtook isn't remembered. */
+	private final AtomicInteger changes = new AtomicInteger();
+	private final CDOTransactionHandler1 changeHandler = new ChangeHandler();
 	/** While the document changes branch or merges one: listeners hear updating and updated from it, not from CDO. */
 	private volatile boolean moving;
 	/** A merge's conflicts, until each is resolved or the merge is committed or rolled back (ON-06). */
@@ -207,6 +223,7 @@ public final class CdoDocument implements EDocument {
 		this.session = session;
 		this.copy = copy;
 		this.options = options == null ? Map.of() : options;
+		this.keys = new CdoKeys(this.options);
 		this.past = past;
 		this.readOnly = readOnly || past;
 		Object provider = this.options.get(OPTION_ADAPTER_FACTORY_PROVIDER);
@@ -286,6 +303,7 @@ public final class CdoDocument implements EDocument {
 			monitor.done();
 		}
 		upgradeIfOlder(monitor);
+		keys.report(getRoot().eResource());
 		open = true;
 	}
 
@@ -472,7 +490,8 @@ public final class CdoDocument implements EDocument {
 	 *                            document; EDOC-701 if the commit conflicts
 	 *                            with changes another user committed first, in which case the transaction keeps
 	 *                            its changes; EDOC-704 if another user holds a lock; EDOC-404 if attachment content
-	 *                            is not at hand; EDOC-401 otherwise
+	 *                            is not at hand; online, EDOC-708 if the changes make a duplicate key the policy
+	 *                            doesn't let through (SH-10); EDOC-401 otherwise
 	 */
 	@Override
 	public void save(Map<String, ?> options, Monitor monitor) throws EDocumentException {
@@ -482,6 +501,9 @@ public final class CdoDocument implements EDocument {
 		}
 		checkHasContent();
 		CDOTransaction transaction = transaction();
+		if (offline == null) { // offline, saving doesn't commit
+			checkKeys();
+		}
 		// The commit's comment, which the history shows (ON-06).
 		Object comment = options == null ? null : options.get(OPTION_COMMIT_COMMENT);
 		transaction.setCommitComment(comment instanceof String text && !text.isEmpty() ? text : null);
@@ -491,6 +513,11 @@ public final class CdoDocument implements EDocument {
 			transaction.setCommitComment(null);
 		}
 		endMerge(); // Commit keeps this branch's value of each conflict still open (ON-06)
+		if (offline == null) {
+			forgetKeys();
+		} else {
+			changed();
+		}
 		listeners.fire(l -> l.saved(this));
 		listeners.fire(l -> l.committed(this));
 	}
@@ -500,7 +527,8 @@ public final class CdoDocument implements EDocument {
 	 * saved changes to the server as one commit, with {@link EDocument#OPTION_COMMIT_COMMENT}.
 	 *
 	 * @throws EDocumentException in offline mode, EDOC-703 if the local copy is behind the server, and nothing is
-	 *                            sent; EDOC-501, EDOC-601 or EDOC-603 if the server can't be used; and as
+	 *                            sent; EDOC-708 if the changes make a duplicate key the policy doesn't let through
+	 *                            (SH-10); EDOC-501, EDOC-601 or EDOC-603 if the server can't be used; and as
 	 *                            {@link #save}
 	 */
 	public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
@@ -523,7 +551,8 @@ public final class CdoDocument implements EDocument {
 	 * is always current, and this does nothing.
 	 *
 	 * @throws EDocumentException EDOC-702 if the server's changes conflict with the local copy's, which is left
-	 *                            untouched, and {@link #getConflicts()} lists the conflicts (SH-09); EDOC-501,
+	 *                            untouched, and {@link #getConflicts()} lists the conflicts (SH-09), or if the
+	 *                            merge left duplicate keys to decide (SH-10), with the changes merged; EDOC-501,
 	 *                            EDOC-601 or EDOC-603 if the server can't be used; and as {@link #save}
 	 */
 	public void update(Map<String, ?> options, Monitor monitor) throws EDocumentException {
@@ -569,7 +598,7 @@ public final class CdoDocument implements EDocument {
 
 	/** @return whether the last Update, commit or merge left conflicts to resolve (SH-09) */
 	public boolean hasConflicts() {
-		return open && !getConflicts().getConflicts().isEmpty();
+		return open && (!getConflicts().getConflicts().isEmpty() || !keyConflicts().isEmpty());
 	}
 
 	/** Rollback (ON-09): discards every uncommitted change; the document shows the repository's state again. */
@@ -578,6 +607,7 @@ public final class CdoDocument implements EDocument {
 		if (!readOnly) {
 			rollbackTransaction(transaction());
 			endMerge(); // Rollback discards the merge (ON-06)
+			forgetKeys();
 			stack().flush();
 			upgradeNeeded = false; // the stored version again
 		}
@@ -629,6 +659,7 @@ public final class CdoDocument implements EDocument {
 		} else {
 			rollbackTransaction(transaction());
 		}
+		forgetKeys();
 		rootResource = (CDOResource) view.getResource(target.path());
 		upgradedCopy = null;
 		upgradeNeeded = false;
@@ -704,6 +735,9 @@ public final class CdoDocument implements EDocument {
 		}
 		if (pendingMerge != null && pendingMerge.deleted.containsKey(cdo.cdoID())) {
 			return EDocumentObjectState.CONFLICT; // a merge conflict (ON-06), which CDO doesn't mark
+		}
+		if (keysToDecide && keyConflicts().stream().anyMatch(f -> f.duplicate().elements().contains(object))) {
+			return EDocumentObjectState.CONFLICT; // it shares a key (SH-10)
 		}
 		if (offline != null) {
 			EDocumentObjectState state = offline.state(cdo); // against the server, not the local copy
@@ -814,6 +848,202 @@ public final class CdoDocument implements EDocument {
 	private void configureView() {
 		view.options().setLockNotificationEnabled(true);
 		view.options().setDetachmentNotificationEnabled(true);
+		if (view instanceof CDOTransaction transaction) {
+			transaction.addTransactionHandler(changeHandler);
+		}
+	}
+
+	// --- Business keys (SH-10) ---
+
+	/** Tells that the model isn't as it was when {@link #keyConflicts} were found. */
+	private final class ChangeHandler implements CDOTransactionHandler1 {
+
+		@Override
+		public void attachingObject(CDOTransaction transaction, CDOObject object) {
+			changed();
+		}
+
+		@Override
+		public void detachingObject(CDOTransaction transaction, CDOObject object) {
+			changed();
+		}
+
+		@Override
+		public void modifyingObject(CDOTransaction transaction, CDOObject object, CDOFeatureDelta featureDelta) {
+			changed();
+		}
+	}
+
+	private void changed() {
+		changes.incrementAndGet();
+		keyConflicts = null;
+	}
+
+	/** The duplicates to decide (SH-10): none until an action found some, and then as the model is now. */
+	private List<CdoKeys.Found> keyConflicts() {
+		if (!open || readOnly || !keysToDecide) {
+			return List.of();
+		}
+		List<CdoKeys.Found> found = keyConflicts;
+		if (found == null) {
+			int before = changes.get();
+			found = offline == null ? findOnline() : offline.findKeys(keys);
+			if (changes.get() == before) {
+				keyConflicts = found;
+			}
+		}
+		return found;
+	}
+
+	/**
+	 * Looks in the lists of the elements this transaction changed and of those that contain them, and otherwise only
+	 * in elements that are loaded (ON-04), unless the server found a duplicate that this didn't.
+	 */
+	private List<CdoKeys.Found> findOnline() {
+		if (isDeleted()) {
+			return List.of(); // by another user (SPI-11): there is nothing left to compare
+		}
+		CDOTransaction transaction = transaction();
+		Set<EObject> touched = new LinkedHashSet<>();
+		for (Collection<CDOObject> objects : List.of(transaction.getNewObjects().values(),
+				transaction.getDirtyObjects().values())) {
+			for (CDOObject object : List.copyOf(objects)) {
+				if (object.cdoState() == CDOState.INVALID_CONFLICT) {
+					continue; // another user deleted it (SH-09)
+				}
+				EObject element = CDOUtil.getEObject(object);
+				touched.add(element);
+				if (element.eContainer() != null) {
+					touched.add(element.eContainer());
+				}
+			}
+		}
+		if (touched.isEmpty()) {
+			return List.of();
+		}
+		Set<EObject> owners = new LinkedHashSet<>(touched);
+		for (InternalCDOObject object : ((InternalCDOTransaction) transaction).getObjectsList()) {
+			if (switch (object.cdoState()) {
+			case CLEAN, DIRTY, NEW, CONFLICT -> true;
+			default -> false;
+			}) {
+				owners.add(CDOUtil.getEObject(object));
+			}
+		}
+		if (searchAll) {
+			EcoreUtil.getAllContents(rootResource.getContents()).forEachRemaining(e -> owners.add((EObject) e));
+		}
+		return keys.find(view, owners, touched, this::committed);
+	}
+
+	/** @return the element's revision without this transaction's changes, or null if they add it */
+	CDORevision committed(CDOObject object) {
+		return switch (object.cdoState()) {
+		case NEW, TRANSIENT, PREPARED -> null;
+		case CLEAN, PROXY -> object.cdoRevision(true);
+		default -> ((InternalCDOTransaction) view).getCleanRevisions().get(object);
+		};
+	}
+
+	/** Looks for duplicates to decide, which {@link #getConflicts()} then lists; @return whether there are any */
+	boolean findKeyConflicts() {
+		if (readOnly) {
+			return false;
+		}
+		keysToDecide = true;
+		changed();
+		return !keyConflicts().isEmpty();
+	}
+
+	/** @throws EDocumentException EDOC-708 if there are duplicates to decide */
+	void checkKeys() throws EDocumentException {
+		if (findKeyConflicts()) {
+			throw keysNeeded(EDocumentError.DUPLICATE_KEY);
+		}
+	}
+
+	/** @throws EDocumentException EDOC-702 if an Update left duplicates to decide */
+	void checkMergedKeys() throws EDocumentException {
+		if (findKeyConflicts()) {
+			throw keysNeeded(EDocumentError.MERGE_NEEDED);
+		}
+	}
+
+	/** EDOC-702 counts the duplicates; EDOC-708, which says that nothing was sent, counts my elements in them. */
+	private EDocumentException keysNeeded(EDocumentError error) {
+		List<CdoKeys.Found> found = keyConflicts();
+		long count = error == EDocumentError.MERGE_NEEDED ? found.size()
+				: found.stream().flatMap(f -> f.conflict().mine().stream()).distinct().count();
+		return engine.diagnostic(error, uri).value("count", (int) count).toException();
+	}
+
+	/** The server's check refused {@code count} elements (EDOC-708): {@link #getConflicts()} lists what it can. */
+	EDocumentException keysRefused(int count, Throwable cause) {
+		keysToDecide = true;
+		searchAll = true;
+		changed();
+		return engine.diagnostic(EDocumentError.DUPLICATE_KEY, uri).value("count", count).cause(cause).toException();
+	}
+
+	/** The changes were committed or discarded: there is nothing to decide, and nothing kept. */
+	void forgetKeys() {
+		keysToDecide = false;
+		searchAll = false;
+		keys.forget();
+		changed();
+	}
+
+	/** Decides duplicates (SH-10), with one command for those whose elements are not all kept. */
+	void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices) {
+		checkOpen();
+		Map<CdoKeys.Found, EDocumentKeyConflict.Resolution> chosen = new LinkedHashMap<>();
+		for (CdoKeys.Found found : keyConflicts()) {
+			EDocumentKeyConflict.Resolution choice = choices.get(found.conflict());
+			if (choice != null) {
+				chosen.put(found, choice);
+			}
+		}
+		List<Runnable> commands = new ArrayList<>();
+		for (Map.Entry<CdoKeys.Found, EDocumentKeyConflict.Resolution> each : chosen.entrySet()) {
+			EDocumentKeyConflict conflict = each.getKey().conflict();
+			if (each.getValue() == EDocumentKeyConflict.Resolution.KEEP_ALL) {
+				continue;
+			}
+			if (conflict.theirs().isEmpty()) {
+				throw new IllegalArgumentException("All the elements with this key are mine");
+			}
+			boolean mine = each.getValue() == EDocumentKeyConflict.Resolution.KEEP_MINE;
+			EObject kept = (mine ? conflict.mine() : conflict.theirs()).get(0);
+			List<EObject> dropped = mine ? conflict.theirs() : conflict.mine();
+			if (conflict.reference().isContainment() && EcoreUtil.isAncestor(dropped, kept)) {
+				throw new IllegalArgumentException("The element to keep is in one that would be deleted");
+			}
+			commands.add(() -> {
+				// Another choice may have deleted some of them, or something they were in.
+				List<EObject> left = dropped.stream().filter(e -> e.eResource() != null).toList();
+				if (kept.eResource() != null) {
+					each.getKey().duplicate().keep(kept, left, rootResource.getContents());
+				}
+			});
+		}
+		if (!commands.isEmpty()) {
+			stack().execute(new ChangeCommand(rootResource) {
+				@Override
+				protected void doExecute() {
+					commands.forEach(Runnable::run);
+				}
+			});
+		}
+		chosen.forEach((found, choice) -> {
+			if (choice == EDocumentKeyConflict.Resolution.KEEP_ALL) {
+				keys.keep(found);
+			}
+		});
+		changed();
+	}
+
+	List<EDocumentKeyConflict> getKeyConflicts() {
+		return keyConflicts().stream().map(CdoKeys.Found::conflict).toList();
 	}
 
 	// --- Internals ---
@@ -956,6 +1186,15 @@ public final class CdoDocument implements EDocument {
 	}
 
 	private EDocumentException commitFailure(Exception e, CDOTransaction transaction) {
+		OptionalInt refused = CdoKeys.refused(e);
+		if (refused.isPresent()) {
+			if (transaction != view) {
+				return engine.diagnostic(EDocumentError.DUPLICATE_KEY, uri).value("count", refused.getAsInt()).cause(e)
+						.toException();
+			}
+			catchUp();
+			return keysRefused(refused.getAsInt(), e);
+		}
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof CommitConflictException) {
 				if (transaction == view && isDeleted()) {
@@ -985,6 +1224,15 @@ public final class CdoDocument implements EDocument {
 		return engine.diagnostic(EDocumentError.SAVE_FAILED, uri).value("detail", detail).cause(e).toException();
 	}
 
+	/** Waits a moment for the server's last commit to reach the view, so that the user sees the duplicate's other half. */
+	private void catchUp() {
+		try {
+			view.waitForUpdate(session.getCommitInfoManager().getLastCommitOfBranch(view.getBranch(), true), 2000);
+		} catch (RuntimeException e) {
+			// It arrives by itself later.
+		}
+	}
+
 	/**
 	 * Changes another user committed reached this view (ON-03, SH-06): listeners hear {@code updated}; CDO
 	 * reported locks taken or released on the view's objects: listeners hear {@code locksChanged} (SPI-11).
@@ -1001,6 +1249,9 @@ public final class CdoDocument implements EDocument {
 		// CDO stops notifying when it fails part way, such as CDO 4.28 on a single reference to a class of a dynamic
 		// model, and then reports the failure instead of saying the adapters were notified: the update has ended all
 		// the same, so listeners aren't left waiting for updated.
+		if (event instanceof CDOViewInvalidationEvent || event instanceof CDOViewAdaptersNotifiedEvent) {
+			changed();
+		}
 		if ((event instanceof CDOViewAdaptersNotifiedEvent || event instanceof ThrowableEvent) && incoming && !moving) {
 			incoming = false;
 			if (open) {
@@ -1237,6 +1488,7 @@ public final class CdoDocument implements EDocument {
 			CDOTransaction transaction = transaction();
 			if (transaction.getConflicts().isEmpty()) {
 				stack().flush();
+				findKeyConflicts();
 				return;
 			}
 			Set<CDOID> theirs = new HashSet<>();
@@ -1304,6 +1556,17 @@ public final class CdoDocument implements EDocument {
 				}
 			}
 			stack().flush();
+			findKeyConflicts();
+		}
+
+		@Override
+		public List<EDocumentKeyConflict> getKeyConflicts() {
+			return CdoDocument.this.getKeyConflicts();
+		}
+
+		@Override
+		public void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices) {
+			CdoDocument.this.resolveKeys(choices);
 		}
 
 		/**

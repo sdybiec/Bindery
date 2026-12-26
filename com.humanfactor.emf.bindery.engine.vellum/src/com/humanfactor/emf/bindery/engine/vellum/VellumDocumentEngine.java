@@ -58,6 +58,7 @@ import com.humanfactor.emf.repository.client.health.TransportFailures;
 import com.humanfactor.emf.repository.client.workspace.ServerConnection;
 import com.humanfactor.emf.repository.clientkit.emf.EmfModelMapper;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.CarriedAcross;
+import com.humanfactor.emf.repository.clientkit.emf.workspace.UpgradeNotCarriedException;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspace;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.KeptHistoryDiffersException;
@@ -386,7 +387,9 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	 *                            local copy and checking out on Open is off; EDOC-101 if the server has no such
 	 *                            project; EDOC-201 if its metamodel isn't installed; EDOC-302 if it has no root
 	 *                            element; EDOC-501, EDOC-502, EDOC-601 or EDOC-603 if the server can't be used and
-	 *                            there is no local copy; EDOC-705 if the local copy has saved changes and the
+	 *                            there is no local copy; EDOC-206 if the project was upgraded on the server, the
+	 *                            local copy's uncommitted changes can't be carried across, and the user declined to
+	 *                            open the copy read-only; EDOC-705 if the local copy has saved changes and the
 	 *                            server's history isn't the copy's; EDOC-301 otherwise
 	 */
 	@Override
@@ -418,13 +421,18 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 				} catch (UpgradeStopped e) {
 					throw upgradeCancelled(e, address);
 				} catch (RuntimeException e) {
-					notCarried = e; // the copy is as it was: it opens upgraded, read-only, and the question says why
+					notCarried = e; // the copy is as it was: it opens upgraded, read-only, after saying why
 				}
 			}
 		}
 		if (kept.isPresent()) {
 			String nsURI = kept.get().nsURI();
-			XmiUpgrading.Upgrade upgrade = upgradeFor(nsURI, address, options, readOnly, notCarried);
+			XmiUpgrading.Upgrade upgrade = upgradeFor(nsURI, address, options, readOnly || notCarried != null);
+			if (notCarried != null) {
+				EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.CHANGES_NOT_CARRIED, uri)
+						.value("to", XmiUpgrading.version(upgradedTo)).value("detail", notCarriedBecause(notCarried))
+						.cause(notCarried).build());
+			}
 			EPackage metamodel = upgrade == null ? metamodel(nsURI, address) : sourcePackage(upgrade, address);
 			Server server = server(address, options);
 			if (kept.get().copy().version() != null) {
@@ -505,16 +513,19 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	 * 02-engines.md, Vellum engine, Upgrading), and replaces the local copy with it. Changes that can't be carried
 	 * whole aren't carried at all: the copy stays as it was.
 	 *
-	 * @return the document, or {@code null} if no upgrader leads from the copy's version to {@code now}
+	 * @return the document, or {@code null} if no upgrader knows the copy's version
 	 * @throws UpgradeStopped   if the upgrade's progress was cancelled
-	 * @throws RuntimeException saying why the changes weren't carried
+	 * @throws RuntimeException if the changes weren't carried ({@link #notCarriedBecause})
 	 */
 	private VellumDocument carryAcross(VellumAddress address, VellumWorkspace.Kept kept, String now,
 			Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		XmiUpgrading upgrading = this.upgrading.get();
 		XmiUpgrading.Upgrade upgrade = upgrading == null || upgrading.isEmpty() ? null : upgrading.find(kept.nsURI());
-		if (upgrade == null || !upgrade.to().equals(now)) {
+		if (upgrade == null) {
 			return null;
+		}
+		if (!upgrade.to().equals(now)) {
+			throw new NotCarriedException("this application upgrades to another version");
 		}
 		EPackage from = sourcePackage(upgrade, address);
 		EPackage to = metamodel(now, address);
@@ -524,7 +535,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		if (!carried.withoutEffect().isEmpty()) {
 			carried.project().close();
 			int lost = carried.withoutEffect().size();
-			throw new IllegalStateException("The new version of the metamodel has no place for your changes to " + lost
+			throw new NotCarriedException("it has no place for your changes to " + lost
 					+ (lost == 1 ? " element" : " elements"));
 		}
 		return opened(address, carried.project(), now, options, false, true);
@@ -547,6 +558,37 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			throw e;
 		} catch (Exception e) {
 			throw new IllegalStateException(XmiUpgrading.failureDetail(e), e);
+		}
+	}
+
+	/** @return why {@link #carryAcross} failed, in the user's words, as EDOC-206's detail */
+	private static String notCarriedBecause(RuntimeException e) {
+		if (e instanceof NotCarriedException) {
+			return e.getMessage();
+		}
+		if (e instanceof UpgradeNotCarriedException vellum) {
+			return switch (vellum.reason()) {
+			case CONFLICT -> "they conflict with changes committed before the upgrade";
+			case UPGRADES_DIFFER -> "this application's upgrade differs from the server's";
+			case NOT_THIS_UPGRADE -> "it was upgraded more than once since your last update";
+			case DIFFERENT_HISTORY -> "the server's document has a different history";
+			case NOT_UPGRADED -> "the server's document changed meanwhile";
+			};
+		}
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof HttpTimeoutException) {
+				return "the server didn't answer";
+			}
+		}
+		return TransportFailures.isUnreachable(e) ? "the server didn't answer" : "upgrading them failed";
+	}
+
+	/** Uncommitted changes that can't be carried across an upgrade, for a reason the engine found itself. */
+	private static final class NotCarriedException extends RuntimeException {
+		private static final long serialVersionUID = 1L;
+
+		NotCarriedException(String because) {
+			super(because);
 		}
 	}
 
@@ -845,12 +887,6 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	 */
 	private XmiUpgrading.Upgrade upgradeFor(String nsURI, VellumAddress address, Map<String, ?> options,
 			boolean readOnly) throws EDocumentException {
-		return upgradeFor(nsURI, address, options, readOnly, null);
-	}
-
-	/** {@link #upgradeFor(String, VellumAddress, Map, boolean)}, giving {@code because} as the question's cause. */
-	private XmiUpgrading.Upgrade upgradeFor(String nsURI, VellumAddress address, Map<String, ?> options,
-			boolean readOnly, Throwable because) throws EDocumentException {
 		XmiUpgrading upgrading = this.upgrading.get();
 		if (upgrading == null || upgrading.isEmpty()) {
 			return null;
@@ -862,7 +898,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		XmiUpgrading.Upgrade upgrade = upgrading.find(nsURI);
 		if (upgrade != null && !readOnly) {
 			EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.UPGRADE_NEEDED, address.toURI())
-					.value("from", upgrade.fromVersion()).value("to", upgrade.toVersion()).cause(because).build());
+					.value("from", upgrade.fromVersion()).value("to", upgrade.toVersion()).build());
 		}
 		return upgrade;
 	}

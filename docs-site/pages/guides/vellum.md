@@ -126,7 +126,7 @@ Attachment content is kept as Vellum blobs, named by the same SHA-256 digest as 
 
 A Vellum project is upgraded on the server, by an operator, not by a client (SPI-05). When Open finds a project stored under an older metamodel version than your application's, it asks first (EDOC-202), then shows an upgraded copy, read-only, with no local copy. Save As... to a new project on the same server stores that copy at the current version. The server refuses commits from a different metamodel than the project records.
 
-After the server is upgraded, Open replaces a local copy from before. Uncommitted changes in it are upgraded with your Cambium upgrader and stay uncommitted in the new copy, so you can go on and commit them. If they can't all be carried, because they conflict with an earlier commit or the new version has no place for one, the copy is kept and opens as an upgraded copy, read-only: use Save As... to a new project to keep those changes, or Checkout to discard them. A document that was open during the upgrade must be closed and opened again: Update fails with [EDOC-301](../reference/errors.md#edoc-301) and says so. See [Upgrading models](upgrading.md).
+After the server is upgraded, Open replaces a local copy from before. Uncommitted changes in it are upgraded with your Cambium upgrader and stay uncommitted in the new copy, so you can go on and commit them. If they can't all be carried, because they conflict with an earlier commit or the new version has no place for one, the copy is kept, and Open asks with [EDOC-206](../reference/errors.md#edoc-206), whose message says why. Continue opens an upgraded copy, read-only: use Save As... to a new project to keep those changes, or Checkout to discard them. A document that was open during the upgrade must be closed and opened again: Update fails with [EDOC-301](../reference/errors.md#edoc-301) and says so. See [Upgrading models](upgrading.md).
 
 ## Moving documents in
 
@@ -156,6 +156,7 @@ The editor tab shows the Vellum engine icon with the Pending commit, Conflict an
 | [EDOC-102](../reference/errors.md#edoc-102) | Save As... to another server's URI |
 | [EDOC-108](../reference/errors.md#edoc-108) | Open with checking out on Open off, and no local copy |
 | [EDOC-201](../reference/errors.md#edoc-201) | The project's metamodel isn't installed |
+| [EDOC-206](../reference/errors.md#edoc-206) | The project was upgraded on the server, and the local copy's uncommitted changes can't be carried across |
 | [EDOC-401](../reference/errors.md#edoc-401) | The server refused a commit, such as from a different metamodel |
 | [EDOC-404](../reference/errors.md#edoc-404) | Attachment content isn't at hand, or the server refused it as too large |
 | [EDOC-501](../reference/errors.md#edoc-501) | The server needs a sign-in, and none was given |

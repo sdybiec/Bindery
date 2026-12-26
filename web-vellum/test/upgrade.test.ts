@@ -56,6 +56,10 @@ describe("a Vellum document across a model upgrade", () => {
   let copyMetamodels: Kept;
   let recorded: string;
   let offline: boolean;
+  /** What the history rows say of a version's metamodel: the server's record, unless a test changes it. */
+  let metamodelOf: (record: string | undefined) => string | undefined;
+  /** What the history rows say of each version besides, where a test needs a server that stores versions otherwise. */
+  let stored: { operations?: number; hasSnapshot?: boolean };
 
   beforeEach(() => {
     server = newServer();
@@ -63,6 +67,8 @@ describe("a Vellum document across a model upgrade", () => {
     copyMetamodels = new Kept();
     recorded = LIBRARY;
     offline = false;
+    metamodelOf = (record) => record;
+    stored = {};
   });
 
   /** The app after a page load: a new engine, over what the browser kept. */
@@ -74,6 +80,18 @@ describe("a Vellum document across a model upgrade", () => {
           if (offline) throw Object.assign(new Error("offline"), { name: "NetworkError" });
           return recorded;
         },
+        history: () => ({
+          history: async (project, branch) =>
+            server.historyRows(project, branch).map((row) => ({
+              ...row,
+              metamodel: metamodelOf(row.metamodel),
+              // A Vellum server stores an upgrade whole, and says so; the in-memory one says it only of a first version.
+              hasSnapshot: row.hasSnapshot || row.message?.startsWith("migrate to ") === true,
+              ...stored,
+            })),
+          getChanges: (project, from, to) => server.getChanges(project, from, to),
+          checkoutVersion: (project, version) => server.checkoutVersion(project, version),
+        }),
       },
     });
   const load = async () => (await app()).engines;
@@ -239,5 +257,68 @@ describe("a Vellum document across a model upgrade", () => {
     await document.close();
     copyMetamodels.map.clear();
     await rejects((await load()).open(URI), "EDOC-601");
+  });
+
+  /** The library after a commit, an upgrade and another commit, opened by the new app: four versions. */
+  const upgraded = async () => {
+    const before = await share();
+    set(before, books(before)[0], "title", "Before");
+    await before.commit("Before");
+    await before.close();
+    upgrade();
+    const document = (await (await load()).open(URI)) as VellumDocument;
+    set(document, books(document)[0], "heading", "After");
+    await document.commit("After");
+    const [after, upgrading, renamed, first] = await document.history!.getCommits();
+    return { document, history: document.history!, after, upgrading, renamed, first };
+  };
+
+  it("ON-06 a version from before the upgrade opens with its own metamodel", async () => {
+    const { document, history, upgrading, renamed, first } = await upgraded();
+    const past = await history.open(renamed);
+    expect(versionOf(past)).toBe(LIBRARY);
+    expect(valuesOf(past, "title")).toEqual(["Before", "Plain"]);
+    expect(valuesOf(await history.open(first), "title")).toEqual(["Covered", "Plain"]);
+    expect(valuesOf(await history.open(upgrading), "heading")).toEqual(["Before", "Plain"]);
+
+    expect(history.getCounterpart(books(document)[0], past)).toBe(books(past)[0]);
+    // Its own history stops there, and reads earlier versions with the same metamodel.
+    expect((await past.history!.getCommits()).map((commit) => commit.id)).toEqual([renamed.id, first.id]);
+    expect(valuesOf(await past.history!.open(first), "title")).toEqual(["Covered", "Plain"]);
+  });
+
+  it("EDOC-201 a version from before the upgrade isn't opened when the app doesn't have its metamodel", async () => {
+    const { document, history, first } = await upgraded();
+    const older = "http://bindery.test/interop/library/0.9.0";
+    metamodelOf = (record) => (record === LIBRARY ? older : record);
+    expect((await rejects(history.open(first), "EDOC-201")).message).toContain(older);
+    expect(valuesOf(document, "heading")).toEqual(["After", "Plain"]);
+  });
+
+  it("EDOC-301 a version with no recorded metamodel isn't opened across an upgrade", async () => {
+    const { history, after, upgrading, renamed, first } = await upgraded();
+    const past = await history.open(renamed);
+    metamodelOf = () => undefined;
+    // Between two versions from before the upgrade nothing changed, so the past version's own metamodel is right.
+    expect(valuesOf(await past.history!.open(first), "title")).toEqual(["Covered", "Plain"]);
+    for (const commit of [renamed, first]) {
+      expect((await rejects(history.open(commit), "EDOC-301")).message).toContain("the server didn't record");
+    }
+    // From the upgrade on, the document's metamodel is the right one.
+    expect(valuesOf(await history.open(upgrading), "heading")).toEqual(["Before", "Plain"]);
+    expect(valuesOf(await history.open(after), "heading")).toEqual(["After", "Plain"]);
+  });
+
+  it("ON-06 a version with no recorded metamodel opens when the project was never upgraded", async () => {
+    metamodelOf = () => undefined;
+    const document = await share();
+    set(document, books(document)[0], "title", "Later");
+    await document.commit("Later");
+    const [, first] = await document.history!.getCommits();
+    // A commit stored whole isn't an upgrade, nor is one without operations.
+    for (const each of [{}, { hasSnapshot: true }, { operations: 0, hasSnapshot: false }]) {
+      stored = each;
+      expect(valuesOf(await document.history!.open(first), "title")).toEqual(["Covered", "Plain"]);
+    }
   });
 });

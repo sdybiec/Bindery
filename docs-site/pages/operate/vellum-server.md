@@ -1,7 +1,7 @@
 # Run a Vellum server
 
 The Vellum engine keeps each document as a project on a Vellum server and reaches it with Vellum's EMF client, from
-Vellum 1.6.0, over HTTP. Running the server itself (deployment, configuration, health, backups, scaling) is covered by
+Vellum 1.7.0, over HTTP. Running the server itself (deployment, configuration, health, backups, scaling) is covered by
 Vellum's own operator documentation:
 
 **[Operate Vellum](https://sdybiec.github.io/Vellum/operate/)**

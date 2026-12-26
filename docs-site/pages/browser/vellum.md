@@ -22,6 +22,7 @@ The engine doesn't talk to the server itself. You give it functions, built on `@
 | `watch(server, project, onVersion)` | No | A watch on the project's version events, built on `VersionEventStream`. Without it, documents aren't told of other users' commits. |
 | `blobs(server)` | No | The server's blob store, as `transportBlobs` makes it. Without it, attachment values travel without their content and `attachments` is undefined. |
 | `content(server, project)` | No | Two durable stores, `pending` and `cache`, as `IndexedDbBlobCache` keeps content. Without it, content is kept in memory, and content saved but not committed is lost when the page goes. |
+| `history(server)` | No | The server's [version history](#version-history), a `VellumHistorySource`. Without it, `history` is undefined. |
 | `policy` | No | The merge policy for Update and Sync; `AbortOnHardConflict` by default, so a conflict is the user's to decide |
 | `branch` | No | The branch whose announcements count; `trunk` by default |
 | `checkoutOnOpen`, `shareOnNew` | No | Both `true` by default (below) |
@@ -103,6 +104,12 @@ With `blobs`, attachment content is a Vellum blob named by its SHA-256 digest, a
 - `read` takes content from `pending`, `cache`, the value's `data:` content or the New source, and otherwise fetches it from the server into `cache`; content nobody has fails with [EDOC-305](../reference/errors.md#edoc-305).
 - `removeUnused()` deletes the `File` nodes of unused digests as a change the next Commit sends. The server keeps a blob while any version in the history names it.
 
+## Version history
+
+With `history`, a shared document's `history` lists its commits and opens past versions (ON-06). Build it from `@emf-vellum/client`: `history` is the `HistoryGateway`'s, and `getChanges` and `checkoutVersion` are the `RepositoryEndpoint`'s. `getCommits()` lists the commits, newest first, `getChanged(commit)` gives the elements one changed, and `open(commit)` opens the model as that commit left it, read-only.
+
+Each version opens with the metamodel it was stored under, so register your app's older metamodel versions too. A version whose metamodel the app doesn't have fails with [EDOC-201](../reference/errors.md#edoc-201). One from before a [model upgrade](#model-upgrades) whose metamodel the server didn't record, because the upgrade ran on a server older than Vellum 1.3.0, fails with [EDOC-301](../reference/errors.md#edoc-301).
+
 ## Model upgrades
 
 When an operator [upgrades a project's model](../operate/vellum-server.md#migrating-projects-to-a-new-metamodel-version) on the server, local copies in browsers still have the older one. The browser can't carry changes across, so:
@@ -115,7 +122,7 @@ For this to work, ship the new app version with **both** metamodel versions regi
 
 ## Not in the browser yet
 
-Upgrading (SPI-05): the browser has no upgrader, so a project whose server hasn't been upgraded can't be opened by an app that has only the newer metamodel, and uncommitted changes aren't carried across an upgrade. Past versions from before an upgrade are read with the current metamodel, so values of renamed features are missing. Model segments other than the project ID.
+Upgrading (SPI-05): the browser has no upgrader, so a project whose server hasn't been upgraded can't be opened by an app that has only the newer metamodel, and uncommitted changes aren't carried across an upgrade. Model segments other than the project ID.
 
 ## The browser showcase
 

@@ -29,6 +29,7 @@ The repository holds only Bindery's own bundles. Everything they require comes f
 | Bundle | Contents |
 | --- | --- |
 | `com.humanfactor.emf.bindery.core` | The EDocument API, the engine registry and the error catalog |
+| `com.humanfactor.emf.bindery.keys` | Business keys: the key policy and the check for duplicates |
 | `com.humanfactor.emf.bindery.ui` | The document actions, dialogs (sign-in, errors, Resolve Conflicts), icons |
 | `com.humanfactor.emf.bindery.engine.xmi` | The XMI engine |
 | `com.humanfactor.emf.bindery.engine.cdo` | The CDO engine, online mode |
@@ -78,6 +79,7 @@ Bundles that plain Java and Maven builds can use are also published to Maven Cen
 it also works in OSGi. [`releng/central/bundles.txt`](../../../releng/central/bundles.txt) lists them; today they
 are:
 
+- `com.humanfactor.emf.bindery.keys`
 - `com.humanfactor.emf.bindery.core`
 - `com.humanfactor.emf.bindery.codegen`
 

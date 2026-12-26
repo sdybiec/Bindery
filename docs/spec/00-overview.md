@@ -123,6 +123,7 @@ Bundles use the `com.humanfactor.emf.bindery` prefix. The Maven group ID is `com
 | Bundle | Contents |
 | --- | --- |
 | `com.humanfactor.emf.bindery.core` | EDocument API, base SPI, error catalog |
+| `com.humanfactor.emf.bindery.keys` | Business keys: the key policy and the check for duplicates. Needs only EMF's core |
 | `com.humanfactor.emf.bindery.ui` | NOSSC actions, Save On... and Open From... dialogs, shared icons |
 | `com.humanfactor.emf.bindery.codegen` | Edit and editor generator templates |
 | `com.humanfactor.emf.bindery.engine.xmi` | XMI engine, including Tessera integration |

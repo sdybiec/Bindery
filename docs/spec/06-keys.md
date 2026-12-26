@@ -1,6 +1,6 @@
 # Business keys
 
-**Status: agreed, not built.** This page designs a requirement, SH-10, an error code, EDOC-708, and an API. Each enters [02-engines.md](02-engines.md), [03-errors.md](03-errors.md) and `errors.json` in the pull request that builds it, so that those pages go on saying what Bindery does. "Decisions" and "To settle while building", at the end, list what was decided and what the work has to answer.
+**Status: partly built.** `com.humanfactor.emf.bindery.keys` has the key policy and the check for duplicates; no engine uses them yet. The rest of this page designs a requirement, SH-10, an error code, EDOC-708, and an API. Each enters [02-engines.md](02-engines.md), [03-errors.md](03-errors.md) and `errors.json` in the pull request that builds it, so that those pages go on saying what Bindery does. "Decisions" and "To settle while building", at the end, list what was decided and what the work has to answer.
 
 A business key is what people use to tell elements apart: a book's ISBN, or an employee's first and last name within a department. Ecore declares one with `EReference.eKeys`. This page says how Bindery's engines find two elements with the same key when users work at once, and how a project says what to do about it.
 
@@ -67,9 +67,11 @@ Each many-valued reference has at most one key policy:
 1. **The metamodel:** `eKeys`, with the defaults above.
 2. **An annotation** on the reference in the `.ecore`, for what the model's designer knows. It extends the one Vellum reads today, `http://humanfactor.com/emf/conflict`, whose `key` detail takes several names separated by spaces, with new details `key.scope`, `key.compare`, `key.empty` and `key.onDuplicate`. `key` works without `eKeys` too: the check is the same, and saved references are not written by key.
 3. **Project settings,** stored with the shared project, for a model the project doesn't own or a rule only this project needs. Every client and the server read the same settings. They can loosen a rule or turn it off, as well as tighten it. Vellum already keeps key rules this way.
-4. **Code:** a policy provider given to Open, for rules the settings can't express. A server doesn't see it, so it can only make a rule stricter for that client.
+4. **Code:** a policy provider given to Open, for rules the settings can't express. A server doesn't see it, so it can only make a rule stricter for that client. The values in the table above run from the loosest to the strictest, and a looser one from code changes nothing. Code can give a reference keys only when it has none.
 
-A policy that names a missing or many-valued attribute is reported when the document opens, and is ignored.
+A mistake, such as a key that is missing or many-valued, a value that isn't in the table, or keys on a single-valued reference, is reported when the document opens. Everything that source says about that reference is then ignored, and the sources before it stand, so a mistake never leaves half a rule.
+
+**In code.** `EDocumentKeyPolicies` works out each reference's `EDocumentKeyPolicy`. The project's settings and the application's code each reach it as a function that gives a reference's `EDocumentKeySettings`, so it doesn't matter where an engine keeps them. `getProblems(packages)` lists the mistakes. `EDocumentKeySettings.parse` reads settings from the annotation's details, and project settings use the same names and values.
 
 ```xml
 <eStructuralFeatures xsi:type="ecore:EReference" name="employees" upperBound="-1"
@@ -83,9 +85,14 @@ A policy that names a missing or many-valued attribute is reported when the docu
 
 ## Finding duplicates
 
-**Check the merged model, not pairs of changes.** Vellum's client rule compares two additions. A duplicate can also come from a rename, a move, an undo, or two commits that were never merged together. Bindery instead checks the model after Update has merged and again before Commit, only in lists that changed. One implementation then serves every engine, and it finds a duplicate however it arose.
+**Check the merged model, not pairs of changes.** Vellum's client rule compares two additions. A duplicate can also come from a rename, a move, an undo, or two commits that were never merged together. Bindery instead checks the whole model after Update has merged and again before Commit. One implementation then serves every engine, and it finds a duplicate however it arose, and those that were already there.
 
-**A bundle of its own.** The policy and the check are in `com.humanfactor.emf.bindery.keys`, which needs only EMF's core. Bindery's core uses it, and so can a CDO server and an application's validation, neither of which should need EMF.Edit.
+**A bundle of its own.** The policy and the check are in `com.humanfactor.emf.bindery.keys`, which needs only EMF's core. Bindery's core will use it, and so can a CDO server and an application's validation, neither of which should need EMF.Edit. `EDocumentKeyCheck` has two calls:
+
+- `check(roots)` looks at a whole document, and gives an `EDocumentDuplicateKey` for each key that several elements have.
+- `checkLists(owner)` looks at one element's own lists, for a form, or for an engine that shouldn't load the rest. It leaves out references compared across the document.
+
+**What is compared.** One element that is in several lists is one element, not a duplicate. The check loads no resources: an element held as a proxy is compared only if its resource is loaded. Text is compared as the policy says, and other values exactly. A text that is unset and one that is empty differ, as in EMF, unless all of an element's keys are unset or blank and empty keys are ignored.
 
 **Servers check too.** A check on the client can't cover a client that doesn't run it. It also isn't enough for an online engine, where two users can commit to different elements at the same moment.
 
@@ -144,8 +151,8 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 
 ## Costs
 
-- An `owner` check compares only lists that changed. Its cost grows with their length.
-- A `document` check needs every list of that reference. On CDO that would load the elements, so it should run as a query on the server.
+- A check of a whole document took about 56 ms for 100,000 elements in memory with a two-part key in `owner` scope, and 85 ms with `document` scope and normalized text. That is quick enough before a commit, so Bindery doesn't keep track of which lists changed.
+- On CDO, a check of the whole document would load it. There, `owner` checks only the lists that changed, with `checkLists`, and `document` should run as a query on the server.
 - Neither needs a stored index. One is worth adding only if a measurement shows it.
 
 ## Order of work
@@ -153,7 +160,7 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 1. Sapwood reads and writes keyed paths, with test documents written by Java EMF. *Done, to be published.*
 2. Vellum's merge and server check read `eKeys`, with the owner's scope and composite keys. *Done in Vellum 1.4.0.*
 3. Vellum's merge lets its caller say which references it asks about. Today it always asks, so `warn` and `allow` can't be kept, and a user would be asked twice, once by Vellum and once by Bindery.
-4. Bindery gets the policy, the check and `EDocumentKeyConflict`, with SH-10 and EDOC-708, used first by the Vellum engine, then EMFStore.
+4. Bindery gets the policy and the check, *done*, then `EDocumentKeyConflict`, with SH-10 and EDOC-708, used first by the Vellum engine, then EMFStore.
 5. Prototype CDO's server check, then add it.
 6. Vernacular on the desktop: validation by the key policy, checks in forms and wizards, key conflicts in the conflict dialog, and the policy in the workbench.
 7. The browser packages, then Vernacular in the browser. They need step 1 on npm.

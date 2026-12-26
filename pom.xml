@@ -47,6 +47,8 @@
   </properties>
 
   <modules>
+    <module>com.humanfactor.emf.bindery.keys</module>
+    <module>com.humanfactor.emf.bindery.keys.tests</module>
     <module>com.humanfactor.emf.bindery.core</module>
     <module>com.humanfactor.emf.bindery.core.tests</module>
     <module>com.humanfactor.emf.bindery.engine.xmi</module>

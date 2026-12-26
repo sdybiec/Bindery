@@ -25,6 +25,7 @@ trap 'rm -rf "$work"' EXIT
 # The bundles an application builds against. Tests, examples and the feature aren't API.
 BUNDLES=(
   com.humanfactor.emf.bindery.core
+  com.humanfactor.emf.bindery.keys
   com.humanfactor.emf.bindery.ui
   com.humanfactor.emf.bindery.codegen
   com.humanfactor.emf.bindery.engine.xmi
@@ -78,7 +79,7 @@ javadoc -quiet -Xdoclint:none -encoding UTF-8 -docencoding UTF-8 -charset UTF-8 
   -subpackages com.humanfactor.emf.bindery ${internal:+-exclude "$internal"} \
   -doctitle "Bindery API" -windowtitle "Bindery API" \
   -header "<b>Bindery</b>" -bottom "EMF Bindery &middot; Eclipse Public License 2.0" \
-  -group "Core" "com.humanfactor.emf.bindery.core*" \
+  -group "Core" "com.humanfactor.emf.bindery.core*:com.humanfactor.emf.bindery.keys*" \
   -group "Engines" "com.humanfactor.emf.bindery.engine*" \
   -group "Eclipse UI and code generation" "com.humanfactor.emf.bindery.ui*:com.humanfactor.emf.bindery.codegen*"
 

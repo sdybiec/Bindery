@@ -101,7 +101,7 @@ The browser's Vellum engine, `VellumDocumentEngine`, short ID `vellum`, keeps do
 | Action | Behavior |
 | --- | --- |
 | New | Shares a new project seeded with the root (`share`). Fails with EDOC-103 if the server already has the project. With sharing on New off, makes a project only the local workspace has instead (Checkout and Share, below). |
-| Open | Checks the project out, or resumes the workspace's copy with its saved changes pending (`checkout`). Fails with EDOC-101 if the server has no such project, and EDOC-601 if the server can't be reached. With checking out on Open off, a model with no local copy fails with EDOC-108. A project only the local workspace has opens without the server. |
+| Open | Checks the project out, or resumes the workspace's copy with its saved changes pending (`checkout`). Fails with EDOC-101 if the server has no such project. A copy whose metamodel the engine recorded also opens when the server can't be reached; otherwise that is EDOC-601. A copy from before a model upgrade is described under Model upgrades, below. With checking out on Open off, a model with no local copy fails with EDOC-108. A project only the local workspace has opens without the server. |
 | Checkout | `checkout(uri)` on the engine checks the model out from the server and opens it. A local copy already there is replaced, with its saved changes, after asking (EDOC-103). |
 | Share | `share()` on a document only the local workspace has saves it, uploads its waiting attachment content, then publishes it, with the File nodes that name that content, as its project's first version. If the server already has the project, asks (EDOC-103), then commits the document as that project's next version: one batch deletes what the latest version holds and creates the document's elements. If sharing fails, the local copy keeps the document as saved. A shared document has nothing to share. |
 | Save | Hands the edits made since the last Save to the workspace (`record`), which keeps them pending in its durable store; commits nothing, so it works without the server. |
@@ -140,6 +140,15 @@ After Commit, Update, Sync or Resolve, the model may have changed under earlier 
 - **Counterparts** match elements by their Vellum element IDs, between the document and the past versions its history opened; an element of another model has none.
 - **Errors** map as the engine's others do, except that anything else is EDOC-301 with Vellum's reason. The document is unchanged.
 
+**Model upgrades (SPI-05).** An operator upgrades a project's model on the server (02-engines.md, Vellum engine, Upgrading), and no update leads across that. The browser has no upgrader, so it never carries changes across, and it never reads a copy with a metamodel other than its own, which would show values as missing. The engine records the metamodel each shared project's local copy was made with in `copyMetamodels`, which the app gives to keep it across page loads, as `localMetamodels`; without it the engine keeps it in memory. When Open finds a local copy, it compares that with the metamodel the server records:
+
+- **Same metamodel.** The copy opens as usual.
+- **Upgraded, no uncommitted changes.** Open checks the project out again at the new version, without asking, because nothing is lost. If the app doesn't have that version, Open fails with EDOC-201 and keeps the copy.
+- **Upgraded, uncommitted changes.** Open asks through `confirm` (EDOC-202, unless the document opens read-only), then opens the copy read-only with its own metamodel, and the document's `isUpgradeNeeded` is true. Without a yes it fails with EDOC-202 and changes nothing. The app has to register the older version too, or Open fails with EDOC-201, naming it. Save On... keeps the changes in another document, and Checkout discards them.
+- **Nothing recorded.** Open asks the server whether an Update would cross an upgrade (`previewUpdate`), which changes nothing. If it would, a copy without uncommitted changes is checked out again. One with changes fails with EDOC-301 and is kept, because its version isn't known.
+
+A document that is open while its project is upgraded can't be updated: Update and Sync fail with EDOC-301, whose detail says to open it again, and the document is read-only from then on. Changes saved or made before are kept.
+
 **Errors.** `@emf-vellum/client` reports failures by kind, and the engine maps them: not found to EDOC-101, sign-in needed to EDOC-501, access denied to EDOC-502, a stale base to EDOC-703, a network failure or an unavailable server to EDOC-601, a project closed for maintenance to EDOC-604, and anything else to EDOC-401 with Vellum's reason.
 
-**Not in the browser yet.** Upgrading (SPI-05), and model segments other than the project.
+**Not in the browser yet.** Upgrading a model or carrying uncommitted changes across an upgrade (SPI-05), and model segments other than the project.

@@ -53,6 +53,11 @@ export function App() {
 
   const report = useCallback((failure: unknown) => setError(describe(failure)), []);
   const confirm = useCallback(async (diagnostic: EDocumentDiagnostic) => {
+    if (diagnostic.error.code === "EDOC-202") {
+      // The browser can't upgrade: Open shows the copy read-only at its own version (05-browser.md, Model upgrades).
+      return dialogs.confirm(diagnostic.error.name, `${diagnostic.message} Open your copy read-only to save its changes` +
+        " to a file.", "Open Read-Only");
+    }
     const advice = recovery(diagnostic.error, diagnostic.values);
     // The recovery text leads with what to do ("Continue without it, or cancel"); its first clause names the button.
     const action = advice.split(",")[0].trim() || "Continue";

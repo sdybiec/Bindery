@@ -286,7 +286,7 @@ export class VellumDocumentEngine implements EDocumentEngine {
    *
    * A local copy from before the project's model was upgraded on the server is never read with the new metamodel
    * (05-browser.md, Model upgrades). Without uncommitted changes it is checked out again; with them, Open asks
-   * (EDOC-202), then opens it read-only with its own metamodel.
+   * (EDOC-206), then opens it read-only with its own metamodel.
    */
   async open(uri: string, options: VellumOptions = {}): Promise<EDocument> {
     const { server, project } = this.address(uri);
@@ -375,13 +375,13 @@ export class VellumDocumentEngine implements EDocumentEngine {
     }
     const pkg = installed(uri, recorded);
     if (options.readOnly !== true) {
-      const older = new EDocumentException(EDocumentError.UPGRADE_NEEDED, {
+      const notCarried = new EDocumentException(EDocumentError.CHANGES_NOT_CARRIED, {
         uri: displayName(uri),
-        from: versionText(recorded),
         to: versionText(current),
+        detail: "changes can't be moved to a new version in the browser",
       });
-      if (options.confirm === undefined || !(await options.confirm(older.diagnostic))) {
-        throw older;
+      if (options.confirm === undefined || !(await options.confirm(notCarried.diagnostic))) {
+        throw notCarried;
       }
     }
     const document = await this.#bind(uri, server, project, workspace, pkg, { ...options, readOnly: true });
@@ -526,7 +526,7 @@ export class VellumDocumentEngine implements EDocumentEngine {
 /** A document a Vellum workspace keeps (05-browser.md, Vellum engine). */
 export class VellumDocument implements EDocument {
   readonly engine: VellumDocumentEngine;
-  readonly #readOnly: boolean;
+  #readOnly: boolean;
   /**
    * Whether this is a local copy from before the project's model was upgraded on the server, opened read-only for its
    * uncommitted changes (05-browser.md, Model upgrades).
@@ -818,6 +818,12 @@ export class VellumDocument implements EDocument {
       throw new EDocumentException(EDocumentError.UNREADABLE, { uri: displayName(uri), detail: detailOf(e) }, { cause: e });
     }
     await this.#rebind(binding, workspace, uri, server, project);
+    if (this.isUpgradeNeeded || this.#upgraded) {
+      // It was read-only because its old project moved on to another metamodel; the new project has this one.
+      this.#readOnly = false;
+      this.#upgraded = false;
+      this.isUpgradeNeeded = false;
+    }
   }
 
   /**
@@ -1334,7 +1340,7 @@ function notInstalled(uri: string, nsUri: string | null): EDocumentException {
   });
 }
 
-/** The version a namespace URI ends with, or all of it when it has none, as EDOC-202's values. */
+/** The version a namespace URI ends with, or all of it when it has none, as EDOC-206's `{to}`. */
 function versionText(nsUri: string): string {
   const version = versionOf(nsUri)?.version;
   return version === undefined ? nsUri : `${version.major}.${version.minor}.${version.patch}`;

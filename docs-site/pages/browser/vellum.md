@@ -108,7 +108,7 @@ With `blobs`, attachment content is a Vellum blob named by its SHA-256 digest, a
 When an operator [upgrades a project's model](../operate/vellum-server.md#migrating-projects-to-a-new-metamodel-version) on the server, local copies in browsers still have the older one. The browser can't carry changes across, so:
 
 - A copy without uncommitted changes is checked out again at the new version when it is next opened.
-- A copy with uncommitted changes opens read-only at its own version, after asking through `confirm` ([EDOC-202](../reference/errors.md#edoc-202)). `isUpgradeNeeded` is true. Say so in the question, with a button such as **Open Read-Only**: the catalog's recovery text offers to upgrade, which the browser can't. The user can keep the work with Save On... to a file, or discard it with `engine.checkout(uri, { confirm })`, and then redo the changes.
+- A copy with uncommitted changes opens read-only at its own version, after asking through `confirm` ([EDOC-206](../reference/errors.md#edoc-206)). `isUpgradeNeeded` is true. The user can keep the work with Save As... to a new project, which stays at the old version, or with Save On... to a file, or discard it with `engine.checkout(uri, { confirm })`, and then redo the changes.
 - Update and Sync of a document that was open during the upgrade fail with [EDOC-301](../reference/errors.md#edoc-301), and the document becomes read-only. Close it and open it again.
 
 For this to work, ship the new app version with **both** metamodel versions registered, and give the engine `copyMetamodels`. Without the older version, a copy with changes fails with EDOC-201. Without the record, it fails with EDOC-301. The copy is kept either way.

@@ -57,21 +57,6 @@ import org.eclipse.emf.emfstore.client.exceptions.ESCommitRefusedException;
 import org.eclipse.emf.emfstore.client.observer.ESMergeObserver;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdToEObjectMapping;
-import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
-import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
-import org.eclipse.emf.emfstore.internal.client.model.exceptions.ChangeConflictException;
-import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
-import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
-import org.eclipse.emf.emfstore.internal.common.model.ModelFactory;
-import org.eclipse.emf.emfstore.internal.common.model.Project;
-import org.eclipse.emf.emfstore.internal.server.model.impl.api.ESHistoryInfoImpl;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.HistoryInfo;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.AbstractOperation;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CompositeOperation;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.operations.CreateDeleteOperation;
-import org.eclipse.emf.emfstore.internal.server.conflictDetection.ChangeConflictSet;
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
 import org.eclipse.emf.emfstore.server.ESConflictSet;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -84,6 +69,13 @@ import org.eclipse.emf.emfstore.server.model.query.ESHistoryQuery;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
+import org.eclipse.emf.emfstore.client.exceptions.ESConflictException;
+import org.eclipse.emf.emfstore.common.model.ESModelElementIdFactory;
+import org.eclipse.emf.emfstore.server.model.ESElementChange;
+import org.eclipse.emf.emfstore.server.model.ESElementChange.Kind;
+import org.eclipse.emf.emfstore.server.model.ESLogMessage;
+import org.eclipse.emf.emfstore.server.model.ESOperation;
 
 import com.humanfactor.emf.bindery.core.AdapterFactoryProvider;
 import com.humanfactor.emf.bindery.core.BasicEDocumentCommandStack;
@@ -181,7 +173,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		this.project = project;
 		this.options = options == null ? Map.of() : options;
 		this.readOnly = readOnly;
-		this.resourceSet = space().getResourceSet();
+		this.resourceSet = project.getResourceSet();
 		this.attachments = new EmfStoreAttachments(engine, () -> this.project, this::getURI, () -> this.readOnly);
 		if (this.options.get(EDocumentAttachments.OPTION_CONTENT_SOURCE) instanceof EDocumentAttachments source) {
 			attachments.setSource(source);
@@ -630,18 +622,18 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	 */
 	private boolean receive(Monitor monitor, Set<String> keepTheirs) throws EDocumentException {
 		Incoming incoming = new Incoming(keepTheirs);
-		ESWorkspaceProviderImpl.getObserverBus().register(incoming, ESMergeObserver.class);
+		ESWorkspaceProvider.INSTANCE.addObserver(incoming);
 		try {
 			onServer(() -> project.update(ESVersionSpec.FACTORY.createHEAD(), incoming,
 					EmfStoreDocumentEngine.progress(monitor)));
-		} catch (ChangeConflictException e) {
+		} catch (ESConflictException e) {
 			incoming.end();
 			throw mergeNeeded(incoming, e);
 		} catch (ESException | RuntimeException e) {
 			incoming.end();
 			throw engine.failure(e, address, EDocumentError.UNREADABLE, "read");
 		} finally {
-			ESWorkspaceProviderImpl.getObserverBus().unregister(incoming, ESMergeObserver.class);
+			ESWorkspaceProvider.INSTANCE.removeObserver(incoming);
 		}
 		if (incoming.found != null) {
 			incoming.end();
@@ -700,12 +692,12 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		attachments.upload();
 		Incoming incoming = new Incoming(null);
 		ESSyncResult result;
-		ESWorkspaceProviderImpl.getObserverBus().register(incoming, ESMergeObserver.class);
+		ESWorkspaceProvider.INSTANCE.addObserver(incoming);
 		try {
 			String comment = comment(options);
 			Duration timeout = syncTimeout(options);
 			result = onServer(() -> syncInTime(comment, timeout, incoming, EmfStoreDocumentEngine.progress(monitor)));
-		} catch (ChangeConflictException e) {
+		} catch (ESConflictException e) {
 			incoming.end();
 			throw mergeNeeded(incoming, e);
 		} catch (ESCommitRefusedException e) {
@@ -728,7 +720,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			forgetSharing();
 			throw failure;
 		} finally {
-			ESWorkspaceProviderImpl.getObserverBus().unregister(incoming, ESMergeObserver.class);
+			ESWorkspaceProvider.INSTANCE.removeObserver(incoming);
 		}
 		upToDate();
 		received(incoming);
@@ -772,7 +764,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 
 	/** Runs between Sync's update and its commit, while the server holds the project (SH-10). */
 	private void refuseDuplicates() throws ESCommitRefusedException {
-		if (!keys.find(space().getProject(), space().getLocalChangePackage()).isEmpty()) {
+		if (!keys.find(project).isEmpty()) {
 			throw new ESCommitRefusedException(EDocumentError.DUPLICATE_KEY.getCode());
 		}
 	}
@@ -820,42 +812,19 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		int count = operationCount();
 		if (states == null || statesAt != count) {
 			states = new HashMap<>();
-			AbstractChangePackage pending = space().getLocalChangePackage();
-			for (int i = 0; pending != null && i < pending.size(); i++) {
-				record(pending.get(i));
-			}
+			project.getUncommittedChanges().forEach(this::record);
 			statesAt = count;
 		}
 		return states.getOrDefault(id.getId(), EDocumentObjectState.CLEAN);
 	}
 
-	/** Marks the elements {@code operation} creates as new, and the one it changes as changed unless new. */
-	private void record(AbstractOperation operation) {
-		if (operation instanceof CreateDeleteOperation createDelete) {
-			for (ModelElementId element : createDelete.getEObjectToIdMap().values()) {
-				if (createDelete.isDelete()) {
-					states.remove(element.getId());
-				} else {
-					states.put(element.getId(), EDocumentObjectState.NEW);
-				}
-			}
-			ModelElementId main = createDelete.getModelElementId();
-			if (main != null) {
-				if (createDelete.isDelete()) {
-					states.remove(main.getId());
-				} else {
-					states.put(main.getId(), EDocumentObjectState.NEW);
-				}
-			}
-			for (AbstractOperation sub : createDelete.getSubOperations()) {
-				record(sub);
-			}
-		} else if (operation instanceof CompositeOperation composite) {
-			for (AbstractOperation sub : composite.getSubOperations()) {
-				record(sub);
-			}
-		} else if (operation.getModelElementId() != null) {
-			states.putIfAbsent(operation.getModelElementId().getId(), EDocumentObjectState.CHANGED);
+	/** Marks an element that a pending change creates as new, and one it changes for its own sake as changed unless new. */
+	private void record(ESElementChange change) {
+		String id = change.getElementId().getId();
+		switch (change.getKind()) {
+		case CREATED -> states.put(id, EDocumentObjectState.NEW);
+		case DELETED -> states.remove(id);
+		default -> states.putIfAbsent(id, EDocumentObjectState.CHANGED);
 		}
 	}
 
@@ -1010,14 +979,9 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 
 	// --- Internals ---
 
-	private ProjectSpace space() {
-		return ((ESLocalProjectImpl) project).toInternalAPI();
-	}
-
 	/** The operations the server hasn't received; none for a past version (ON-06), which records none. */
 	private int operationCount() {
-		AbstractChangePackage pending = space().getLocalChangePackage();
-		return pending == null ? 0 : pending.size();
+		return project.getUncommittedOperationCount();
 	}
 
 	/** Writes the local copy, and marks the document saved. */
@@ -1088,7 +1052,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		}
 		int count = operationCount();
 		if (keyConflicts == null || keyConflictsAt != count) {
-			keyConflicts = keys.find(space().getProject(), space().getLocalChangePackage());
+			keyConflicts = keys.find(project);
 			keyConflictsAt = count;
 		}
 		return keyConflicts;
@@ -1279,13 +1243,12 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 
 		@Override
 		public boolean conflictOccurred(ESConflictSet changeConflict, IProgressMonitor monitor) {
-			ChangeConflictSet set = EmfStoreConflicts.internal(changeConflict);
 			if (keepTheirs != null) {
-				EmfStoreConflicts.resolve(set, keepTheirs);
+				EmfStoreConflicts.resolve(changeConflict, keepTheirs);
 				return true;
 			}
 			try {
-				found = EmfStoreConflicts.find(space().getProject(), space().getLocalChangePackage(), set);
+				found = EmfStoreConflicts.find(project, changeConflict);
 			} catch (RuntimeException e) {
 				found = List.of();
 			}
@@ -1418,7 +1381,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			}
 			chosen.forEach((found, choice) -> {
 				if (choice == EDocumentKeyConflict.Resolution.KEEP_ALL) {
-					keys.keep(found, space().getProject());
+					keys.keep(found, project);
 				}
 			});
 			synchronized (EmfStoreDocument.this) {
@@ -1437,7 +1400,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		@Override
 		public List<EDocumentCommit> getCommits(Monitor monitor) throws EDocumentException {
 			List<EDocumentCommit> result = new ArrayList<>();
-			for (HistoryInfo info : infos(false, monitor)) {
+			for (ESHistoryInfo info : infos(false, monitor)) {
 				result.add(commit(info));
 			}
 			return result;
@@ -1456,8 +1419,8 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			}
 			List<EDocumentCommit> result = new ArrayList<>();
 			boolean created = false;
-			HistoryInfo first = null;
-			for (HistoryInfo info : infos(true, monitor)) {
+			ESHistoryInfo first = null;
+			for (ESHistoryInfo info : infos(true, monitor)) {
 				if (isFirst(info)) {
 					first = info;
 					continue;
@@ -1484,16 +1447,15 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			if (number == 0) {
 				// The project as it was shared: every element now in the document that no later version created.
 				Set<String> later = new HashSet<>();
-				for (HistoryInfo info : infos(true, monitor)) {
+				for (ESHistoryInfo info : infos(true, monitor)) {
 					if (!isFirst(info)) {
 						collect(info, later, new HashSet<>());
 					}
 				}
-				Project internal = space().getProject();
-				for (var contents = EcoreUtil.<EObject>getAllContents(internal.getModelElements(), false); contents
+				for (var contents = EcoreUtil.<EObject>getAllContents(project.getModelElements(), false); contents
 						.hasNext();) {
 					EObject element = contents.next();
-					ModelElementId id = internal.getModelElementId(element);
+					ESModelElementId id = project.getModelElementId(element);
 					if (id != null && !later.contains(id.getId())
 							&& getObjectState(element) != EDocumentObjectState.NEW) {
 						ids.add(id.getId());
@@ -1501,7 +1463,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 				}
 			} else {
 				ESPrimaryVersionSpec version = version(number);
-				for (HistoryInfo info : query(version, 0, true, monitor)) {
+				for (ESHistoryInfo info : query(version, 0, true, monitor)) {
 					if (info.getPrimarySpec().getIdentifier() == number) {
 						collect(info, ids, ids);
 					}
@@ -1545,7 +1507,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			if (owner == null || owner.upgradedCopy != null || !sameProject(owner)) {
 				return null;
 			}
-			ModelElementId id = owner.space().getProject().getModelElementId(element);
+			ESModelElementId id = owner.project.getModelElementId(element);
 			return id == null ? null : element(document, id.getId());
 		}
 
@@ -1560,26 +1522,24 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			if (!holds(element) || getObjectState(element) == EDocumentObjectState.NEW) {
 				return null;
 			}
-			ModelElementId id = space().getProject().getModelElementId(element);
+			ESModelElementId id = project.getModelElementId(element);
 			return id == null ? null : id.getId();
 		}
 
 		/** @return the element of {@code document} with the model element ID {@code id}, or null if it has none */
 		private EObject element(EmfStoreDocument document, String id) {
-			ModelElementId key = ModelFactory.eINSTANCE.createModelElementId();
-			key.setId(id);
-			return document.space().getProject().getModelElement(key);
+			return document.project.getModelElement(ESModelElementIdFactory.fromString(id));
 		}
 
 		/** @return the versions from the one the local copy is based on back to the first, newest first */
-		private List<HistoryInfo> infos(boolean withChanges, Monitor monitor) throws EDocumentException {
+		private List<ESHistoryInfo> infos(boolean withChanges, Monitor monitor) throws EDocumentException {
 			checkOpen();
 			ESPrimaryVersionSpec base = project.getBaseVersion();
 			return query(base, base.getIdentifier(), withChanges, monitor);
 		}
 
 		/** @return {@code version} and up to {@code older} versions before it, newest first */
-		private List<HistoryInfo> query(ESPrimaryVersionSpec version, int older, boolean withChanges,
+		private List<ESHistoryInfo> query(ESPrimaryVersionSpec version, int older, boolean withChanges,
 				Monitor monitor) throws EDocumentException {
 			connect(null);
 			List<ESHistoryInfo> found;
@@ -1590,59 +1550,40 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			} catch (ESException | RuntimeException e) {
 				throw engine.failure(e, address, EDocumentError.UNREADABLE, "read");
 			}
-			List<HistoryInfo> infos = new ArrayList<>();
-			for (ESHistoryInfo info : found) {
-				infos.add(((ESHistoryInfoImpl) info).toInternalAPI());
-			}
+			List<ESHistoryInfo> infos = new ArrayList<>(found);
 			infos.sort((a, b) -> Integer.compare(b.getPrimarySpec().getIdentifier(),
 					a.getPrimarySpec().getIdentifier()));
 			return infos;
 		}
 
-		private boolean isFirst(HistoryInfo info) {
+		private boolean isFirst(ESHistoryInfo info) {
 			return info.getPrimarySpec().getIdentifier() == 0;
 		}
 
 		/** Adds the IDs of the elements the version's operations create to {@code added}, of those they change to {@code changed}. */
-		private void collect(HistoryInfo info, Set<String> added, Set<String> changed) {
+		private void collect(ESHistoryInfo info, Set<String> added, Set<String> changed) {
 			if (info.getChangePackage() == null) {
 				return;
 			}
-			ESCloseableIterable<AbstractOperation> operations = info.getChangePackage().operations();
+			ESCloseableIterable<ESOperation> operations = info.getChangePackage().operations();
 			try {
-				for (AbstractOperation operation : operations.iterable()) {
-					collect(operation, added, changed);
+				for (ESOperation operation : operations.iterable()) {
+					for (ESElementChange change : operation.getElementChanges()) {
+						if (change.getKind() == Kind.CREATED) {
+							added.add(change.getElementId().getId());
+						} else if (change.getKind() == Kind.CHANGED) {
+							changed.add(change.getElementId().getId());
+						}
+					}
 				}
 			} finally {
 				operations.close();
 			}
 		}
 
-		private void collect(AbstractOperation operation, Set<String> added, Set<String> changed) {
-			if (operation instanceof CreateDeleteOperation createDelete) {
-				if (!createDelete.isDelete()) {
-					if (createDelete.getModelElementId() != null) {
-						added.add(createDelete.getModelElementId().getId());
-					}
-					for (ModelElementId element : createDelete.getEObjectToIdMap().values()) {
-						added.add(element.getId());
-					}
-				}
-				for (AbstractOperation sub : createDelete.getSubOperations()) {
-					collect(sub, added, changed);
-				}
-			} else if (operation instanceof CompositeOperation composite) {
-				for (AbstractOperation sub : composite.getSubOperations()) {
-					collect(sub, added, changed);
-				}
-			} else if (operation.getModelElementId() != null) {
-				changed.add(operation.getModelElementId().getId());
-			}
-		}
-
 		/** The commit for a version: the server's time, or the client's if the server recorded none. */
-		private EDocumentCommit commit(HistoryInfo info) {
-			LogMessage log = info.getLogMessage();
+		private EDocumentCommit commit(ESHistoryInfo info) {
+			ESLogMessage log = info.getLogMessage();
 			Date date = log == null ? null : log.getDate() != null ? log.getDate() : log.getClientDate();
 			return new EDocumentCommit(String.valueOf(info.getPrimarySpec().getIdentifier()),
 					date == null ? Instant.EPOCH : date.toInstant(), log == null ? "" : log.getAuthor(),

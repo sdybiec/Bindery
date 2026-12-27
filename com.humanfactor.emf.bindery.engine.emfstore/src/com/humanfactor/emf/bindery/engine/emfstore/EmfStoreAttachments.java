@@ -22,19 +22,10 @@ import java.util.function.Supplier;
 import org.eclipse.emf.common.util.TreeIterator;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.emfstore.client.ESAttachments;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
-import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
-import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileDownloadStatus;
-import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileTransferCacheManager;
-import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileTransferManager;
-import org.eclipse.emf.emfstore.internal.client.model.filetransfer.FileUploadJob;
-import org.eclipse.emf.emfstore.internal.client.model.impl.ProjectSpaceBase;
-import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
-import org.eclipse.emf.emfstore.internal.server.exceptions.FileTransferException;
-import org.eclipse.emf.emfstore.internal.server.model.FileIdentifier;
-import org.eclipse.emf.emfstore.internal.server.model.ModelFactory;
+import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESServerMaintenanceException;
-import org.eclipse.core.runtime.NullProgressMonitor;
 
 import com.humanfactor.emf.bindery.core.EDocumentAttachment;
 import com.humanfactor.emf.bindery.core.EDocumentAttachments;
@@ -147,11 +138,10 @@ final class EmfStoreAttachments extends EDocumentAttachments {
 		for (TreeIterator<EObject> all = root.eAllContents(); all.hasNext();) {
 			objects.add(all.next());
 		}
-		ProjectSpace space = space();
-		FileTransferCacheManager cache = new FileTransferCacheManager(space);
+		ESAttachments files = files();
 		for (EDocumentAttachment value : valuesIn(objects.iterator())) {
-			FileIdentifier id = id(value);
-			if (cache.hasCachedFile(id) || queued(space, id)) {
+			String id = value.getDigest();
+			if (files.isLocal(id) || files.getPendingUploads().contains(id)) {
 				continue;
 			}
 			try {
@@ -159,25 +149,12 @@ final class EmfStoreAttachments extends EDocumentAttachments {
 				if (file == null) {
 					file = hold(value);
 				}
-				space.addFile(file.toFile(), value.getDigest());
+				files.add(id, file.toFile());
 				Files.deleteIfExists(file);
-			} catch (IOException | FileTransferException | RuntimeException | EDocumentException e) {
+			} catch (IOException | ESException | RuntimeException | EDocumentException e) {
 				throw engine.diagnostic(EDocumentError.ATTACHMENT_NOT_SAVED, uri.get())
 						.value("name", value.getDisplayName()).cause(e).toException();
 			}
-		}
-	}
-
-	/** An upload that says why it failed. EMFStore's own loop over the queue only logs it. */
-	private static final class Upload extends FileUploadJob {
-
-		Upload(FileTransferManager manager, FileIdentifier id) throws FileTransferException {
-			super(manager, id, false);
-		}
-
-		Exception upload() {
-			run(new NullProgressMonitor());
-			return getException();
 		}
 	}
 
@@ -189,38 +166,22 @@ final class EmfStoreAttachments extends EDocumentAttachments {
 	 *                            didn't upload otherwise
 	 */
 	void upload() throws EDocumentException {
-		ProjectSpace space = space();
-		if (space.getWaitingUploads().isEmpty()) {
-			return;
-		}
-		FileTransferManager manager = ((ProjectSpaceBase) space).getFileTransferManager();
-		FileTransferCacheManager cache = new FileTransferCacheManager(space);
-		for (FileIdentifier id : List.copyOf(space.getWaitingUploads())) {
-			if (cache.hasCachedFile(id)) {
-				Exception failure;
-				try {
-					failure = new Upload(manager, id).upload();
-				} catch (FileTransferException e) {
-					failure = e;
-				}
-				if (failure != null) {
-					throw notUploaded(id, failure);
-				}
-			}
-		}
-		manager.uploadQueuedFiles(new NullProgressMonitor()); // drops those whose content is gone from the queue
-		if (!space.getWaitingUploads().isEmpty()) {
-			throw notUploaded(space.getWaitingUploads().get(0), null);
+		ESAttachments files = files();
+		try {
+			files.upload(null);
+		} catch (ESException | RuntimeException e) {
+			List<String> pending = files.getPendingUploads();
+			throw notUploaded(pending.isEmpty() ? "" : pending.get(0), e);
 		}
 	}
 
-	private EDocumentException notUploaded(FileIdentifier id, Exception cause) {
+	private EDocumentException notUploaded(String id, Exception cause) {
 		for (Throwable t = cause; t != null; t = t.getCause()) {
 			if (t instanceof ESServerMaintenanceException) {
 				return engine.failure(cause, EmfStoreAddress.parse(uri.get()), EDocumentError.ATTACHMENT_NOT_SAVED, "write");
 			}
 		}
-		return engine.diagnostic(EDocumentError.ATTACHMENT_NOT_SAVED, uri.get()).value("name", id.getIdentifier())
+		return engine.diagnostic(EDocumentError.ATTACHMENT_NOT_SAVED, uri.get()).value("name", id)
 				.cause(cause).toException();
 	}
 
@@ -239,23 +200,13 @@ final class EmfStoreAttachments extends EDocumentAttachments {
 
 	// --- Internals ---
 
-	private ProjectSpace space() {
-		return ((ESLocalProjectImpl) project.get()).toInternalAPI();
+	private ESAttachments files() {
+		return project.get().getAttachments();
 	}
 
 	private Path pending() {
 		return EmfStoreDocumentEngine.workspaceFolder().resolve("bindery-attachments")
 				.resolve(project.get().getLocalProjectId().getId()).resolve("pending");
-	}
-
-	private static FileIdentifier id(EDocumentAttachment value) {
-		FileIdentifier id = ModelFactory.eINSTANCE.createFileIdentifier();
-		id.setIdentifier(value.getDigest());
-		return id;
-	}
-
-	private static boolean queued(ProjectSpace space, FileIdentifier id) {
-		return space.getWaitingUploads().stream().anyMatch(f -> id.getIdentifier().equals(f.getIdentifier()));
 	}
 
 	/** @return the pending file holding {@code value}'s content, if its size is the value's, or null */
@@ -271,15 +222,13 @@ final class EmfStoreAttachments extends EDocumentAttachments {
 			return file;
 		}
 		try {
-			FileTransferCacheManager cache = new FileTransferCacheManager(space());
-			FileIdentifier id = id(value);
-			if (cache.hasCachedFile(id)) {
-				File cached = cache.getCachedFile(id);
+			if (files().isLocal(value.getDigest())) {
+				File cached = files().getFile(value.getDigest(), null);
 				if (cached.length() == value.getSize()) {
 					return cached.toPath();
 				}
 			}
-		} catch (FileTransferException e) {
+		} catch (ESException e) {
 			// not cached
 		}
 		return null;
@@ -315,13 +264,9 @@ final class EmfStoreAttachments extends EDocumentAttachments {
 			return null;
 		}
 		try {
-			FileDownloadStatus status = space().getFile(id(value));
-			File file = status.getTransferredFile(true);
-			if (status.isNotOnServer() || file == null || file.length() != value.getSize()) {
-				return null;
-			}
-			return file.toPath();
-		} catch (FileTransferException | RuntimeException e) {
+			File file = files().getFile(value.getDigest(), null);
+			return file.length() == value.getSize() ? file.toPath() : null;
+		} catch (ESException | RuntimeException e) {
 			return null;
 		}
 	}

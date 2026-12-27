@@ -39,15 +39,6 @@ import org.eclipse.emf.emfstore.client.ESWorkspace;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
 import org.eclipse.emf.emfstore.client.exceptions.ESCertificateException;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
-import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
-import org.eclipse.emf.emfstore.internal.client.model.connectionmanager.KeyStoreManager;
-import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
-import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESUsersessionImpl;
-import org.eclipse.emf.emfstore.internal.server.exceptions.AccessControlException;
-import org.eclipse.emf.emfstore.internal.server.exceptions.ConnectionException;
-import org.eclipse.emf.emfstore.internal.server.exceptions.InvalidProjectIdException;
-import org.eclipse.emf.emfstore.internal.server.exceptions.SessionTimedOutException;
-import org.eclipse.emf.emfstore.internal.server.exceptions.UnknownSessionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESDifferentBaseVersionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESLockExpiredException;
@@ -71,6 +62,10 @@ import com.humanfactor.emf.bindery.core.EDocumentNamespace;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
 import org.eclipse.emf.common.util.Monitor;
+import org.eclipse.emf.emfstore.client.provider.ESKeyStoreManager;
+import org.eclipse.emf.emfstore.server.exceptions.ESAccessDeniedException;
+import org.eclipse.emf.emfstore.server.exceptions.ESConnectionException;
+import org.eclipse.emf.emfstore.server.exceptions.ESProjectNotFoundException;
 
 /**
  * The EMFStore engine (02-engines.md, EMFStore engine): documents are projects on EMFStore servers, reached
@@ -325,7 +320,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		String alias = certificateAlias(address);
 		if (certificate != null) {
 			try (InputStream in = certificate) {
-				KeyStoreManager.getInstance().addCertificate(alias, in);
+				ESKeyStoreManager.get().addCertificate(alias, in);
 			} catch (ESCertificateException | java.io.IOException e) {
 				throw new IllegalArgumentException("Not a certificate for " + address.serverName(), e);
 			}
@@ -852,11 +847,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			if (session == null) {
 				return;
 			}
-			ProjectSpace space = ((ESLocalProjectImpl) local).toInternalAPI();
-			RunESCommand.run(() -> {
-				space.setUsersession(((ESUsersessionImpl) session).toInternalAPI());
-				return null;
-			});
+			local.setUsersession(session);
 		}
 
 		ESRemoteProject remoteProject(String projectId) throws ESException {
@@ -894,11 +885,11 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			if (server == null) {
 				String alias = certificateAlias(serverAddress);
 				try {
-					if (!KeyStoreManager.getInstance().contains(alias)) {
-						alias = KeyStoreManager.DEFAULT_CERTIFICATE;
+					if (!ESKeyStoreManager.get().certificateExists(alias)) {
+						alias = ESKeyStoreManager.get().getDefaultCertificate();
 					}
 				} catch (ESCertificateException e) {
-					alias = KeyStoreManager.DEFAULT_CERTIFICATE;
+					alias = ESKeyStoreManager.get().getDefaultCertificate();
 				}
 				server = workspace().addServer(ESServer.FACTORY.createServer(address.host(), address.port(), alias));
 			}
@@ -956,10 +947,10 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	/** Whether {@code e} is the server refusing a user name and password, rather than failing to answer. */
 	private static boolean isRefused(Throwable e) {
 		for (Throwable t = e; t != null; t = t.getCause()) {
-			if (t instanceof ConnectionException) {
+			if (t instanceof ESConnectionException) {
 				return false;
 			}
-			if (t instanceof AccessControlException) {
+			if (t instanceof ESAccessDeniedException) {
 				return true;
 			}
 		}
@@ -1006,18 +997,18 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 					|| t instanceof ESNotLockOwnerException || t instanceof OperationCanceledException) {
 				return diagnostic(EDocumentError.BUSY, uri).cause(e).toException();
 			}
-			if (t instanceof SessionTimedOutException || t instanceof UnknownSessionException) {
+			if (t instanceof ESAccessDeniedException denied && denied.isSessionExpired()) {
 				sessionExpired(address);
 				return diagnostic(EDocumentError.SESSION_EXPIRED, uri).value("server", address.serverName()).cause(e)
 						.toException();
 			}
-			if (t instanceof AccessControlException) {
+			if (t instanceof ESAccessDeniedException) {
 				// To a user who isn't an administrator, the server refuses a project it no longer has.
 				return (isGone(address) ? diagnostic(EDocumentError.NOT_FOUND, uri)
 						: diagnostic(EDocumentError.ACCESS_DENIED, uri).value("permission", permission)).cause(e)
 								.toException();
 			}
-			if (t instanceof InvalidProjectIdException) {
+			if (t instanceof ESProjectNotFoundException) {
 				return diagnostic(EDocumentError.NOT_FOUND, uri).cause(e).toException();
 			}
 			if (t instanceof SocketTimeoutException) {
@@ -1026,7 +1017,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			}
 		}
 		for (Throwable t = e; t != null; t = t.getCause()) {
-			if (t instanceof ConnectionException) {
+			if (t instanceof ESConnectionException) {
 				return diagnostic(EDocumentError.SERVER_UNREACHABLE, uri).value("server", address.serverName())
 						.cause(e).toException();
 			}

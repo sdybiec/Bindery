@@ -1,0 +1,916 @@
+{
+  "$comment": "Examples of business keys (06-keys.md) that the Java and the TypeScript implementation are both tested on. A case may give: eKeys, annotations, project and code, by reference; policies, each reference's policy, or null; problems; roots, a document, whose references name objects by id; duplicates; and keep, which keeps one element of the document's only duplicate and gives the document after it, or is refused.",
+  "model": {
+    "Department": [
+      {"name": "name", "type": "EString"},
+      {"name": "employees", "type": "Employee", "many": true, "containment": true},
+      {"name": "visitors", "type": "Employee", "many": true},
+      {"name": "head", "type": "Employee"},
+      {"name": "sitter", "type": "Employee", "opposite": "desk"},
+      {"name": "departments", "type": "Department", "many": true, "containment": true}
+    ],
+    "Employee": [
+      {"name": "first", "type": "EString"},
+      {"name": "last", "type": "EString"},
+      {"name": "number", "type": "EInt"},
+      {"name": "grade", "type": "EBigDecimal"},
+      {"name": "hired", "type": "EDate"},
+      {"name": "initial", "type": "EChar"},
+      {"name": "nicknames", "type": "EString", "many": true},
+      {"name": "mentor", "type": "Employee"},
+      {"name": "desk", "type": "Department", "opposite": "sitter"}
+    ]
+  },
+  "cases": [
+    {
+      "name": "eKeys alone warn within one owner",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "policies": {
+        "Department.employees": {
+          "key": "first last",
+          "key.scope": "owner",
+          "key.compare": "exact",
+          "key.empty": "ignore",
+          "key.onDuplicate": "warn"
+        },
+        "Department.visitors": null
+      }
+    },
+    {
+      "name": "each source overrides the ones before it, setting by setting",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.employees": {"key.compare": "normalized", "key.onDuplicate": "conflict"}},
+      "project": {"Department.employees": {"key.onDuplicate": "reject", "key.scope": "document"}},
+      "policies": {
+        "Department.employees": {
+          "key": "first last",
+          "key.scope": "document",
+          "key.compare": "normalized",
+          "key.empty": "ignore",
+          "key.onDuplicate": "reject"
+        }
+      }
+    },
+    {
+      "name": "a project can replace the keys",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "project": {"Department.employees": {"key": "number"}},
+      "policies": {
+        "Department.employees": {
+          "key": "number",
+          "key.scope": "owner",
+          "key.compare": "exact",
+          "key.empty": "ignore",
+          "key.onDuplicate": "warn"
+        }
+      }
+    },
+    {
+      "name": "a project can loosen a rule, and turn it off",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.employees": {"key.onDuplicate": "reject"}},
+      "project": {"Department.employees": {"key.onDuplicate": "allow"}},
+      "policies": {
+        "Department.employees": {
+          "key": "first last",
+          "key.scope": "owner",
+          "key.compare": "exact",
+          "key.empty": "ignore",
+          "key.onDuplicate": "allow"
+        }
+      }
+    },
+    {
+      "name": "the annotation gives keys without eKeys, each once",
+      "annotations": {"Department.visitors": {"key": " last  first last ", "order": "ignore"}},
+      "policies": {
+        "Department.visitors": {
+          "key": "last first",
+          "key.scope": "owner",
+          "key.compare": "exact",
+          "key.empty": "ignore",
+          "key.onDuplicate": "warn"
+        }
+      }
+    },
+    {
+      "name": "code can't loosen a policy",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.employees": {"key.onDuplicate": "conflict", "key.compare": "ignoreCase"}},
+      "code": {
+        "Department.employees": {"key": "", "key.scope": "owner", "key.compare": "exact", "key.empty": "ignore", "key.onDuplicate": "allow"}
+      },
+      "policies": {
+        "Department.employees": {
+          "key": "first last",
+          "key.scope": "owner",
+          "key.compare": "ignoreCase",
+          "key.empty": "ignore",
+          "key.onDuplicate": "conflict"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "code can make a policy stricter",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "code": {
+        "Department.employees": {
+          "key": "",
+          "key.scope": "document",
+          "key.compare": "normalized",
+          "key.empty": "compare",
+          "key.onDuplicate": "reject"
+        }
+      },
+      "policies": {
+        "Department.employees": {
+          "key": "first last",
+          "key.scope": "document",
+          "key.compare": "normalized",
+          "key.empty": "compare",
+          "key.onDuplicate": "reject"
+        }
+      }
+    },
+    {
+      "name": "code gives keys only where there are none",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "code": {
+        "Department.employees": {"key": "number", "key.onDuplicate": "reject"},
+        "Department.visitors": {"key": "number", "key.onDuplicate": "reject"}
+      },
+      "policies": {
+        "Department.employees": {
+          "key": "first last",
+          "key.scope": "owner",
+          "key.compare": "exact",
+          "key.empty": "ignore",
+          "key.onDuplicate": "warn"
+        },
+        "Department.visitors": {
+          "key": "number",
+          "key.scope": "owner",
+          "key.compare": "exact",
+          "key.empty": "ignore",
+          "key.onDuplicate": "reject"
+        }
+      },
+      "problems": [
+        {
+          "reference": "Department.employees",
+          "source": "code",
+          "message": "Department.employees: code can't replace the keys that the model or the project gives"
+        }
+      ]
+    },
+    {
+      "name": "a mistake is reported, and all its source says is ignored",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.employees": {"key": "surname", "key.onDuplicate": "reject"}},
+      "project": {"Department.employees": {"key.onDuplicate": "refuse", "key.scope": "document"}},
+      "policies": {
+        "Department.employees": {
+          "key": "first last",
+          "key.scope": "owner",
+          "key.compare": "exact",
+          "key.empty": "ignore",
+          "key.onDuplicate": "warn"
+        }
+      },
+      "problems": [
+        {
+          "reference": "Department.employees",
+          "source": "annotation",
+          "message": "Department.employees: Employee has no attribute \"surname\""
+        },
+        {
+          "reference": "Department.employees",
+          "source": "project",
+          "message": "Department.employees: \"refuse\" isn't a value of key.onDuplicate, which can be allow, warn, conflict, reject"
+        }
+      ]
+    },
+    {
+      "name": "what can't be a key is reported",
+      "eKeys": {"Department.employees": ["first", "last", "nicknames"]},
+      "annotations": {
+        "Department.visitors": {"key": "nicknames"},
+        "Department.departments": {"key.scop": "document"},
+        "Department.head": {"key": "first"}
+      },
+      "policies": {"Department.employees": null, "Department.visitors": null, "Department.head": null},
+      "problems": [
+        {
+          "reference": "Department.employees",
+          "source": "metamodel",
+          "message": "Department.employees: \"nicknames\" can't be a key, because it has many values"
+        },
+        {
+          "reference": "Department.visitors",
+          "source": "annotation",
+          "message": "Department.visitors: \"nicknames\" can't be a key, because it has many values"
+        },
+        {
+          "reference": "Department.head",
+          "source": "annotation",
+          "message": "Department.head: only a reference with many values has keys"
+        },
+        {
+          "reference": "Department.departments",
+          "source": "annotation",
+          "message": "Department.departments: \"key.scop\" isn't a key setting"
+        }
+      ]
+    },
+    {
+      "name": "a reference isn't a key",
+      "annotations": {"Department.visitors": {"key": "mentor"}},
+      "policies": {"Department.visitors": null},
+      "problems": [
+        {
+          "reference": "Department.visitors",
+          "source": "annotation",
+          "message": "Department.visitors: Employee has no attribute \"mentor\""
+        }
+      ]
+    },
+    {
+      "name": "settings without keys make no policy",
+      "annotations": {"Department.visitors": {"key.onDuplicate": "reject", "key": " "}},
+      "policies": {"Department.visitors": null},
+      "problems": []
+    },
+    {
+      "name": "every key is compared",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Lee"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "Poe"},
+            {"id": "c", "class": "Employee", "first": "Ann", "last": "Lee"}
+          ]
+        }
+      ],
+      "duplicates": [{"reference": "Department.employees", "owner": "root", "values": ["Ann", "Lee"], "elements": ["a", "c"]}]
+    },
+    {
+      "name": "one owner's list is compared by default",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "departments": [
+            {
+              "id": "x",
+              "class": "Department",
+              "employees": [{"id": "a", "class": "Employee", "first": "Ann", "last": "Lee"}]
+            },
+            {
+              "id": "y",
+              "class": "Department",
+              "employees": [{"id": "b", "class": "Employee", "first": "Ann", "last": "Lee"}]
+            }
+          ]
+        }
+      ],
+      "duplicates": []
+    },
+    {
+      "name": "the scope can be the whole document",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.employees": {"key.scope": "document"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "departments": [
+            {
+              "id": "x",
+              "class": "Department",
+              "employees": [{"id": "a", "class": "Employee", "first": "Ann", "last": "Lee"}]
+            },
+            {
+              "id": "y",
+              "class": "Department",
+              "employees": [{"id": "b", "class": "Employee", "first": "Ann", "last": "Lee"}]
+            }
+          ]
+        }
+      ],
+      "duplicates": [{"reference": "Department.employees", "owner": null, "values": ["Ann", "Lee"], "elements": ["a", "b"]}]
+    },
+    {
+      "name": "the scope reaches from one resource's contents to another's",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.employees": {"key.scope": "document"}},
+      "roots": [
+        {
+          "id": "r1",
+          "class": "Department",
+          "employees": [{"id": "a", "class": "Employee", "first": "Ann", "last": "Lee"}]
+        },
+        {
+          "id": "r2",
+          "class": "Department",
+          "employees": [{"id": "b", "class": "Employee", "first": "Ann", "last": "Lee"}]
+        }
+      ],
+      "duplicates": [{"reference": "Department.employees", "owner": null, "values": ["Ann", "Lee"], "elements": ["a", "b"]}]
+    },
+    {
+      "name": "duplicates come in document order, those across the document last",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.visitors": {"key": "last", "key.scope": "document"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "visitors": ["a", "d"],
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Lee"},
+            {"id": "b", "class": "Employee", "first": "Bob", "last": "Poe"},
+            {"id": "c", "class": "Employee", "first": "Bob", "last": "Poe"},
+            {"id": "d", "class": "Employee", "first": "Cy", "last": "Lee"}
+          ],
+          "departments": [
+            {
+              "id": "x",
+              "class": "Department",
+              "employees": [
+                {"id": "e", "class": "Employee", "first": "Eve", "last": "Ray"},
+                {"id": "f", "class": "Employee", "first": "Eve", "last": "Ray"}
+              ]
+            }
+          ]
+        }
+      ],
+      "duplicates": [
+        {"reference": "Department.employees", "owner": "root", "values": ["Bob", "Poe"], "elements": ["b", "c"]},
+        {"reference": "Department.employees", "owner": "x", "values": ["Eve", "Ray"], "elements": ["e", "f"]},
+        {"reference": "Department.visitors", "owner": null, "values": ["Lee"], "elements": ["a", "d"]}
+      ]
+    },
+    {
+      "name": "one element in two lists is no duplicate",
+      "annotations": {"Department.visitors": {"key": "last", "key.scope": "document"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "visitors": ["a"],
+          "employees": [{"id": "a", "class": "Employee", "first": "Ann", "last": "Lee"}],
+          "departments": [{"id": "x", "class": "Department", "visitors": ["a"]}]
+        }
+      ],
+      "duplicates": []
+    },
+    {
+      "name": "exact comparison keeps case",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Lee"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "LEE"}
+          ]
+        }
+      ],
+      "duplicates": []
+    },
+    {
+      "name": "ignoring case takes \u00df for SS",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.employees": {"key.compare": "ignoreCase"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Wei\u00df"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "WEISS"}
+          ]
+        }
+      ],
+      "duplicates": [{"reference": "Department.employees", "owner": "root", "values": ["Ann", "Wei\u00df"], "elements": ["a", "b"]}]
+    },
+    {
+      "name": "ignoring case takes both forms of the Greek s as one",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.employees": {"key.compare": "ignoreCase"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "\u039f\u03b4\u03cc\u03c2"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "\u039f\u0394\u038c\u03a3"}
+          ]
+        }
+      ],
+      "duplicates": [
+        {
+          "reference": "Department.employees",
+          "owner": "root",
+          "values": ["Ann", "\u039f\u03b4\u03cc\u03c2"],
+          "elements": ["a", "b"]
+        }
+      ]
+    },
+    {
+      "name": "ignoring case keeps spaces",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.employees": {"key.compare": "ignoreCase"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "de Vries"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "de  Vries"}
+          ]
+        }
+      ],
+      "duplicates": []
+    },
+    {
+      "name": "ignoring case keeps accents",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.employees": {"key.compare": "normalized"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Andr\u00e9"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "Andre"}
+          ]
+        }
+      ],
+      "duplicates": []
+    },
+    {
+      "name": "normalizing takes any spaces as one, and none at the ends",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.employees": {"key.compare": "normalized"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "de Vries"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": " De \u00a0\u2003 Vries\t"}
+          ]
+        }
+      ],
+      "duplicates": [{"reference": "Department.employees", "owner": "root", "values": ["Ann", "de Vries"], "elements": ["a", "b"]}]
+    },
+    {
+      "name": "normalizing takes a unit separator as a space",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.employees": {"key.compare": "normalized"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "de Vries"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "de\u001fVries"}
+          ]
+        }
+      ],
+      "duplicates": [{"reference": "Department.employees", "owner": "root", "values": ["Ann", "de Vries"], "elements": ["a", "b"]}]
+    },
+    {
+      "name": "normalizing doesn't take a byte order mark as a space",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.employees": {"key.compare": "normalized"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "de Vries"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "de\ufeffVries"}
+          ]
+        }
+      ],
+      "duplicates": []
+    },
+    {
+      "name": "elements whose keys are all empty are no duplicates",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee"},
+            {"id": "b", "class": "Employee"},
+            {"id": "c", "class": "Employee", "first": " ", "last": "\u00a0"}
+          ]
+        }
+      ],
+      "duplicates": []
+    },
+    {
+      "name": "empty keys can be compared, where unset isn't blank",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.employees": {"key.empty": "compare"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee"},
+            {"id": "b", "class": "Employee"},
+            {"id": "c", "class": "Employee", "first": " ", "last": "\u00a0"}
+          ]
+        }
+      ],
+      "duplicates": [{"reference": "Department.employees", "owner": "root", "values": [null, null], "elements": ["a", "b"]}]
+    },
+    {
+      "name": "a key partly set is compared",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [{"id": "a", "class": "Employee", "last": "Lee"}, {"id": "b", "class": "Employee", "last": "Lee"}]
+        }
+      ],
+      "duplicates": [{"reference": "Department.employees", "owner": "root", "values": [null, "Lee"], "elements": ["a", "b"]}]
+    },
+    {
+      "name": "an unset number is empty",
+      "eKeys": {"Department.employees": ["number"]},
+      "annotations": {"Department.employees": {"key.compare": "normalized"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [{"id": "a", "class": "Employee"}, {"id": "b", "class": "Employee"}]
+        }
+      ],
+      "duplicates": []
+    },
+    {
+      "name": "numbers are compared",
+      "eKeys": {"Department.employees": ["number"]},
+      "annotations": {"Department.employees": {"key.compare": "normalized"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [{"id": "a", "class": "Employee", "number": "7"}, {"id": "b", "class": "Employee", "number": "7"}]
+        }
+      ],
+      "duplicates": [{"reference": "Department.employees", "owner": "root", "values": ["7"], "elements": ["a", "b"]}]
+    },
+    {
+      "name": "different numbers differ",
+      "eKeys": {"Department.employees": ["number"]},
+      "annotations": {"Department.employees": {"key.compare": "normalized"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [{"id": "a", "class": "Employee", "number": "7"}, {"id": "b", "class": "Employee", "number": "70"}]
+        }
+      ],
+      "duplicates": []
+    },
+    {
+      "name": "decimals written alike are equal",
+      "eKeys": {"Department.employees": ["grade"]},
+      "annotations": {"Department.employees": {"key.compare": "normalized"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [{"id": "a", "class": "Employee", "grade": "1.50"}, {"id": "b", "class": "Employee", "grade": "1.50"}]
+        }
+      ],
+      "duplicates": [{"reference": "Department.employees", "owner": "root", "values": ["1.50"], "elements": ["a", "b"]}]
+    },
+    {
+      "name": "decimals of another scale differ, as Java's do",
+      "eKeys": {"Department.employees": ["grade"]},
+      "annotations": {"Department.employees": {"key.compare": "normalized"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [{"id": "a", "class": "Employee", "grade": "1.5"}, {"id": "b", "class": "Employee", "grade": "1.50"}]
+        }
+      ],
+      "duplicates": []
+    },
+    {
+      "name": "dates are compared",
+      "eKeys": {"Department.employees": ["hired"]},
+      "annotations": {"Department.employees": {"key.compare": "normalized"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "hired": "2026-03-01T08:00:00.000+0000"},
+            {"id": "b", "class": "Employee", "hired": "2026-03-01T08:00:00.000+0000"}
+          ]
+        }
+      ],
+      "duplicates": [
+        {
+          "reference": "Department.employees",
+          "owner": "root",
+          "values": ["2026-03-01T08:00:00.000+0000"],
+          "elements": ["a", "b"]
+        }
+      ]
+    },
+    {
+      "name": "different dates differ",
+      "eKeys": {"Department.employees": ["hired"]},
+      "annotations": {"Department.employees": {"key.compare": "normalized"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "hired": "2026-03-01T08:00:00.000+0000"},
+            {"id": "b", "class": "Employee", "hired": "2026-03-01T08:00:01.000+0000"}
+          ]
+        }
+      ],
+      "duplicates": []
+    },
+    {
+      "name": "a single character isn't text, so its case counts",
+      "eKeys": {"Department.employees": ["initial"]},
+      "annotations": {"Department.employees": {"key.compare": "normalized"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [{"id": "a", "class": "Employee", "initial": "a"}, {"id": "b", "class": "Employee", "initial": "A"}]
+        }
+      ],
+      "duplicates": []
+    },
+    {
+      "name": "allow reports nothing",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "annotations": {"Department.employees": {"key.onDuplicate": "allow"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Lee"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "Lee"}
+          ]
+        }
+      ],
+      "duplicates": []
+    },
+    {
+      "name": "keeping one deletes the others and takes over references to them",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "visitors": ["a", "b"],
+          "head": "b",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Lee"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "Lee"}
+          ],
+          "departments": [
+            {
+              "id": "x",
+              "class": "Department",
+              "visitors": ["c", "b"],
+              "employees": [{"id": "c", "class": "Employee", "first": "Cy", "last": "Poe"}]
+            }
+          ]
+        }
+      ],
+      "keep": {
+        "kept": "a",
+        "dropped": ["b"],
+        "roots": [
+          {
+            "id": "root",
+            "class": "Department",
+            "visitors": ["a"],
+            "head": "a",
+            "employees": [{"id": "a", "class": "Employee", "first": "Ann", "last": "Lee"}],
+            "departments": [
+              {
+                "id": "x",
+                "class": "Department",
+                "visitors": ["c", "a"],
+                "employees": [{"id": "c", "class": "Employee", "first": "Cy", "last": "Poe"}]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "the kept one's own references don't point to itself",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Lee", "mentor": "b"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "Lee"}
+          ]
+        }
+      ],
+      "keep": {
+        "kept": "a",
+        "dropped": ["b"],
+        "roots": [
+          {
+            "id": "root",
+            "class": "Department",
+            "employees": [{"id": "a", "class": "Employee", "first": "Ann", "last": "Lee"}]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a reference whose opposite holds one element leaves the kept one its own",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Lee", "desk": "x"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "Lee", "desk": "y"}
+          ],
+          "departments": [{"id": "x", "class": "Department", "sitter": "a"}, {"id": "y", "class": "Department", "sitter": "b"}]
+        }
+      ],
+      "keep": {
+        "kept": "a",
+        "dropped": ["b"],
+        "roots": [
+          {
+            "id": "root",
+            "class": "Department",
+            "employees": [{"id": "a", "class": "Employee", "first": "Ann", "last": "Lee", "desk": "x"}],
+            "departments": [{"id": "x", "class": "Department", "sitter": "a"}, {"id": "y", "class": "Department"}]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a reference whose opposite the kept one has free goes to it",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Lee"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "Lee", "desk": "y"}
+          ],
+          "departments": [{"id": "y", "class": "Department", "sitter": "b"}]
+        }
+      ],
+      "keep": {
+        "kept": "a",
+        "dropped": ["b"],
+        "roots": [
+          {
+            "id": "root",
+            "class": "Department",
+            "employees": [{"id": "a", "class": "Employee", "first": "Ann", "last": "Lee", "desk": "y"}],
+            "departments": [{"id": "y", "class": "Department", "sitter": "a"}]
+          }
+        ]
+      }
+    },
+    {
+      "name": "three become one",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "visitors": ["c", "b"],
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Lee"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "Lee"},
+            {"id": "c", "class": "Employee", "first": "Ann", "last": "Lee"}
+          ]
+        }
+      ],
+      "keep": {
+        "kept": "b",
+        "dropped": ["a", "c"],
+        "roots": [
+          {
+            "id": "root",
+            "class": "Department",
+            "visitors": ["b"],
+            "employees": [{"id": "b", "class": "Employee", "first": "Ann", "last": "Lee"}]
+          }
+        ]
+      }
+    },
+    {
+      "name": "references into a deleted one are removed",
+      "eKeys": {"Department.departments": ["name"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "visitors": ["c"],
+          "head": "c",
+          "departments": [
+            {"id": "x", "class": "Department", "name": "Sales"},
+            {
+              "id": "y",
+              "class": "Department",
+              "name": "Sales",
+              "employees": [{"id": "c", "class": "Employee", "first": "Cy", "last": "Poe"}]
+            }
+          ]
+        }
+      ],
+      "keep": {
+        "kept": "x",
+        "dropped": ["y"],
+        "roots": [{"id": "root", "class": "Department", "departments": [{"id": "x", "class": "Department", "name": "Sales"}]}]
+      }
+    },
+    {
+      "name": "a list that only refers to its elements loses them, and the document doesn't",
+      "eKeys": {"Department.visitors": ["first"]},
+      "annotations": {"Department.visitors": {"key.scope": "document"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "visitors": ["a"],
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Lee"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "Ray"}
+          ],
+          "departments": [{"id": "x", "class": "Department", "visitors": ["b"]}]
+        }
+      ],
+      "keep": {
+        "kept": "a",
+        "dropped": ["b"],
+        "roots": [
+          {
+            "id": "root",
+            "class": "Department",
+            "visitors": ["a"],
+            "employees": [
+              {"id": "a", "class": "Employee", "first": "Ann", "last": "Lee"},
+              {"id": "b", "class": "Employee", "first": "Ann", "last": "Ray"}
+            ],
+            "departments": [{"id": "x", "class": "Department"}]
+          }
+        ]
+      }
+    },
+    {
+      "name": "one inside another that would go can't be kept",
+      "eKeys": {"Department.departments": ["name"]},
+      "annotations": {"Department.departments": {"key.scope": "document"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "departments": [
+            {
+              "id": "x",
+              "class": "Department",
+              "name": "Sales",
+              "departments": [{"id": "y", "class": "Department", "name": "Sales"}]
+            }
+          ]
+        }
+      ],
+      "keep": {"kept": "y", "dropped": ["x"], "refused": true}
+    }
+  ]
+}

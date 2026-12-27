@@ -38,7 +38,7 @@ In this page a replica is always this copy in memory. It is not a second server 
 
 ## What the engines offer
 
-Checked against EMFStore 2.7.0, which Bindery doesn't use yet (it is on 2.4.0), and Vellum's `main` after 1.7.0.
+Checked against EMFStore 2.7.0 and Vellum's `main` after 1.7.0. Bindery uses EMFStore 2.8.0, whose replicas can also keep a second copy of the model, so that readers and updates don't wait for each other.
 
 | | EMFStore | Vellum |
 | --- | --- | --- |
@@ -259,7 +259,7 @@ These decide details above and are not yet known:
 ## Order of work
 
 1. Agree this page.
-2. Move Bindery to EMFStore 2.7.0, and run the prototypes. Correct this page where they disagree with it.
+2. Run the prototypes, on EMFStore 2.8.0, which Bindery uses. Correct this page where they disagree with it.
 3. Move the requirements into 02-engines.md with a capability matrix row, the REP- prefix into 00-overview.md, and EDOC-308 into 03-errors.md.
 4. Build the API, the contract tests and the EMFStore engine's replicas.
 5. Add a supported follower to Vellum's EMF client kit, with what the sample lacks: starting from a folder, loading the model again when it went wrong or the server was restored, telling a deleted project from an unreachable server, and signing in again. Release it.

@@ -38,7 +38,7 @@ In this page a replica is always this copy in memory. It is not a second server 
 
 ## What the engines offer
 
-Checked against EMFStore 2.7.0 and Vellum's `main` after 1.7.0.
+Checked against EMFStore 2.7.0 and Vellum's `main` after 1.7.0. Bindery uses EMFStore 2.8.0, whose replicas can also keep a second copy of the model, so that readers and updates don't wait for each other.
 
 | | EMFStore | Vellum |
 | --- | --- | --- |

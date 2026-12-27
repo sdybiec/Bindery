@@ -6,6 +6,14 @@
    <!-- Engine icons and engine-specific document overlays (04-icons.md). -->
    <extension-point id="engines" name="%enginesName" schema="schema/engines.exsd"/>
 
+   <!-- Document History (ON-06): the versions of the active editor's document. -->
+   <extension point="org.eclipse.ui.views">
+      <category id="com.humanfactor.emf.bindery.ui" name="%categoryName"/>
+      <view id="com.humanfactor.emf.bindery.ui.history" name="%historyView"
+            category="com.humanfactor.emf.bindery.ui"
+            class="com.humanfactor.emf.bindery.ui.internal.EDocumentHistoryView" icon="icons/bindery_16.png"/>
+   </extension>
+
    <extension point="org.eclipse.ui.commands">
       <category id="com.humanfactor.emf.bindery.ui.category" name="%categoryName"/>
       <command id="com.humanfactor.emf.bindery.ui.saveOn" categoryId="com.humanfactor.emf.bindery.ui.category"

@@ -84,6 +84,8 @@ public class EDocumentEditorSupport {
 	private final BooleanSupplier workbenchClosing;
 
 	private EDocument document;
+	/** The document is a past version (ON-06): its URI names the document as it is now. */
+	private boolean past;
 	private CommandStackListener commandStackListener;
 	private Runnable dirtyChanged;
 	private final SaveNeededListener saveNeededListener = (stack, saveNeeded) -> {
@@ -120,6 +122,7 @@ public class EDocumentEditorSupport {
 	private final EDocumentListener documentListener = new EDocumentListener() {
 		@Override
 		public void saved(EDocument saved) {
+			past = false; // Save As... made it a document of its own
 			if (recentDocuments != null) {
 				recentDocuments.add(saved);
 			}
@@ -234,7 +237,7 @@ public class EDocumentEditorSupport {
 	 */
 	public void setRecentDocuments(EDocumentRecentDocuments recentDocuments) {
 		this.recentDocuments = recentDocuments;
-		if (recentDocuments != null && document != null && document.isOpen()) {
+		if (recentDocuments != null && document != null && document.isOpen() && !past) {
 			recentDocuments.add(document);
 		}
 	}
@@ -284,13 +287,18 @@ public class EDocumentEditorSupport {
 
 	/**
 	 * Open (SPI-03): opens the document {@code input} names, or takes the open document an
-	 * {@link EDocumentEditorInput} holds, such as after Open From... (SPI-10).
+	 * {@link EDocumentEditorInput} holds, such as after Open From... (SPI-10). A past version (ON-06) isn't put on
+	 * the recent list, and Revert leaves it as it is.
 	 *
 	 * @return the document, or {@code null} if it could not be opened, which has been reported
 	 */
 	public EDocument open(IEditorInput input) {
 		EDocument opened = input instanceof EDocumentEditorInput documentInput ? documentInput.getDocument() : null;
+		boolean version = input instanceof EDocumentEditorInput documentInput && documentInput.getCommit() != null;
 		if (opened == null || !opened.isOpen()) {
+			if (version) {
+				return null; // the URI would open the document as it is now
+			}
 			URI uri = getURI(input);
 			if (uri == null) {
 				return null;
@@ -302,6 +310,7 @@ public class EDocumentEditorSupport {
 				return null;
 			}
 		}
+		past = version;
 		show(opened);
 		return opened;
 	}
@@ -514,7 +523,9 @@ public class EDocumentEditorSupport {
 	 * it showed. The editor's listeners move to it.
 	 */
 	public void setDocument(EDocument next) {
-		show(Objects.requireNonNull(next, "document"));
+		Objects.requireNonNull(next, "document");
+		past = false;
+		show(next);
 	}
 
 	/** @return whether the document has unsaved changes (SPI-06), for the editor's dirty marker */
@@ -596,6 +607,9 @@ public class EDocumentEditorSupport {
 		if (document == null) {
 			return null;
 		}
+		if (past) {
+			return document; // read-only, so there is nothing to discard, and its URI names the document as it is now
+		}
 		URI uri = document.getURI();
 		try {
 			if (document.isOpen()) {
@@ -644,11 +658,24 @@ public class EDocumentEditorSupport {
 		}
 		detach();
 		document = next;
+		clearSelections();
 		attach();
-		if (recentDocuments != null && document != null && document.isOpen()) {
+		if (recentDocuments != null && document != null && document.isOpen() && !past) {
 			recentDocuments.add(document);
 		}
 		stateChanged();
+	}
+
+	/**
+	 * The viewers and actions still hold elements of the document the editor showed, which is closed. Reading one can
+	 * fail, as on CDO, when a viewer that is given the new document looks for what was selected.
+	 */
+	private void clearSelections() {
+		for (StructuredViewer viewer : List.copyOf(viewers)) {
+			if (!viewer.getControl().isDisposed()) {
+				viewer.setSelection(StructuredSelection.EMPTY);
+			}
+		}
 	}
 
 	private void attach() {

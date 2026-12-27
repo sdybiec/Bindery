@@ -36,6 +36,7 @@ import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevisionDelta;
 import org.eclipse.emf.cdo.transaction.CDOTransactionHandler1;
 import org.eclipse.emf.edit.command.ChangeCommand;
 import org.eclipse.emf.spi.cdo.DefaultCDOMerger;
+import org.eclipse.emf.spi.cdo.InternalCDOView;
 import org.eclipse.net4j.util.collection.Pair;
 import com.humanfactor.emf.bindery.core.EDocumentBranches;
 import com.humanfactor.emf.bindery.core.EDocumentCommit;
@@ -280,10 +281,13 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		CDOTransaction transaction = transaction();
 		try {
 			CDOResource resource = transaction.getOrCreateResource(address.path());
+			List<Resource> others = new ArrayList<>(resourceSet.getResources());
+			others.remove(resource);
 			resource.getContents().clear();
 			resource.getContents().add(root);
 			rootResource = resource;
 			commitTransaction(transaction, monitor);
+			forget(others);
 		} catch (EDocumentException | RuntimeException e) {
 			transaction.rollback();
 			throw e;
@@ -291,6 +295,20 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			attachments.setSource(null);
 		}
 		open = true;
+	}
+
+	/**
+	 * Takes other documents out of this one's resource set, and out of the view's cache, so that a reference to one
+	 * loads it again. When CDO adds a resource to a folder, it loads every resource the folder holds to see that it is
+	 * new there, and the editor would show them all beside the new document.
+	 */
+	private void forget(List<Resource> others) {
+		for (Resource other : others) {
+			if (other instanceof CDOResource resource && !resource.isRoot()) {
+				resourceSet.getResources().remove(resource);
+				((InternalCDOView) view).deregisterObject((InternalCDOObject) resource);
+			}
+		}
 	}
 
 	void load(Monitor monitor) throws EDocumentException {

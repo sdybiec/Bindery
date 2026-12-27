@@ -6,7 +6,7 @@ Bindery for browser apps offers the EDocument API in TypeScript, on top of [Sapw
 
 | Package | Folder | Holds |
 | --- | --- | --- |
-| `@humanfactor/bindery-web` | `web/` | The EDocument API, the XMI engine, attachments, the error catalog and its messages, and the Bindery icons (`@humanfactor/bindery-web/icons/*`) |
+| `@humanfactor/bindery-web` | `web/` | The EDocument API, the XMI engine, attachments, business keys, the error catalog and its messages, and the Bindery icons (`@humanfactor/bindery-web/icons/*`) |
 | `@humanfactor/bindery-web-vellum` | `web-vellum/` | The Vellum engine, on Vellum's Sapwood binding. An app that only needs XMI documents needs nothing from Vellum. |
 
 Neither package is published to npm. Depend on them by path, as the browser showcase does:
@@ -76,6 +76,22 @@ try {
 | `http:`, `https:` | A document on a web server | No: documents open read-only, and Save fails with [EDOC-402](../reference/errors.md#edoc-402) |
 
 `XmiDocumentEngine`'s constructor takes `opfsRoot`, `fetch`, `headers` (for example an `Authorization` header for http(s)) and `memory`, a shared `mem:` store. Details are in [XMI in the browser](xmi.md).
+
+## Business keys
+
+The [key policy](../guides/sharing-and-conflicts.md#elements-with-the-same-key-sh-10) that a model gives with `eKeys` and its annotation works in the browser too. An app can check a document, or the lists of one object while a form edits it:
+
+```ts
+import { EDocumentKeyCheck, EDocumentKeyPolicies } from "@humanfactor/bindery-web";
+
+const check = new EDocumentKeyCheck(new EDocumentKeyPolicies());
+for (const duplicate of check.check(document.rootResource.contents)) {
+  const keys = duplicate.policy.keys.map((key) => key.name).join(", ");
+  console.log(`${duplicate.elements.length} elements have the same ${keys}: ${duplicate.values.join(" ")}`);
+}
+```
+
+No engine in the browser checks keys by itself yet: a Commit in the browser sends duplicates that the desktop would stop.
 
 ## Not in the browser yet
 

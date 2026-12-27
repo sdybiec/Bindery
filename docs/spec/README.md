@@ -14,10 +14,11 @@ This folder is the source of truth for Bindery's design. Code follows the spec; 
 | [03-errors.md](03-errors.md) | Error catalog (EDOC codes) and message voice |
 | [04-icons.md](04-icons.md) | Icon set: engine icons, action icons, state overlays |
 | [05-browser.md](05-browser.md) | Bindery for browser apps: the EDocument API over Sapwood, its XMI engine, and its Vellum engine (WEB-01 to WEB-07) |
-| [06-keys.md](06-keys.md) | Agreed, not built: business keys from `eKeys`, and conflicts between elements that share one |
+| [06-keys.md](06-keys.md) | Agreed, partly built: business keys from `eKeys`, and conflicts between elements that share one |
 | [07-admin.md](07-admin.md) | Administering stored documents: the reasons behind details, deletion and access |
 | [open-questions.md](open-questions.md) | Decisions still to make |
 | [errors.json](errors.json) | Machine-readable error catalog, kept in step with 03-errors.md |
+| [keys.json](keys.json) | Examples of business keys that the Java and TypeScript tests both run |
 | [architecture.svg](architecture.svg) | The SPI layer diagram |
 
 Requirement IDs (SPI-, FS-, SH-, OFF-, ON-) and error codes (EDOC-nnn) are stable: cite them in code comments, tests and commit messages.

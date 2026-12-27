@@ -1,6 +1,6 @@
 # Business keys
 
-**Status: partly built.** `com.humanfactor.emf.bindery.keys` has the key policy and the check for duplicates, and the Vellum, EMFStore and CDO engines use them (SH-10 in [02-engines.md](02-engines.md), EDOC-708 in [03-errors.md](03-errors.md)). `com.humanfactor.emf.bindery.ui` has the dialog that asks the user (01-base-spi.md, Deciding duplicate keys). `com.humanfactor.emf.bindery.engine.cdo.server` has the check for a CDO server. XMI, project settings and the browser are still to come; those pages say what Bindery does now. "Decisions" and "To settle while building", at the end, list what was decided and what the work has to answer.
+**Status: partly built.** `com.humanfactor.emf.bindery.keys` has the key policy and the check for duplicates, and the Vellum, EMFStore and CDO engines use them (SH-10 in [02-engines.md](02-engines.md), EDOC-708 in [03-errors.md](03-errors.md)). `com.humanfactor.emf.bindery.ui` has the dialog that asks the user (01-base-spi.md, Deciding duplicate keys). `com.humanfactor.emf.bindery.engine.cdo.server` has the check for a CDO server. The browser's `web/` package has the policy and the check too ([05-browser.md](05-browser.md), Business keys). XMI, project settings and the conflicts in the browser's Vellum engine are still to come; those pages say what Bindery does now. "Decisions" and "To settle while building", at the end, list what was decided and what the work has to answer.
 
 A business key is what people use to tell elements apart: a book's ISBN, or an employee's first and last name within a department. Ecore declares one with `EReference.eKeys`. This page says how Bindery's engines find two elements with the same key when users work at once, and how a project says what to do about it.
 
@@ -155,7 +155,7 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 - **Validation.** EMF reports every `eKeys` duplicate as an error, even when the policy says `warn` or `allow`. An application that shows the policy's result should show it in place of EMF's, not beside it. Vernacular's validation does this for every reference that has a key policy.
 - **Earlier warnings.** A form or new-object wizard can check a key as it is typed, before there is a conflict to resolve.
 - **Editing the policy.** The annotation is part of the metamodel, so Vernacular's validation rules editor is a natural place for it.
-- **The browser.** `web/` and `web-vellum/` need the same policy, check and conflict type in TypeScript. One set of example models and expected results should test both implementations.
+- **The browser.** `web/` has the same policy and check in TypeScript ([05-browser.md](05-browser.md), Business keys); `web-vellum/` still needs the conflicts. [keys.json](keys.json) holds one set of examples, each a model's settings and a document with the expected policies, problems, duplicates, and document after keeping one. The Java and the TypeScript tests both run all of it, so a new rule gets its example there.
 
 ## Costs
 
@@ -171,7 +171,7 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 4. Bindery gets the policy and the check, then `EDocumentKeyConflict`, with SH-10 and EDOC-708, on the Vellum engine, and the dialog that decides them; then the EMFStore engine. *Done.*
 5. Check keys on CDO, on the client and in the repository. *Done.*
 6. Vernacular on the desktop: validation by the key policy, checks in forms and wizards, key conflicts in the conflict dialog, and the policy in the workbench.
-7. The browser packages, then Vernacular in the browser. They need step 1 on npm.
+7. The browser packages: the policy and the check (*done*), then the conflicts on the Vellum engine. Then Vernacular in the browser. Reading and writing files whose references use keys needs step 1 on npm; the rest doesn't.
 
 ## Decisions
 

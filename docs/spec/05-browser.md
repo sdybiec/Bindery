@@ -83,6 +83,17 @@ Open of a document the desktop partitioned with Tessera (02-engines.md, Partitio
   - *Differences from the desktop.* Documents are read-only, so the desktop's dirty policy, command and undo handling (Tessera's `TesseraEditingDomain` and `HoldingCommandStack`) aren't needed: edits stay loaded until Close.
 - **Read-only.** Edits stay in memory: Save fails with EDOC-402, and Close with Discard drops them. Writing partitions needs Tessera's layout and bookkeeping in the browser, so Save As... and Save On... aren't offered for partitioned documents yet: they reject without writing anything, and the document keeps its URI.
 
+### Business keys
+
+The package has the key policy and the check for duplicates of [06-keys.md](06-keys.md), with the names of the desktop's `com.humanfactor.emf.bindery.keys`, for an app's validation, its forms, and the engines.
+
+- **The policy.** `new EDocumentKeyPolicies({ project, code })` takes the same four sources in the same order. `getPolicy(reference)` gives an `EDocumentKeyPolicy` or null, and `getProblems(packages)` the mistakes, in the desktop's words. The values of a setting are the texts the annotation uses, such as `"ignoreCase"`. `parseKeySettings(details)` reads settings written as text.
+- **The check.** `new EDocumentKeyCheck(policies)` has `check(roots)`, `checkLists(owner)` and the static `checkElements(policy, owner, elements)`. Each `EDocumentDuplicateKey` has the desktop's `getNew` and `keep`. The check never loads a resource.
+- **Values.** Text is compared as Java compares it, including which characters count as spaces. A decimal with another scale is another value (`1.5` and `1.50`), and so is a single character in another case, because an `EChar` isn't text.
+- **Not used by an engine yet.** The XMI engine doesn't check keys, as on the desktop, and the Vellum engine doesn't yet.
+
+[keys.json](keys.json) has the examples that both implementations are tested on.
+
 ### Not in the browser yet
 
 - **Writing partitioned documents (FS-03).** Saving a partitioned document, Save As... or Save On... from one, and New or Save As... writing a partitioned document.

@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
@@ -28,9 +29,11 @@ import org.eclipse.emf.common.util.BasicMonitor;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.edit.command.SetCommand;
 import org.eclipse.jface.viewers.StructuredSelection;
+import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Tree;
+import org.eclipse.swt.widgets.TreeItem;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PlatformUI;
@@ -116,6 +119,8 @@ class DocumentHistoryViewTest {
 		int before = tree().getItemCount();
 		assertTrue(before > 0, "New made a version");
 
+		assertEquals(List.of("Library Before"), shownIn(editor), "the editor shows the document, and nothing of the engine's");
+
 		rename(document, "After");
 		document.save(Map.of(), new BasicMonitor());
 		document.getSynchronization().commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Rename the library"),
@@ -143,6 +148,7 @@ class DocumentHistoryViewTest {
 		assertTrue(then.isReadOnly());
 		assertEquals("Before", ((Library) then.getRoot()).getName());
 		assertEquals("After", ((Library) document.getRoot()).getName());
+		assertEquals(List.of("Library Before"), shownIn(past));
 		assertTrue(past.getTitle().startsWith(document.getDisplayName() + " ("), past.getTitle());
 		events();
 		assertSame(document, history().getDocument(), "the view stays on the document");
@@ -159,6 +165,7 @@ class DocumentHistoryViewTest {
 		((EDocumentEditor) past).setDocument(kept);
 		assertEquals("Before", ((Library) kept.getRoot()).getName());
 		assertFalse(kept.isReadOnly());
+		assertEquals(List.of("Library Before"), shownIn(past));
 		waitUntil(() -> history().getDocument() == kept, "the view follows the editor to the file");
 
 		page.activate(editor);
@@ -167,6 +174,14 @@ class DocumentHistoryViewTest {
 		waitUntil(() -> history().getDocument() == null, "nothing is open");
 		assertEquals("Open a document to see its history.", history().getMessage());
 		assertFalse(document.isOpen());
+	}
+
+	/** @return the labels of what the editor's tree shows under its resources */
+	private static List<String> shownIn(IEditorPart editor) {
+		TreeViewer viewer = (TreeViewer) ((IViewerProvider) editor).getViewer();
+		viewer.expandToLevel(2);
+		return Arrays.stream(viewer.getTree().getItems()).flatMap(resource -> Arrays.stream(resource.getItems()))
+				.map(TreeItem::getText).toList();
 	}
 
 	private boolean listed(EDocument document) {

@@ -19,5 +19,5 @@ Require-Bundle: com.humanfactor.emf.bindery.core;visibility:=reexport,
 Import-Package: com.humanfactor.emf.partitioning.jface;version="[2.6.0,3.0.0)";resolution:=optional
 Export-Package: com.humanfactor.emf.bindery.ui,
  com.humanfactor.emf.bindery.ui.dialogs,
- com.humanfactor.emf.bindery.ui.internal;x-friends:="com.humanfactor.emf.bindery.ui.tests"
+ com.humanfactor.emf.bindery.ui.internal;x-friends:="com.humanfactor.emf.bindery.ui.tests,com.humanfactor.emf.bindery.examples.showcase.tests"
 Automatic-Module-Name: com.humanfactor.emf.bindery.ui

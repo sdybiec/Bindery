@@ -26,7 +26,9 @@ import org.eclipse.emf.common.notify.Notification;
 import org.eclipse.emf.common.util.BasicMonitor;
 import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.edit.ui.provider.AdapterFactoryContentProvider;
 import org.eclipse.emf.edit.ui.util.EditUIUtil;
@@ -84,6 +86,8 @@ public class EDocumentEditorSupport {
 	private final BooleanSupplier workbenchClosing;
 
 	private EDocument document;
+	/** The document is a past version (ON-06): its URI names the document as it is now. */
+	private boolean past;
 	private CommandStackListener commandStackListener;
 	private Runnable dirtyChanged;
 	private final SaveNeededListener saveNeededListener = (stack, saveNeeded) -> {
@@ -120,6 +124,7 @@ public class EDocumentEditorSupport {
 	private final EDocumentListener documentListener = new EDocumentListener() {
 		@Override
 		public void saved(EDocument saved) {
+			past = false; // Save As... made it a document of its own
 			if (recentDocuments != null) {
 				recentDocuments.add(saved);
 			}
@@ -234,7 +239,7 @@ public class EDocumentEditorSupport {
 	 */
 	public void setRecentDocuments(EDocumentRecentDocuments recentDocuments) {
 		this.recentDocuments = recentDocuments;
-		if (recentDocuments != null && document != null && document.isOpen()) {
+		if (recentDocuments != null && document != null && document.isOpen() && !past) {
 			recentDocuments.add(document);
 		}
 	}
@@ -284,13 +289,18 @@ public class EDocumentEditorSupport {
 
 	/**
 	 * Open (SPI-03): opens the document {@code input} names, or takes the open document an
-	 * {@link EDocumentEditorInput} holds, such as after Open From... (SPI-10).
+	 * {@link EDocumentEditorInput} holds, such as after Open From... (SPI-10). A past version (ON-06) isn't put on
+	 * the recent list, and Revert leaves it as it is.
 	 *
 	 * @return the document, or {@code null} if it could not be opened, which has been reported
 	 */
 	public EDocument open(IEditorInput input) {
 		EDocument opened = input instanceof EDocumentEditorInput documentInput ? documentInput.getDocument() : null;
+		boolean version = input instanceof EDocumentEditorInput documentInput && documentInput.getCommit() != null;
 		if (opened == null || !opened.isOpen()) {
+			if (version) {
+				return null; // the URI would open the document as it is now
+			}
 			URI uri = getURI(input);
 			if (uri == null) {
 				return null;
@@ -302,6 +312,7 @@ public class EDocumentEditorSupport {
 				return null;
 			}
 		}
+		past = version;
 		show(opened);
 		return opened;
 	}
@@ -351,8 +362,10 @@ public class EDocumentEditorSupport {
 	 * stay loaded until the selection changes, since actions and the Properties view change it
 	 * ({@link EDocumentUnloading#select}); and it is refreshed once
 	 * on its display after parts are unloaded. A partitioned document's partition resources are left out of the
-	 * viewer, since their elements show under the document's root ({@link EDocumentUnloading#isPart}). For any other
-	 * document it changes nothing. The generated editor
+	 * viewer, since their elements show under the document's root ({@link EDocumentUnloading#isPart}).
+	 * <p>
+	 * A viewer on the resource set of a document whose root resource isn't in it, as on EMFStore, shows the root
+	 * resource rather than the engine's own data. For any other document it changes nothing. The generated editor
 	 * passes each of its viewers, the outline's included.
 	 */
 	public void manage(StructuredViewer viewer) {
@@ -389,10 +402,10 @@ public class EDocumentEditorSupport {
 			viewers.remove(viewer);
 			reportShown();
 		});
+		showDocumentIn(viewer);
 		EDocumentUnloading unloading = unloading();
 		if (unloading != null) {
 			compareById(viewer);
-			ignoreResolves(viewer);
 			if (unloadedRefresh == null) {
 				unloadedRefresh = unloading.onUnloaded(viewerDisplay::asyncExec, this::refreshViewers);
 			}
@@ -424,23 +437,63 @@ public class EDocumentEditorSupport {
 	}
 
 	/**
+	 * What the editor's trees show for its document, in place of EMF.Edit's content provider.
+	 * <p>
+	 * EMF's editors show the resource set. A document whose root resource isn't in its resource set, such as one on
+	 * EMFStore, whose set holds EMFStore's own data, shows its root resource instead.
+	 * <p>
 	 * EMF.Edit's content provider refreshes the viewer for each element resolved when its part of the model is loaded
 	 * again. A viewer that shows more parts than the budget holds then refreshes for ever: each refresh loads the
 	 * parts it shows, unloading others, which resolve when read again. A resolve changes nothing the viewer shows, and
-	 * the viewer refreshes once after parts are unloaded, so the content provider leaves resolves out.
+	 * the viewer refreshes once after parts are unloaded, so for such a document this leaves resolves out.
 	 */
-	private static void ignoreResolves(StructuredViewer viewer) {
+	private final class DocumentContentProvider extends AdapterFactoryContentProvider {
+
+		DocumentContentProvider(AdapterFactory adapterFactory) {
+			super(adapterFactory);
+		}
+
+		@Override
+		public Object[] getElements(Object input) {
+			Resource apart = input instanceof ResourceSet set ? rootResourceOutside(set) : null;
+			return apart == null ? super.getElements(input) : new Object[] { apart };
+		}
+
+		@Override
+		public Object getParent(Object element) {
+			if (element instanceof EObject object && document != null && document.isOpen()
+					&& object == document.getRoot()) {
+				Resource apart = rootResourceOutside(document.getEditingDomain().getResourceSet());
+				if (apart != null) {
+					return apart;
+				}
+			}
+			return super.getParent(element);
+		}
+
+		@Override
+		public void notifyChanged(Notification notification) {
+			if (notification.getEventType() != Notification.RESOLVE || unloading() == null) {
+				super.notifyChanged(notification);
+			}
+		}
+
+		/** @return the document's root resource if {@code set} is its resource set but doesn't hold it, or null */
+		private Resource rootResourceOutside(ResourceSet set) {
+			if (document == null || !document.isOpen() || document.getEditingDomain().getResourceSet() != set) {
+				return null;
+			}
+			Resource root = document.getRootResource();
+			return root == null || set.getResources().contains(root) ? null : root;
+		}
+	}
+
+	/** Gives a viewer that has EMF.Edit's own content provider the document's; an editor's own stays. */
+	private void showDocumentIn(StructuredViewer viewer) {
 		if (viewer.getContentProvider() != null
 				&& viewer.getContentProvider().getClass() == AdapterFactoryContentProvider.class) {
 			AdapterFactoryContentProvider old = (AdapterFactoryContentProvider) viewer.getContentProvider();
-			viewer.setContentProvider(new AdapterFactoryContentProvider(old.getAdapterFactory()) {
-				@Override
-				public void notifyChanged(Notification notification) {
-					if (notification.getEventType() != Notification.RESOLVE) {
-						super.notifyChanged(notification);
-					}
-				}
-			});
+			viewer.setContentProvider(new DocumentContentProvider(old.getAdapterFactory()));
 			old.dispose();
 		}
 	}
@@ -514,7 +567,9 @@ public class EDocumentEditorSupport {
 	 * it showed. The editor's listeners move to it.
 	 */
 	public void setDocument(EDocument next) {
-		show(Objects.requireNonNull(next, "document"));
+		Objects.requireNonNull(next, "document");
+		past = false;
+		show(next);
 	}
 
 	/** @return whether the document has unsaved changes (SPI-06), for the editor's dirty marker */
@@ -596,6 +651,9 @@ public class EDocumentEditorSupport {
 		if (document == null) {
 			return null;
 		}
+		if (past) {
+			return document; // read-only, so there is nothing to discard, and its URI names the document as it is now
+		}
 		URI uri = document.getURI();
 		try {
 			if (document.isOpen()) {
@@ -644,11 +702,24 @@ public class EDocumentEditorSupport {
 		}
 		detach();
 		document = next;
+		clearSelections();
 		attach();
-		if (recentDocuments != null && document != null && document.isOpen()) {
+		if (recentDocuments != null && document != null && document.isOpen() && !past) {
 			recentDocuments.add(document);
 		}
 		stateChanged();
+	}
+
+	/**
+	 * The viewers and actions still hold elements of the document the editor showed, which is closed. Reading one can
+	 * fail, as on CDO, when a viewer that is given the new document looks for what was selected.
+	 */
+	private void clearSelections() {
+		for (StructuredViewer viewer : List.copyOf(viewers)) {
+			if (!viewer.getControl().isDisposed()) {
+				viewer.setSelection(StructuredSelection.EMPTY);
+			}
+		}
 	}
 
 	private void attach() {

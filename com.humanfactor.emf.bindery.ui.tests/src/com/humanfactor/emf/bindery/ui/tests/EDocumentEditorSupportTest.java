@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.eclipse.ui.ISaveablePart2;
 
 import com.humanfactor.emf.bindery.core.EDocument;
+import com.humanfactor.emf.bindery.core.EDocumentCommit;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
@@ -38,6 +40,7 @@ import com.humanfactor.emf.bindery.engine.xmi.XmiDocumentEngine;
 import com.humanfactor.emf.bindery.ui.EDocumentCloseConfirmer.Answer;
 import com.humanfactor.emf.bindery.ui.EDocumentEditorInput;
 import com.humanfactor.emf.bindery.ui.EDocumentEditorSupport;
+import com.humanfactor.emf.bindery.ui.EDocumentRecentDocuments;
 
 /** The document side of a generated editor (01-base-spi.md, Editors; 02-engines.md, Closing with unsaved changes). */
 class EDocumentEditorSupportTest {
@@ -95,6 +98,25 @@ class EDocumentEditorSupportTest {
 		create("Note.xmi", "Hello");
 		EDocument open = xmi.open(uri("Note.xmi"), Map.of(), null);
 		assertSame(open, support.open(new EDocumentEditorInput(open)));
+	}
+
+	/** A past version has the URI of the document as it is now, which Revert must not open in its place. */
+	@Test
+	void on06_revertLeavesAPastVersionAsItIs() throws Exception {
+		create("Note.xmi", "Then");
+		EDocument then = xmi.open(uri("Note.xmi"), Map.of(EDocument.OPTION_READ_ONLY, true), null);
+		EDocumentCommit commit = new EDocumentCommit("1", Instant.now(), "ann", "");
+		EDocumentRecentDocuments recent = new EDocumentRecentDocuments(
+				new EDocumentRecentDocumentsTest.TextStore());
+		support.setRecentDocuments(recent);
+		assertSame(then, support.open(new EDocumentEditorInput(then, commit)));
+		assertSame(then, support.reopen());
+		assertTrue(then.isOpen());
+		assertEquals(List.of(), recent.getEntries());
+
+		then.close(EDocument.UnsavedChanges.DISCARD, Map.of(), null);
+		assertNull(support.open(new EDocumentEditorInput(then, commit)), "the version is gone, not replaced");
+		assertEquals(List.of(), errors);
 	}
 
 	@Test

@@ -55,6 +55,20 @@ Commit does nothing when there is nothing to save or send. An Update or Sync tha
 
 The engines' own UI bundles add the rest: Checkout and Share for [Vellum](vellum.md#commands-and-overlays) and [EMFStore](emfstore.md#commands-and-overlays), and Rollback for [CDO](cdo.md#commands-and-overlays).
 
+### Document History view (ON-06)
+
+`com.humanfactor.emf.bindery.ui` adds the view Document History (`com.humanfactor.emf.bindery.ui.history`), under Bindery in Window > Show View. It lists the versions of the active editor's document, newest first, on Vellum, EMFStore and CDO, with their time, author and comment.
+
+- **See what changed:** expand a version to list the elements it added or changed, as they are now. Elements deleted since aren't listed. Double-click an element to select it in the editor.
+- **Open a version:** double-click it, or choose Open Version. The model as that version left it opens read-only in your editor, beside the document.
+- **Keep a version:** in the version's editor, use Save On... or Save As... to store it as a document of its own, such as a file.
+
+Versions other users committed appear once you run Update; the view says when there are some. If the server can't be reached or wants you to sign in, the view says so and offers Try Again or Sign In.
+
+To show the view in your application's perspective, call `layout.addView("com.humanfactor.emf.bindery.ui.history")`. The Commit and Sync commands give no comment, so their versions show the engine's own, such as "Committed by Bindery". An application that asks its users for one passes `EDocument.OPTION_COMMIT_COMMENT` to `commit` or `sync`.
+
+An editor you wrote by hand works with the view if it implements `EDocumentEditor` and is registered for the content type. For an input that has a commit (`EDocumentEditorInput.getCommit()`), it must show `getDocument()` and not open the URI, which names the document as it is now. `EDocumentEditorSupport` does this for you.
+
 ## Details and deletion of stored documents (ADM-01, ADM-02)
 
 `EDocumentEngine.getAdministration()` works on documents without opening them. Vellum, EMFStore and CDO have it; XMI returns `null`, because its documents are ordinary files.

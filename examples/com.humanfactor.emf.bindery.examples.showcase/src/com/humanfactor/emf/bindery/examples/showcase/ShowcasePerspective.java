@@ -13,7 +13,7 @@ import org.eclipse.ui.IFolderLayout;
 import org.eclipse.ui.IPageLayout;
 import org.eclipse.ui.IPerspectiveFactory;
 
-/** The showcase's perspective: projects on the left, the editor, and the properties and demo servers below. */
+/** The showcase's perspective: projects on the left, the editor, and the demo servers, properties and history below. */
 public final class ShowcasePerspective implements IPerspectiveFactory {
 
 	/** The perspective's ID. */
@@ -27,7 +27,9 @@ public final class ShowcasePerspective implements IPerspectiveFactory {
 		IFolderLayout bottom = layout.createFolder("bottom", IPageLayout.BOTTOM, 0.68f, editors);
 		bottom.addView(DemoServersView.ID);
 		bottom.addView(IPageLayout.ID_PROP_SHEET);
+		bottom.addView("com.humanfactor.emf.bindery.ui.history");
 		bottom.addView("org.eclipse.ui.views.ProgressView");
 		layout.addShowViewShortcut(DemoServersView.ID);
+		layout.addShowViewShortcut("com.humanfactor.emf.bindery.ui.history");
 	}
 }

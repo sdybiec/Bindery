@@ -15,6 +15,7 @@ import java.util.Map;
 
 import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
 import com.humanfactor.emf.bindery.ui.internal.SecurePasswordStore;
+import com.humanfactor.emf.bindery.ui.internal.Unattended;
 
 /**
  * The credential provider shared engines use in the workbench (SH-07). It offers a password the user chose
@@ -22,7 +23,8 @@ import com.humanfactor.emf.bindery.ui.internal.SecurePasswordStore;
  * Remember password check box, cleared by default. A password is kept only after the server took it, and
  * only when the user chose to remember it; a remembered password the server refuses is deleted, so the
  * engine's next ask shows the dialog. Signing in with the check box cleared forgets any password kept for
- * that user. Session tokens never reach this provider, so they are never stored.
+ * that user. Work the user didn't start, such as the Document History view's, is given none (ON-06).
+ * Session tokens never reach this provider, so they are never stored.
  */
 public final class EDocumentSignIn implements EDocumentCredentialProvider {
 
@@ -76,6 +78,9 @@ public final class EDocumentSignIn implements EDocumentCredentialProvider {
 
 	@Override
 	public Credentials ask(Request request) {
+		if (Unattended.isActive()) {
+			return null; // the engine fails with EDOC-501, and the user signs in when they choose to
+		}
 		String user = request.userName();
 		if (user != null && !user.isEmpty()) {
 			char[] remembered = store.load(request.engineId(), request.server(), user);

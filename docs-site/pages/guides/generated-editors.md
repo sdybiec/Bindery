@@ -108,6 +108,8 @@ The bundle also contributes these commands to the File menu and the Bindery tool
 | Remove Unused Attachments | `com.humanfactor.emf.bindery.ui.removeUnused` | File menu after Save On..., shown when the document's engine offers it |
 | Commit, Update, Sync | `com.humanfactor.emf.bindery.ui.commit`, `.update`, `.sync` | File menu after Save On..., and the toolbar; shown for documents on a server ([Sharing and conflicts](sharing-and-conflicts.md#commands-in-the-eclipse-ui)) |
 
+It also contributes the view Document History, which lists the versions of the active editor's document and opens any of them read-only ([Sharing and conflicts](sharing-and-conflicts.md#document-history-view-on-06)).
+
 The File menu also lists the last ten documents a Bindery editor opened or saved, on any engine, after Open From.... See [Moving documents](moving-documents.md) for Save On... and Open From....
 
 ## Attachments in your model

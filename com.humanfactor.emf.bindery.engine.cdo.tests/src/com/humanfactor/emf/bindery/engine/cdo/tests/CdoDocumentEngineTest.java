@@ -29,10 +29,13 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import org.eclipse.emf.cdo.util.CDOUtil;
 import org.eclipse.emf.common.command.Command;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.edit.command.AddCommand;
 import org.eclipse.emf.edit.command.SetCommand;
 import org.junit.jupiter.api.AfterEach;
@@ -129,6 +132,24 @@ class CdoDocumentEngineTest {
 		EDocument seen = other.open(uri, null, null);
 		assertEquals("Orders", seen.getRoot().eGet(Tracker.NAME));
 		assertEquals(List.of("One", "Two"), Tracker.titles(seen.getRoot()));
+	}
+
+	@Test
+	void spi03_newLoadsNoOtherDocumentOfItsFolder() throws Exception {
+		engine.create(server.uri("repo/docs/First.tracker"), Tracker.newTracker("First", "One"), null, null);
+		EDocument doc = engine.create(server.uri("repo/docs/Second.tracker"), Tracker.newTracker("Second"), null, null);
+
+		ResourceSet shown = doc.getEditingDomain().getResourceSet();
+		assertEquals(List.of(doc.getRootResource()), shown.getResources());
+
+		// A reference to the other document still loads it.
+		Resource first = CDOUtil.getView(doc.getRoot()).getResource("/docs/First.tracker");
+		assertSame(shown, first.getResourceSet());
+		assertEquals("First", first.getContents().get(0).eGet(Tracker.NAME));
+
+		set(doc, doc.getRoot(), Tracker.NAME, "Renamed");
+		doc.save(null, null);
+		assertEquals("Renamed", other.open(doc.getURI(), null, null).getRoot().eGet(Tracker.NAME));
 	}
 
 	@Test

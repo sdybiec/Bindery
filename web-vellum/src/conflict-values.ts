@@ -27,7 +27,7 @@ export interface VellumConflictFeature {
   readonly theirs: unknown;
 }
 
-interface Operation {
+export interface Operation {
   readonly op?: string;
   readonly element?: unknown;
   readonly feature?: unknown;
@@ -44,7 +44,7 @@ const SINGLE = new Set(["attribute", "singleRef"]);
 const LIST = new Set(["multiAttr", "multiRef", "moveAttr", "moveRef"]);
 
 /** A value in a list being worked out: one the model has, or one an operation carries in Vellum's wire form. */
-type Entry = { readonly value: unknown } | { readonly wire: unknown };
+export type Entry = { readonly value: unknown } | { readonly wire: unknown };
 
 /**
  * The features of `object` (whose ID is `id`) that the `local` operations and the `incoming` ones both change, with
@@ -88,7 +88,7 @@ export function conflictFeatures(object: EObject, id: string, local: readonly un
 }
 
 /** The operations, with each composite's in its place. */
-function flatten(operations: readonly unknown[]): Operation[] {
+export function flatten(operations: readonly unknown[]): Operation[] {
   const out: Operation[] = [];
   for (const each of operations) {
     const operation = each as Operation;
@@ -136,7 +136,7 @@ function clamp(index: number | undefined, length: number): number {
 }
 
 /** An entry's value: the model's own, or an operation's read as `@emf-vellum/sapwood` writes it back. */
-function valueOf(feature: EStructuralFeature, entry: Entry, resolve: (id: string) => EObject | null): unknown {
+export function valueOf(feature: EStructuralFeature, entry: Entry, resolve: (id: string) => EObject | null): unknown {
   if ("value" in entry) {
     return entry.value;
   }

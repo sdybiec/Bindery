@@ -106,6 +106,7 @@ Given to the browser `VellumDocumentEngine`. `workspace` and `metamodel` are req
 | `content(server, project)` | Function | In memory: content saved but not committed is lost when the page goes | Where attachment content waits on the device |
 | `checkoutOnOpen` | `boolean` | `true` | As the desktop's `OPTION_CHECKOUT_ON_OPEN` |
 | `shareOnNew` | `boolean` | `true` | As the desktop's `OPTION_SHARE_ON_NEW` |
+| `keySettings` | `EDocumentKeySettingsProvider` | None | As the desktop's `EDocumentKeyPolicies.OPTION_KEY_SETTINGS`: makes a reference's key policy stricter, or gives keys to one that has none (SH-10) |
 | `localMetamodels` | `VellumLocalMetamodels` | In memory: a local-only project reopens only until the page reloads | Where the metamodel of each local-only project is kept |
 
-`VellumOptions` extends `EDocumentOptions` with `checkoutOnOpen` and `shareOnNew`, to set either for one Open or New.
+`VellumOptions` extends `EDocumentOptions` with `checkoutOnOpen`, `shareOnNew` and `keySettings`, to set any of them for one Open or New.

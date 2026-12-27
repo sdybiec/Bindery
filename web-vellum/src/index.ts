@@ -22,6 +22,7 @@ import {
   type EDocumentFeature,
   EDocumentException,
   type EDocumentHistory,
+  type EDocumentKeySettingsProvider,
   type EDocumentListener,
   type EDocumentObjectState,
   type EDocumentOptions,
@@ -39,8 +40,10 @@ import {
 } from "./attachments.ts";
 
 import { conflictFeatures, type VellumConflictFeature } from "./conflict-values.ts";
+import { type KeyResolution, type VellumKeyConflict, VellumKeys } from "./keys.ts";
 import { onModel, VellumHistory, type VellumHistorySource } from "./history.ts";
 export type { VellumConflictFeature } from "./conflict-values.ts";
+export { type KeyResolution, type VellumKeyConflict, withoutKeys } from "./keys.ts";
 export { type VellumHistorySource, type VellumVersionRow, VellumPastDocument } from "./history.ts";
 export { MemoryContentStore, VellumAttachments, type VellumBlobs, type VellumContent, type VellumContentStore } from "./attachments.ts";
 
@@ -137,6 +140,11 @@ export interface VellumDocumentEngineOptions {
    * another place than `localMetamodels`. In memory unless given.
    */
   readonly copyMetamodels?: VellumLocalMetamodels;
+  /**
+   * Makes key policies stricter than the models say, or gives keys to a reference that has none (SH-10), for every
+   * document; `keySettings` in the options of one Open or New replaces it.
+   */
+  readonly keySettings?: EDocumentKeySettingsProvider;
 }
 
 /** Metamodel namespace URIs, by server and project. */
@@ -145,10 +153,14 @@ export interface VellumLocalMetamodels {
   set(server: string, project: string, nsUri: string | null): void | Promise<void>;
 }
 
-/** Options for one Vellum Open or New, as the desktop's `OPTION_CHECKOUT_ON_OPEN` and `OPTION_SHARE_ON_NEW`. */
+/**
+ * Options for one Vellum Open or New, as the desktop's `OPTION_CHECKOUT_ON_OPEN`, `OPTION_SHARE_ON_NEW` and
+ * `OPTION_KEY_SETTINGS`.
+ */
 export interface VellumOptions extends EDocumentOptions {
   readonly checkoutOnOpen?: boolean;
   readonly shareOnNew?: boolean;
+  readonly keySettings?: EDocumentKeySettingsProvider;
 }
 
 /** The version a local-only project's copy is based on until it's shared. */
@@ -502,7 +514,7 @@ export class VellumDocumentEngine implements EDocumentEngine {
     project: string,
     workspace: VellumWorkspace,
     pkg: EPackage,
-    options: EDocumentOptions,
+    options: VellumOptions,
   ): Promise<VellumDocument> {
     const resource = newResource(uri);
     let binding: SapwoodBinding;
@@ -515,7 +527,8 @@ export class VellumDocumentEngine implements EDocumentEngine {
       binding.dispose();
       throw new EDocumentException(EDocumentError.MISSING_ROOT, { uri: displayName(uri) });
     }
-    const document = new VellumDocument(this, uri, server, project, workspace, binding, pkg, options.readOnly === true);
+    const document = new VellumDocument(this, uri, server, project, workspace, binding, pkg, options.readOnly === true,
+      new VellumKeys(options.keySettings ?? this.#options.keySettings ?? null));
     document.localOnly = await this.isLocalOnly(server, project);
     document.attachments = await this.attachmentsFor(document.attachmentsHost, server, project, options.contentSource);
     await document.loadStates();
@@ -549,6 +562,14 @@ export class VellumDocument implements EDocument {
   #pendingStates = new Map<string, EDocumentObjectState>();
   /** The elements the last Update or Sync conflicted over, until resolved (SH-09). */
   #conflictIds = new Set<string>();
+  /** The operations the workspace held pending when the states were last read. */
+  #pending: readonly unknown[] = [];
+  /** The document's key policies and what the user chose to keep (SH-10). */
+  readonly #keys: VellumKeys;
+  /** Whether an action found duplicate keys, or looked for them, since the last Commit. */
+  #keysToDecide = false;
+  /** The duplicates to decide, while the model has the changes they were found with. */
+  #keyConflicts: { readonly pending: readonly unknown[]; readonly unsaved: number; readonly found: ReturnType<VellumKeys["find"]> } | null = null;
   #watch: VellumWatch | null = null;
   /** The history of the project the document is, made when first asked for. */
   #history: VellumHistory | null = null;
@@ -579,6 +600,7 @@ export class VellumDocument implements EDocument {
     binding: SapwoodBinding,
     pkg: EPackage,
     readOnly: boolean,
+    keys: VellumKeys = new VellumKeys(null),
   ) {
     this.engine = engine;
     this.#uri = uri;
@@ -588,6 +610,8 @@ export class VellumDocument implements EDocument {
     this.#binding = binding;
     this.#pkg = pkg;
     this.#readOnly = readOnly;
+    this.#keys = keys;
+    keys.report(binding.resource, pkg);
     this.#domain = this.#domainFor(binding.resource);
     this.#startWatching();
   }
@@ -690,6 +714,62 @@ export class VellumDocument implements EDocument {
     return this.#conflicts;
   }
 
+  /**
+   * The elements that share a business key because of changes the server hasn't received (SH-10), which the user has to
+   * decide before the next Commit: none until an Update, Sync, Commit or `resolve` finds some, and then as the model is
+   * now, so giving one another key settles it. Empty for a closed or read-only document.
+   */
+  keyConflicts(): readonly VellumKeyConflict[] {
+    return this.#findKeys().map((each) => each.conflict);
+  }
+
+  /**
+   * Decides elements that share a key (SH-10), each as `choices` says; the rest stay to be decided. Keeping mine or
+   * theirs is one command, which can be undone. A set of elements kept with `KEEP_ALL` isn't asked about again until it
+   * is committed, unless another element gets the key; where the key policy rejects duplicates, it settles nothing.
+   * @throws RangeError for `KEEP_MINE` or `KEEP_THEIRS` when all the elements are mine, or when the element to keep is
+   *     inside one that would be deleted; nothing is changed
+   */
+  resolveKeys(choices: ReadonlyMap<VellumKeyConflict, KeyResolution>): void {
+    this.#mustBeOpen();
+    this.#mustBeWritable();
+    this.#keys.resolve(this.#findKeys(), choices, this.#binding.resource, this.#domain);
+    this.#keyConflicts = null;
+    this.#statesChanged();
+  }
+
+  /** The duplicates to decide as the model is now, if an action has looked for them. */
+  #findKeys(): ReturnType<VellumKeys["find"]> {
+    if (!this.#open || this.isReadOnly || !this.#keysToDecide) {
+      return [];
+    }
+    const unsaved = this.#binding.recorder.peek();
+    let last = this.#keyConflicts;
+    if (last === null || last.pending !== this.#pending || last.unsaved !== unsaved.length) {
+      const found = this.#keys.find(this.#binding.resource, [...this.#pending, ...unsaved]);
+      last = this.#keyConflicts = { pending: this.#pending, unsaved: unsaved.length, found };
+    }
+    return last.found;
+  }
+
+  /** Looks for duplicates to decide, which `keyConflicts` then gives, and tells listeners if there are any. */
+  #lookForKeys(): boolean {
+    this.#keysToDecide = true;
+    const any = this.#findKeys().length > 0;
+    if (any) {
+      this.#statesChanged();
+    }
+    return any;
+  }
+
+  /** Fails with EDOC-708 if there are duplicates to decide. Its count is of my elements in them. */
+  #checkKeys(): void {
+    if (this.#lookForKeys()) {
+      const mine = new Set(this.keyConflicts().flatMap((each) => each.mine));
+      throw new EDocumentException(EDocumentError.DUPLICATE_KEY, { uri: this.displayName, count: mine.size });
+    }
+  }
+
   /** Whether the project exists only in the local workspace: New with sharing off made it, and it isn't shared yet. */
   get isShared(): boolean {
     return !this.localOnly;
@@ -763,17 +843,23 @@ export class VellumDocument implements EDocument {
     }
     const states = new Map(this.#pendingStates);
     statesOf(this.#binding.recorder.peek(), states); // edits since the last Save
+    if (this.#findKeys().some(({ duplicate }) => duplicate.elements.includes(object))) {
+      return "CONFLICT";
+    }
     return states.get(id) ?? "CLEAN";
   }
 
   /** @internal Reads the states of what the workspace holds pending, and tells listeners. */
   async loadStates(): Promise<void> {
     const states = new Map<string, EDocumentObjectState>();
+    let pending: readonly unknown[];
     try {
-      statesOf(await this.#workspace.pending(), states);
+      pending = await this.#workspace.pending();
+      statesOf(pending, states);
     } catch {
       return; // the states stay as they were; the next action that reaches the workspace reads them again
     }
+    this.#pending = pending;
     this.#pendingStates = states;
     this.#statesChanged();
   }
@@ -926,6 +1012,9 @@ export class VellumDocument implements EDocument {
     this.#project = project;
     this.#conflicts = 0;
     this.#conflictIds = new Set();
+    this.#keysToDecide = false;
+    this.#keys.forget();
+    this.#keys.report(binding.resource, this.#pkg);
     if (this.attachments !== undefined) {
       const previous = this.attachments;
       const moved = await this.engine.attachmentsFor(this.attachmentsHost, server, project, previous);
@@ -949,12 +1038,14 @@ export class VellumDocument implements EDocument {
 
   /**
    * Commit (SH-04): saves, then sends what the workspace holds pending as a new version. A stale base fails with
-   * EDOC-703; Update or Sync first. Does nothing when there's nothing to send.
+   * EDOC-703; Update or Sync first. Does nothing when there's nothing to send. If the changes leave duplicate keys to
+   * decide (SH-10), it fails with EDOC-708 before anything is saved or sent.
    */
   async commit(message: string): Promise<void> {
     this.#mustBeOpen();
     this.#mustBeWritable();
     this.#mustBeShared();
+    this.#checkKeys();
     await this.#record();
     this.#saved();
     if (!(await this.#workspace.hasPending())) {
@@ -972,6 +1063,8 @@ export class VellumDocument implements EDocument {
       await this.loadStates();
       throw failure(e, this.#uri, this.#server);
     }
+    this.#keys.forget();
+    this.#keysToDecide = false;
     this.#changedFromServer();
     await this.loadStates();
     await this.#checkOutOfDate();
@@ -979,7 +1072,8 @@ export class VellumDocument implements EDocument {
 
   /**
    * Update (SH-04): saves, then brings in the server's newer versions. A conflict leaves the model as it was and fails
-   * with EDOC-702; `resolve` settles it (SH-09).
+   * with EDOC-702; `resolve` settles it (SH-09). When the merge leaves duplicate keys to decide (SH-10), it fails with
+   * EDOC-702 too, with the newer versions already in the model; `resolveKeys` settles those.
    */
   async update(): Promise<void> {
     this.#mustBeOpen();
@@ -1005,19 +1099,25 @@ export class VellumDocument implements EDocument {
     await this.loadStates();
     await this.#checkOutOfDate();
     await this.#settled(status);
+    if (status === "MERGED" && this.#lookForKeys()) {
+      throw new EDocumentException(EDocumentError.MERGE_NEEDED, { uri: this.displayName, count: this.#findKeys().length });
+    }
   }
 
-  /** Sync (SH-04): Update, then Commit if the update didn't conflict. */
+  /** Sync (SH-04): Update, then Commit if the update didn't conflict or leave duplicate keys to decide. */
   async sync(message: string): Promise<void> {
     this.#mustBeOpen();
+    this.#mustBeWritable();
     this.#mustBeShared();
+    this.#checkKeys();
     await this.update();
     await this.commit(message);
   }
 
   /**
    * Resolve (SH-09): merges the server's newer versions in, keeping mine or theirs for every conflict the last Update
-   * or Sync found, and empties the undo history. Choosing element by element isn't in the browser yet.
+   * or Sync found, or as chosen for each element, and empties the undo history. `keyConflicts` then lists the duplicate
+   * keys the merge left, if any (SH-10).
    */
   async resolve(choices: Resolution | ReadonlyMap<EObject, Resolution>): Promise<void> {
     this.#mustBeOpen();
@@ -1048,6 +1148,7 @@ export class VellumDocument implements EDocument {
     await this.loadStates();
     await this.#checkOutOfDate();
     await this.#settled(out.status);
+    this.#lookForKeys();
   }
 
   /**

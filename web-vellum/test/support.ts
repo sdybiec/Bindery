@@ -67,10 +67,13 @@ export class Browser {
   readonly #content = new Map<string, VellumContent>();
   readonly servers: ReadonlyMap<string, MemoryVellumServer>;
   readonly author: string;
+  /** What this browser's workspaces are told of a project's conformance schema, given the server's: all of it. */
+  readonly schema: (schema: unknown) => unknown;
 
-  constructor(servers: ReadonlyMap<string, MemoryVellumServer>, author = "ana") {
+  constructor(servers: ReadonlyMap<string, MemoryVellumServer>, author = "ana", schema = (whole: unknown) => whole) {
     this.servers = servers;
     this.author = author;
+    this.schema = schema;
   }
 
   workspace(server: string, project: string): VellumWorkspace {
@@ -88,7 +91,15 @@ export class Browser {
       bundle: engineBundle(),
       store: durable.store,
       pendingLog: durable.pendingLog,
-      endpoint: backend,
+      endpoint: new Proxy(backend, {
+        get: (target, name) => {
+          if (name === "conformanceSchema") {
+            return async (id: string) => this.schema(await target.conformanceSchema(id));
+          }
+          const value = Reflect.get(target, name, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
       projectId: project,
       branch: DEFAULT_BRANCH,
       author: this.author,

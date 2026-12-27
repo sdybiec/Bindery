@@ -52,7 +52,7 @@ of options is in the [options reference](../reference/options.md).
 | --- | --- | --- | --- |
 | Vellum, EMFStore | `setCheckoutOnOpen(boolean)`, or `OPTION_CHECKOUT_ON_OPEN` | `true` | With `false`, Open of a document with no local copy fails with [EDOC-108](../reference/errors.md#edoc-108) and the user runs Checkout |
 | Vellum, EMFStore | `setShareOnNew(boolean)`, or `OPTION_SHARE_ON_NEW` | `true` | With `false`, New keeps the document local until the user runs Share |
-| EMFStore | `setPollInterval(Duration)` | 5 minutes (`DEFAULT_POLL_INTERVAL`) | How often each open shared document asks its server whether a newer version exists, for the Out of date overlay; `Duration.ZERO` stops asking |
+| EMFStore | `setPollInterval(Duration)` | 5 minutes (`DEFAULT_POLL_INTERVAL`) | How often each open shared document asks whether a newer version exists while its server can't announce it, for the Out of date overlay; `Duration.ZERO` turns change notification off |
 | CDO | `OPTION_OFFLINE` (per call only) | `false` | Opens the document on a local copy of its repository; needs the offline fragment |
 | CDO, offline | `OPTION_CHECKOUT_ON_OPEN` (per call only) | `true` | As for Vellum and EMFStore |
 

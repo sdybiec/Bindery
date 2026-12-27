@@ -19,11 +19,10 @@ import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.client.ESProjectRole;
 import org.eclipse.emf.emfstore.client.ESRemoteProject;
-import org.eclipse.emf.emfstore.internal.server.model.impl.api.ESHistoryInfoImpl;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.LogMessage;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESUnknownUserException;
 import org.eclipse.emf.emfstore.server.model.ESHistoryInfo;
+import org.eclipse.emf.emfstore.server.model.ESLogMessage;
 import org.eclipse.emf.emfstore.server.model.query.ESHistoryQuery;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
@@ -57,7 +56,7 @@ final class EmfStoreAdministration implements EDocumentAdministration {
 			List<ESHistoryInfo> infos = found.project.getHistoryInfos(found.server.session,
 					ESHistoryQuery.FACTORY.rangeQuery(head, 0, 0, false, false, false, false),
 					EmfStoreDocumentEngine.progress(monitor));
-			LogMessage log = infos.isEmpty() ? null : ((ESHistoryInfoImpl) infos.get(0)).toInternalAPI().getLogMessage();
+			ESLogMessage log = infos.isEmpty() ? null : infos.get(0).getLogMessage();
 			Date date = log == null ? null : log.getDate() != null ? log.getDate() : log.getClientDate();
 			// EMFStore doesn't record the metamodel, and finding it means fetching the project.
 			return new EDocumentDetails(address.toURI(), date == null ? null : date.toInstant(),

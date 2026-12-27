@@ -21,10 +21,9 @@ import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.xmi.XMIException;
-import org.eclipse.emf.emfstore.internal.common.model.ModelElementId;
-import org.eclipse.emf.emfstore.internal.common.model.Project;
-import org.eclipse.emf.emfstore.internal.common.model.impl.NotifiableIdEObjectCollectionImpl;
-import org.eclipse.emf.emfstore.internal.server.model.versioning.AbstractChangePackage;
+import org.eclipse.emf.emfstore.client.ESLocalProject;
+import org.eclipse.emf.emfstore.common.model.ESModelElementId;
+import org.eclipse.emf.emfstore.common.model.ESObjectContainer;
 
 import com.humanfactor.emf.bindery.core.EDocumentKeyConflict;
 import com.humanfactor.emf.bindery.keys.EDocumentDuplicateKey;
@@ -67,7 +66,7 @@ final class EmfStoreKeys {
 	}
 
 	/** Keeps these elements with the key they share, until they are committed or the document closes. */
-	void keep(Found found, Project project) {
+	void keep(Found found, ESLocalProject project) {
 		kept.add(new Kept(found.conflict().reference(), ids(found.duplicate(), project)));
 	}
 
@@ -82,8 +81,8 @@ final class EmfStoreKeys {
 	 * @param project the local copy, with the pending changes
 	 * @param pending the changes the server hasn't received, or null
 	 */
-	List<Found> find(Project project, AbstractChangePackage pending) {
-		if (pending == null || pending.isEmpty()) {
+	List<Found> find(ESLocalProject project) {
+		if (project.getUncommittedOperationCount() == 0) {
 			return List.of();
 		}
 		List<EDocumentDuplicateKey> duplicates = new ArrayList<>();
@@ -97,8 +96,7 @@ final class EmfStoreKeys {
 			return List.of();
 		}
 		// What the server holds at the version this copy is based on: the copy without its pending changes.
-		Project committed = ((NotifiableIdEObjectCollectionImpl) project).copy();
-		pending.reverse().apply(committed);
+		ESObjectContainer<ESModelElementId> committed = project.getCommittedState();
 		List<Found> found = new ArrayList<>();
 		for (EDocumentDuplicateKey duplicate : duplicates) {
 			EDocumentKeyConflict conflict = conflict(duplicate, project, committed);
@@ -110,7 +108,8 @@ final class EmfStoreKeys {
 	}
 
 	/** The duplicate as a conflict, or null if it was committed as one already. */
-	private static EDocumentKeyConflict conflict(EDocumentDuplicateKey duplicate, Project now, Project committed) {
+	private static EDocumentKeyConflict conflict(EDocumentDuplicateKey duplicate, ESLocalProject now,
+			ESObjectContainer<ESModelElementId> committed) {
 		List<EObject> mine = new ArrayList<>();
 		List<EObject> theirs = new ArrayList<>();
 		List<Object> first = null;
@@ -130,7 +129,8 @@ final class EmfStoreKeys {
 	}
 
 	/** The element's key in {@code committed}, or null if it wasn't there, or not in the owner's list. */
-	private static List<Object> key(EDocumentDuplicateKey duplicate, EObject element, Project now, Project committed) {
+	private static List<Object> key(EDocumentDuplicateKey duplicate, EObject element, ESLocalProject now,
+			ESObjectContainer<ESModelElementId> committed) {
 		EObject before = counterpart(element, now, committed);
 		if (before == null) {
 			return null;
@@ -152,17 +152,18 @@ final class EmfStoreKeys {
 		return values;
 	}
 
-	private static EObject counterpart(EObject element, Project now, Project committed) {
-		ModelElementId id = now.getModelElementId(element);
+	private static EObject counterpart(EObject element, ESLocalProject now,
+			ESObjectContainer<ESModelElementId> committed) {
+		ESModelElementId id = now.getModelElementId(element);
 		return id == null ? null : committed.getModelElement(id);
 	}
 
-	private boolean isKept(EDocumentDuplicateKey duplicate, Project project) {
+	private boolean isKept(EDocumentDuplicateKey duplicate, ESLocalProject project) {
 		Set<String> ids = ids(duplicate, project);
 		return kept.stream().anyMatch(k -> k.reference() == duplicate.policy().reference() && k.ids().containsAll(ids));
 	}
 
-	private static Set<String> ids(EDocumentDuplicateKey duplicate, Project project) {
+	private static Set<String> ids(EDocumentDuplicateKey duplicate, ESLocalProject project) {
 		Set<String> ids = new HashSet<>();
 		for (EObject element : duplicate.elements()) {
 			ids.add(project.getModelElementId(element).getId());

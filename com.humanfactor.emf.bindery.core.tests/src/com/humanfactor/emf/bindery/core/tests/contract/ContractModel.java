@@ -131,9 +131,9 @@ public final class ContractModel {
 		add(document, issue(document, blocking), BLOCKS, issue(document, blocked));
 	}
 
-	private static void add(EDocument document, EObject owner, EReference reference, EObject value) {
+	static void add(EDocument document, EObject owner, EStructuralFeature feature, Object value) {
 		document.getEditingDomain().getCommandStack()
-				.execute(AddCommand.create(document.getEditingDomain(), owner, reference, value));
+				.execute(AddCommand.create(document.getEditingDomain(), owner, feature, value));
 	}
 
 	/**

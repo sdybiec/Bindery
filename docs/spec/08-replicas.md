@@ -1,0 +1,276 @@
+# Replicas
+
+**Status: proposed.** Nothing on this page is built. It proposes five requirements, REP-01 to REP-05, one error code and an API. None of them enters [02-engines.md](02-engines.md), [03-errors.md](03-errors.md) or `errors.json` until the design is agreed. "Decisions to make", at the end, lists what is still open.
+
+Some applications only read a shared model, and read it often: a web site that shows a catalog, a search indexer, a report. A document (`EDocument`) serves them badly. It is made for one user who edits, it isn't safe to read from many threads, and it waits for someone to run Update.
+
+A **replica** is a read-only copy of a stored document, held in the application's memory, that follows the newest version on the server by itself. EMFStore has one. Vellum has the parts for one. This page proposes a single API for both, which CDO can join later.
+
+**In short:**
+
+- The engine and its storage technology do the replicating. Bindery offers one way to open, read and follow the result.
+- A replica is not an `EDocument`. It has no Save, undo, conflicts or editing domain.
+- Many threads can read at once, and each read sees one whole version.
+- When the server can't be reached, reading goes on with the last version, and the replica says how old it is.
+- An engine without replicas returns null, as with administration (ADM-01) and version history (ON-06).
+
+In this page a replica is always this copy in memory. It is not a second server or a copied database.
+
+## Requirements
+
+| ID | Requirement |
+| --- | --- |
+| REP-01 | Opens a read-only replica of a stored document from the document's URI. |
+| REP-02 | Lets many threads read at once. All that one read sees belongs to one version. |
+| REP-03 | Follows the newest version by itself, and reports what each update changed. |
+| REP-04 | Goes on serving the last version it has when the server can't be reached or an update fails. It reports how current that version is and what is wrong, and recovers by itself. |
+| REP-05 | Can keep its model in a folder, so that it starts again without loading everything, and without the server. |
+
+## What stays outside
+
+| Topic | Why it isn't here |
+| --- | --- |
+| Running read-only servers | An operator can put Vellum servers over copies of its database. That is part of running Vellum. A replica could open from such a server through its address, but would hear of new versions late, because Vellum's servers don't pass version events to each other. |
+| Caching query results | What to cache depends on the application. A replica reports what changed, so a cache knows what to drop. |
+| Serving the model over HTTP | That is the application's own interface. |
+| Replication for an engine that has none | Copying a model correctly takes the engine's own list of changes. Bindery doesn't imitate it by opening the document again and again. |
+| Past versions and branches | A replica follows one line of versions. `EDocumentHistory` (ON-06) opens past ones. |
+
+## What the engines offer
+
+Checked against EMFStore 2.7.0, which Bindery doesn't use yet (it is on 2.4.0), and Vellum's `main` after 1.7.0.
+
+| | EMFStore | Vellum |
+| --- | --- | --- |
+| What there is | `ESServer.openReplica`, a public API | `GuardedReplica` and projections in the client kit. The follower that joins them to a server, `ModelFollower`, is sample code |
+| Many readers, one version each | Yes | Yes |
+| The model as EMF objects | Yes | Through `LiveEmfProjection`, which holds a second model beside Vellum's own |
+| Learns of a commit | At once, and asks now and then as well | At once, and asks now and then as well |
+| Report of changes | IDs and classes of the changed elements, or that everything was reloaded | The operations, from which the same can be worked out |
+| Finds and repairs a copy that went wrong | Compares checksums, and loads the model again | Can compare a sample; the sample follower doesn't repair |
+| Server restored to an older version | Loads the model again | Not handled by the sample follower |
+| Project deleted | Tells the listener, and keeps the last model | Counted as a failed update by the sample follower |
+| Starts from a folder | Yes | No |
+| Signs in again | Yes, with a password it keeps in memory | Not found in the sample follower |
+
+XMI has no server to follow, so its engine returns null. So does the CDO engine, online and offline, until CDO has a replica (CDO, below).
+
+## The API
+
+`EDocumentEngine` would gain one method, with a default that returns null, so existing engines still compile:
+
+```java
+/** @return the replicas of documents this engine stores, or null if it offers none */
+default EDocumentReplicas getReplicas() { return null; }
+```
+
+```java
+/** Opens read-only copies of stored documents that follow the server (REP-01). */
+public interface EDocumentReplicas {
+
+    /** Option: a java.io.File, the folder this replica alone keeps its model in (REP-05). */
+    String OPTION_FOLDER = "com.humanfactor.emf.bindery.core.replicaFolder";
+
+    /** Option: a java.time.Duration, how long to wait for more commits after hearing of one. 1 second by default. */
+    String OPTION_UPDATE_DELAY = "com.humanfactor.emf.bindery.core.replicaUpdateDelay";
+
+    /**
+     * Opens a replica. Without a saved model, this loads the whole document from the server first.
+     *
+     * @param listener hears of every update from the first on, or null
+     */
+    EDocumentReplica open(URI uri, Map<String, ?> options, EDocumentReplicaListener listener, Monitor monitor)
+            throws EDocumentException;
+}
+
+/** A read-only copy of a stored document that follows the newest version (REP-02 to REP-04). */
+public interface EDocumentReplica extends AutoCloseable {
+
+    URI getURI();
+
+    /** Reads the model, which doesn't change until {@code reader} returns. */
+    <T, E extends Exception> T read(Reader<T, E> reader) throws E;
+
+    /** @return the version this replica has now */
+    String getVersion();
+
+    /** @return when this was last known to be the newest version, or null if that isn't known since it opened */
+    Instant getLastCurrent();
+
+    /** @return why the replica may be out of date, or null if its last attempt to reach the server succeeded */
+    EDocumentException getProblem();
+
+    /** Brings the replica up to date now. Not needed normally. */
+    void refresh(Monitor monitor) throws EDocumentException;
+
+    /** Stops following the server. The model can still be read. */
+    @Override
+    void close();
+
+    @FunctionalInterface
+    interface Reader<T, E extends Exception> {
+        T read(EDocumentReplicaModel model) throws E;
+    }
+}
+
+/** What one read sees. */
+public interface EDocumentReplicaModel {
+
+    EObject getRoot();
+
+    /** @return the version this read sees, such as for a cache key */
+    String getVersion();
+
+    /** @return the element's ID, the same in every version and every replica of the document */
+    String getID(EObject element);
+
+    /** @return the element with this ID, or null */
+    EObject getElement(String id);
+}
+
+/** What an update changed. {@code elements} and {@code types} are empty if everything was reloaded. */
+public record EDocumentReplicaChange(String previousVersion, String version, boolean reloaded, Set<String> elements,
+        Set<EClass> types) {}
+
+public interface EDocumentReplicaListener {
+
+    /** The replica has another version. */
+    default void changed(EDocumentReplica replica, EDocumentReplicaChange change) {}
+
+    /** The document was deleted on the server. The replica keeps its last model, and stops following. */
+    default void deleted(EDocumentReplica replica) {}
+}
+```
+
+- **The listener is an argument of `open`,** so that no update falls between opening the replica and starting to listen.
+- **Versions** are text to compare for equality and to show. They have no order that an application may rely on: a restored server can take a replica back to an older version.
+- **Several replicas** of one document can be open, and an `EDocument` of it too. They know nothing of each other, so EDOC-105 doesn't apply.
+- **`open` with the address of a folder or server** fails with EDOC-102, and with that of a document the server doesn't have with EDOC-101.
+
+## Reading (REP-02)
+
+The rules for a reader are the same on every engine:
+
+- **Return values or copies, never elements.** An element taken out of the read can change, or be deleted, while another thread uses it.
+- **Be quick, and don't wait for the network.** An update waits for running readers, and later readers can wait for the update.
+- **Never change the model.** An engine that notices a change logs it and loads the model again. Not every engine will notice.
+- **Don't call `refresh` or `close` from a reader.** Both throw an `IllegalStateException` instead of blocking forever.
+
+If an update fails halfway, the engine loads the model again, from its folder or the server. If neither works, there is no usable model, and `read` throws an `IllegalStateException` whose cause is `getProblem()`, until the server can be reached. A replica never shows a model with half an update in it.
+
+**References to other documents.** EMF resolves a reference when it is first read, which changes the model, and several readers could do that at once. A replica holds one document, so its references to other documents stay proxies. How each engine keeps EMF from resolving them during a read is for the prototype to settle.
+
+**Attachments.** An attachment's attribute can be read: its name, type and digest. Its content can't, in the first version. EMFStore's replica doesn't carry files, and an application can read content through a document.
+
+## Following (REP-03, REP-04)
+
+- **An update** starts `OPTION_UPDATE_DELAY` after the replica hears of a commit, so several commits in quick succession cause one update. The replica also asks the server now and then, so a lost announcement only delays an update.
+- **Listeners** are called one at a time, normally on the engine's own thread, after readers can see the new version. They may read the replica. A listener that throws is logged, and hears the next change.
+- **What changed** covers elements created, changed, moved or deleted, and everything inside those created or deleted. `types` holds their classes, without supertypes. If `reloaded` is true, anything may have changed.
+- **Failures** don't close a replica. It tries again by itself, less and less often. After a refused password it waits much longer, so that the account isn't locked.
+
+`getProblem()` uses the codes the same failure has elsewhere:
+
+| Situation | Code | The replica |
+| --- | --- | --- |
+| Server can't be reached, or doesn't answer in time | EDOC-601, EDOC-603 | Tries again |
+| Sign-in refused, or no longer possible | EDOC-501 | Tries again after a long wait, or at `refresh` |
+| No longer allowed to read the document | EDOC-502 | Tries again after a long wait, or at `refresh` |
+| Document deleted | EDOC-101 | Tells the listener, and stops following |
+| Metamodel changed on the server | EDOC-201, EDOC-202 or EDOC-204 | Keeps the last version; see Metamodel versions |
+
+## Signing in
+
+`open` asks the credential provider (SH-07), as Open does. The difference comes later: a replica runs for weeks, and nobody may be there to answer when the session ends. So the engine keeps the credentials in memory, and signs in again with them.
+
+- **Use an account of its own that can only read the document.** Reader access is enough (ADM-03).
+- **Changed passwords.** A replica doesn't ask the provider again. The application closes it and opens it again, from the same folder.
+- **Nothing secret is written to the folder.** The model is, unencrypted, so the folder needs the same protection as the data.
+
+`EDocumentCredentialProvider` says the engine clears a secret once it is done with it. For a replica, that is when it closes.
+
+## Metamodel versions (SPI-05)
+
+A replica takes a document only at the metamodel version the application has. Upgrading in memory, as read-only documents do, would mean upgrading every change as well, which none of the engines does.
+
+- **At `open`:** an older document fails with EDOC-202, a newer one with EDOC-204, and an unknown metamodel with EDOC-201. No warning handler is asked, because no answer would help. The operator upgrades the project on the server, or the application is updated.
+- **While running:** when an operator upgrades the project, the replica keeps the last version it understood and reports the problem. The updated application then opens a new replica. A folder saved under the older version isn't used; the model is loaded from the server.
+
+## Cost
+
+- **The whole document is in memory,** once for each replica: on EMFStore once, and on Vellum in two forms, its own and the EMF model. Documents opened through Tessera partitions or CDO's on-demand loading have no such limit, so a replica isn't a way to reach a very large model.
+- **Each replica** uses a few threads and one connection. EMFStore's uses two threads. Vellum limits the event streams one server accepts, 256 by default. One replica for each document and process is meant, not one for each user.
+- **Updates** cost about as much as the changes, not as much as the model, unless the model is loaded again.
+
+## Errors
+
+| Code | Name | Severity | Engines | Message | Recovery |
+| --- | --- | --- | --- | --- | --- |
+| EDOC-308 | Folder not usable | Error | Vellum, EMFStore | The copy of {uri} can't be kept in {folder}: {detail}. | Choose another folder |
+
+It is raised by `open` when the folder can't be written, or another replica uses it. A damaged file in the folder is no error: the replica loads the model from the server.
+
+## CDO
+
+For the CDO engine to return replicas, CDO's own would have to provide:
+
+1. a read-only copy in the application's process that follows one branch
+2. reads by many threads, each seeing one commit
+3. for each update, the IDs and classes of the changed elements, or that everything was reloaded
+4. the time it was last known to be current, and its last failure
+5. going on after the server was away or restarted, with the last commit it had
+6. an announcement when the resource is deleted
+
+A folder is welcome, but not needed: `open` without one works on every engine, and an engine that can't use a folder must refuse the option with EDOC-308, not ignore it.
+
+A CDO session already receives other users' commits, and could serve small applications today through an online document. This page doesn't propose wrapping that as a replica, because an online document can't be read once its connection is gone for good (REP-04).
+
+## Contract tests
+
+One abstract test class holds the rules, as for Sync (OFF-01), and each engine adds a small subclass.
+
+| Test | What must hold |
+| --- | --- |
+| Follows commits | After another user's commit, the replica has the same content and list order as a new copy |
+| Whole versions | While commits arrive, no reader of many ever sees parts of two versions |
+| Reports changes | Every created, changed, moved and deleted element is in the report, or `reloaded` is true |
+| No missed update | A commit made while `open` runs is in the model or reaches the listener |
+| Server away | Reads go on, `getProblem()` is EDOC-601, and the replica catches up when the server returns |
+| Starts without the server | With a folder, `open` succeeds and `getLastCurrent()` is null |
+| Folder in use, or damaged | EDOC-308 for the first; the model is loaded again for the second |
+| Session ended | The replica signs in again and goes on |
+| Password refused later | EDOC-501, without trying it over and over |
+| Document deleted | The listener hears it, and the last model can still be read |
+| Server restored | The replica takes the older state, with `reloaded` true |
+| Metamodel upgraded | The last version can still be read, and the problem says why it isn't newer |
+| Calls from a reader | `refresh` and `close` throw, and nothing blocks |
+| Reader access is enough | An account that can only read can open and follow |
+| Application enum types | Read as the application's own type |
+
+## Prototype first
+
+These decide details above and are not yet known:
+
+1. **Metamodels.** What EMFStore's `openReplica` does with a project at another metamodel version, and what a running replica sees when the server upgrades it.
+2. **References to other documents.** Whether EMF can be kept from resolving proxies during a read on both engines.
+3. **Vellum's memory.** What the second model costs for a typical document.
+4. **IDs.** Whether the element IDs both engines report stay the same after a reload, an upgrade on the server and a restore.
+
+## Order of work
+
+1. Agree this page.
+2. Move Bindery to EMFStore 2.7.0, and run the prototypes. Correct this page where they disagree with it.
+3. Move the requirements into 02-engines.md with a capability matrix row, the REP- prefix into 00-overview.md, and EDOC-308 into 03-errors.md.
+4. Build the API, the contract tests and the EMFStore engine's replicas.
+5. Add a supported follower to Vellum's EMF client kit, with what the sample lacks: starting from a folder, loading the model again when it went wrong or the server was restored, telling a deleted project from an unreachable server, and signing in again. Release it.
+6. Build the Vellum engine's replicas on it.
+7. Add a doc site guide, with a small web application in `examples/` that reads the Library model.
+8. Give the CDO section above to CDO's replica when that work starts.
+
+## Decisions to make
+
+1. **Whether Bindery offers replicas at all.** As proposed, it does, so that an application doesn't depend on one engine. If your applications will only ever use one engine, the alternative is a doc site page on that engine's own replica, and no API.
+2. **What to do about metamodel versions.** As proposed, a replica refuses any version but the application's own. The alternative is to upgrade the whole model again at every update, which is slow but keeps a web site running between the server's upgrade and its own.
+3. **Whether attachment content belongs in the first version.** Leaving it out is proposed. A web site that shows pictures would need a document open beside its replica, or its own copy of the files.
+4. **Whether to require a folder from every engine.** As proposed, the Vellum follower gets one before Bindery uses it. The alternative is to offer Vellum's replicas without REP-05 first, which is sooner.
+5. **Whether browser applications get replicas.** Leaving them out is proposed. A browser reads on one thread, and a server-side replica behind the application's own HTTP interface serves many users with one copy.

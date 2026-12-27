@@ -16,6 +16,7 @@ This folder is the source of truth for Bindery's design. Code follows the spec; 
 | [05-browser.md](05-browser.md) | Bindery for browser apps: the EDocument API over Sapwood, its XMI engine, and its Vellum engine (WEB-01 to WEB-07) |
 | [06-keys.md](06-keys.md) | Agreed, partly built: business keys from `eKeys`, and conflicts between elements that share one |
 | [07-admin.md](07-admin.md) | Administering stored documents: the reasons behind details, deletion and access |
+| [08-replicas.md](08-replicas.md) | Proposed, not built: read-only copies of stored documents that follow the server |
 | [open-questions.md](open-questions.md) | Decisions still to make |
 | [errors.json](errors.json) | Machine-readable error catalog, kept in step with 03-errors.md |
 | [keys.json](keys.json) | Examples of business keys that the Java and TypeScript tests both run |

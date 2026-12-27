@@ -20,14 +20,24 @@ import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.emf.common.util.BasicMonitor;
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.swt.SWT;
+import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Menu;
+import org.eclipse.swt.widgets.MenuItem;
+import org.eclipse.ui.IEditorPart;
+import org.eclipse.ui.IWorkbenchWindow;
+import org.eclipse.ui.PlatformUI;
+import org.eclipse.ui.commands.ICommandService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -37,13 +47,17 @@ import com.humanfactor.emf.bindery.core.EDocument.UnsavedChanges;
 import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
+import com.humanfactor.emf.bindery.engine.vellum.VellumDocumentEngine;
 import com.humanfactor.emf.bindery.engine.xmi.XmiDocumentEngine;
 import com.humanfactor.emf.bindery.examples.library.Book;
 import com.humanfactor.emf.bindery.examples.library.Library;
+import com.humanfactor.emf.bindery.examples.library.LibraryFactory;
 import com.humanfactor.emf.bindery.examples.showcase.CreateSamplesHandler;
 import com.humanfactor.emf.bindery.examples.showcase.DemoServer;
 import com.humanfactor.emf.bindery.examples.showcase.DemoServers;
 import com.humanfactor.emf.bindery.examples.showcase.ShowcasePlugin;
+import com.humanfactor.emf.bindery.ui.EDocumentEditorInput;
+import com.humanfactor.emf.bindery.ui.EDocumentEditors;
 
 /**
  * The showcase as a user tries it: the demo servers start inside the application, the sample libraries are created,
@@ -134,6 +148,75 @@ class ShowcaseTest {
 				reopened.close(UnsavedChanges.DISCARD, signedIn(), new BasicMonitor());
 			}
 		}
+	}
+
+	@Test
+	void off01_theFileMenuOffersWhatTheActiveDocumentsEngineCanDo() throws Exception {
+		assertEquals(List.of(), serverCommands(PlatformUI.getWorkbench().getActiveWorkbenchWindow()), "no editor");
+		assertEquals(List.of(), serverCommands(engines.open(classics(), Map.of(), new BasicMonitor())), "XMI");
+		// Online CDO works in the repository: Save is Commit, and there is nothing to update.
+		assertEquals(List.of("Commit", "Rollback"), serverCommands(newLibrary(DemoServer.CDO)));
+		assertEquals(List.of("Commit", "Update", "Sync"), serverCommands(newLibrary(DemoServer.VELLUM)));
+		assertEquals(List.of("Commit", "Update", "Sync"), serverCommands(newLibrary(DemoServer.EMFSTORE)));
+	}
+
+	@Test
+	void off01_shareIsForADocumentOfItsEngineThatIsNotShared() throws Exception {
+		// The commands are in no menu; an application places them.
+		String share = "com.humanfactor.emf.bindery.engine.vellum.ui.share";
+		assertFalse(isEnabled(share, newLibrary(DemoServer.VELLUM)), "already shared");
+		assertFalse(isEnabled(share, newLibrary(DemoServer.CDO)), "another engine");
+		Map<String, Object> local = new HashMap<>(signedIn());
+		local.put(VellumDocumentEngine.OPTION_SHARE_ON_NEW, false);
+		assertTrue(isEnabled(share, engines.create(DemoServer.VELLUM.newDocument("local-" + System.nanoTime()),
+				LibraryFactory.eINSTANCE.createLibrary(), local, new BasicMonitor())));
+	}
+
+	static EDocument newLibrary(DemoServer server) throws Exception {
+		return engines.create(server.newDocument("menu-" + System.nanoTime()), LibraryFactory.eINSTANCE.createLibrary(),
+				signedIn(), new BasicMonitor());
+	}
+
+	/** @return the File menu's commands for a document's server, in order, while an editor shows {@code document} */
+	static List<String> serverCommands(EDocument document) throws Exception {
+		return withEditor(document, ShowcaseTest::serverCommands);
+	}
+
+	private static List<String> serverCommands(IWorkbenchWindow window) {
+		Menu file = Arrays.stream(window.getShell().getMenuBar().getItems())
+				.filter(item -> "File".equals(name(item))).findFirst().orElseThrow().getMenu();
+		file.notifyListeners(SWT.Show, new Event());
+		try {
+			return Arrays.stream(file.getItems()).map(ShowcaseTest::name)
+					.filter(List.of("Commit", "Rollback", "Update", "Sync")::contains).toList();
+		} finally {
+			file.notifyListeners(SWT.Hide, new Event());
+		}
+	}
+
+	static boolean isEnabled(String commandId, EDocument document) throws Exception {
+		return withEditor(document,
+				window -> window.getService(ICommandService.class).getCommand(commandId).isEnabled());
+	}
+
+	/** @return what {@code question} answers while an editor shows {@code document}, which is closed with it */
+	static <T> T withEditor(EDocument document, Function<IWorkbenchWindow, T> question) throws Exception {
+		IWorkbenchWindow window = PlatformUI.getWorkbench().getActiveWorkbenchWindow();
+		IEditorPart editor = window.getActivePage().openEditor(new EDocumentEditorInput(document),
+				EDocumentEditors.getDefault().getEditorId(document.getContentType()));
+		try {
+			while (window.getShell().getDisplay().readAndDispatch()) {
+				// let the workbench follow the active editor
+			}
+			return question.apply(window);
+		} finally {
+			window.getActivePage().closeEditor(editor, false);
+			assertFalse(document.isOpen(), "the editor closed its document");
+		}
+	}
+
+	private static String name(MenuItem item) {
+		return item.getText().replace("&", "").replaceAll("\t.*", "");
 	}
 
 	@Test

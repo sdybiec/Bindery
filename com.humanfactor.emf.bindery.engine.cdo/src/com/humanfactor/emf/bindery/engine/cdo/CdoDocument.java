@@ -627,6 +627,12 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		return true;
 	}
 
+	/** @return whether the document is in offline mode; an online document works in the repository itself (ON-09) */
+	@Override
+	public boolean hasLocalCopy() {
+		return isOffline();
+	}
+
 	/** @return whether there are changes the server doesn't have: saved or unsaved, in offline mode (OFF-01) */
 	@Override
 	public boolean isCommitNeeded() {

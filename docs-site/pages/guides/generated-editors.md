@@ -47,7 +47,7 @@ This is what the generator wrote for the showcase's library model:
 
 Generating again is safe. The editor class is merged with JMerge, as EMF merges its own code: members tagged `@generated` are regenerated, and members whose tag you changed to `@generated NOT` are kept. The `plugin.xml` entries carry the generation key `bindery`; generation replaces them, unless you remove the key from an entry. If EMF hasn't written `plugin.xml` yet, the generator warns and leaves the plug-in files alone, and the next generation completes them.
 
-The generated actions call only the base SPI (SPI-03, SPI-09, SPI-10). Engine actions, such as Vellum's Commit or CDO's Rollback, come from that engine's UI bundle, not from the generator.
+The generated actions call only the base SPI (SPI-03, SPI-09, SPI-10). Commit, Update and Sync come from `com.humanfactor.emf.bindery.ui`, and an engine's own actions, such as CDO's Rollback, from that engine's UI bundle, not from the generator.
 
 ## What the editor does
 
@@ -106,6 +106,7 @@ The bundle also contributes these commands to the File menu and the Bindery tool
 | Open From... | `com.humanfactor.emf.bindery.ui.openFrom` | File menu after Open, and the toolbar |
 | Save On... | `com.humanfactor.emf.bindery.ui.saveOn` | File menu after Save As..., and the toolbar; enabled when the active editor is an `EDocumentEditor` |
 | Remove Unused Attachments | `com.humanfactor.emf.bindery.ui.removeUnused` | File menu after Save On..., shown when the document's engine offers it |
+| Commit, Update, Sync | `com.humanfactor.emf.bindery.ui.commit`, `.update`, `.sync` | File menu after Save On..., and the toolbar; shown for documents on a server ([Sharing and conflicts](sharing-and-conflicts.md#commands-in-the-eclipse-ui)) |
 
 The File menu also lists the last ten documents a Bindery editor opened or saved, on any engine, after Open From.... See [Moving documents](moving-documents.md) for Save On... and Open From....
 

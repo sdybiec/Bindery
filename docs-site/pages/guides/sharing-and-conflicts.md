@@ -35,11 +35,25 @@ if (synchronization != null && synchronization.isCommitNeeded()) {
 | Share | `share(options, monitor)` | Publishes a document that exists only locally. `isShared()` says whether it has been. |
 | Checkout | `checkout(uri, options, monitor)` on the engine | Copies a document from the server into the local workspace and opens it. A local copy already there is replaced after asking ([EDOC-103](../reference/errors.md#edoc-103)). |
 
-`isCommitNeeded()` says whether the document has changes the server hasn't received, `isOutOfDate()` whether the engine knows of newer ones on the server, and `hasConflicts()` whether there are conflicts to resolve; none of them asks the server. Commit, Update and Sync of a document that was never shared fail with [EDOC-706](../reference/errors.md#edoc-706); a server that can't be reached fails them with [EDOC-601](../reference/errors.md#edoc-601), and the local copy is unchanged. On Vellum, a copy opened offline is checked against the server's history before the first Commit, Update or Sync sends anything, and a copy from another history fails with [EDOC-705](../reference/errors.md#edoc-705).
+`hasLocalCopy()` says whether the document is a copy on the user's computer, which is false only for an online CDO document, `isCommitNeeded()` whether it has changes the server hasn't received, `isOutOfDate()` whether the engine knows of newer ones on the server, and `hasConflicts()` whether there are conflicts to resolve; none of them asks the server. Commit, Update and Sync of a document that was never shared fail with [EDOC-706](../reference/errors.md#edoc-706); a server that can't be reached fails them with [EDOC-601](../reference/errors.md#edoc-601), and the local copy is unchanged. On Vellum, a copy opened offline is checked against the server's history before the first Commit, Update or Sync sends anything, and a copy from another history fails with [EDOC-705](../reference/errors.md#edoc-705).
 
 On an online CDO document, Commit is the same as Save, `update` does nothing and `sync` commits, since other users' commits arrive on their own. `rollback()` discards every uncommitted change.
 
 By default Open checks a document out when there is no local copy, and New shares the new document, so most applications need no Checkout or Share commands. To make either step the user's own, set `OPTION_CHECKOUT_ON_OPEN` or `OPTION_SHARE_ON_NEW` to `false` on `VellumDocumentEngine` or `EmfStoreDocumentEngine` (CDO offline mode has `CdoDocumentEngine.OPTION_CHECKOUT_ON_OPEN`). Open of a document with no local copy then fails with [EDOC-108](../reference/errors.md#edoc-108).
+
+### Commands in the Eclipse UI
+
+`com.humanfactor.emf.bindery.ui` adds these commands to the File menu, after Save On..., and to the Bindery toolbar, for every engine with a server:
+
+| Command | ID | Shown while the active editor's document |
+| --- | --- | --- |
+| Commit | `com.humanfactor.emf.bindery.ui.commit` | Is open, isn't read-only and has an `EDocumentSynchronization` |
+| Update | `com.humanfactor.emf.bindery.ui.update` | As Commit, and has a local copy |
+| Sync | `com.humanfactor.emf.bindery.ui.sync` | As Commit, and has a local copy |
+
+Commit does nothing when there is nothing to save or send. An Update or Sync that conflicts shows EDOC-702 with Resolve..., which opens Resolve Conflicts, and a Commit from a copy behind the server shows EDOC-703: run Update or Sync first. While other users are in the way, Sync shows a dialog with Cancel. The editor tab of a document with a local copy shows the Pending commit, Out of date and Conflict overlays.
+
+The engines' own UI bundles add the rest: Checkout and Share for [Vellum](vellum.md#commands-and-overlays) and [EMFStore](emfstore.md#commands-and-overlays), and Rollback for [CDO](cdo.md#commands-and-overlays).
 
 ## Details and deletion of stored documents (ADM-01, ADM-02)
 

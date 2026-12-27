@@ -140,6 +140,7 @@ class CdoDocumentEngineTest {
 
 		set(doc, Tracker.issues(doc.getRoot()).get(0), Tracker.TITLE, "Uno");
 		assertTrue(doc.isSaveNeeded());
+		assertFalse(doc.getSynchronization().hasLocalCopy(), "OFF-01: an online document is no copy");
 		assertEquals("One", Tracker.titles(other.open(uri, null, null).getRoot()).get(0), "not yet committed");
 
 		doc.save(null, null);

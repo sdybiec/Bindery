@@ -15,9 +15,25 @@
       <!-- FS-04, Removing unused content (02-engines.md). -->
       <command id="com.humanfactor.emf.bindery.ui.removeUnused" categoryId="com.humanfactor.emf.bindery.ui.category"
             name="%removeUnusedName" description="%removeUnusedDescription"/>
+      <!-- OFF-01, for every engine with a server (02-engines.md, Extended actions). -->
+      <command id="com.humanfactor.emf.bindery.ui.commit" categoryId="com.humanfactor.emf.bindery.ui.category"
+            name="%commitName" description="%commitDescription"/>
+      <command id="com.humanfactor.emf.bindery.ui.update" categoryId="com.humanfactor.emf.bindery.ui.category"
+            name="%updateName" description="%updateDescription"/>
+      <command id="com.humanfactor.emf.bindery.ui.sync" categoryId="com.humanfactor.emf.bindery.ui.category"
+            name="%syncName" description="%syncDescription"/>
+   </extension>
+
+   <!-- For the enabledWhen of the engines' own commands, which Eclipse reads before it loads their handlers. -->
+   <extension point="org.eclipse.core.expressions.propertyTesters">
+      <propertyTester id="com.humanfactor.emf.bindery.ui.documentTester" namespace="com.humanfactor.emf.bindery.ui"
+            properties="engine,shared" type="com.humanfactor.emf.bindery.ui.EDocumentEditor"
+            class="com.humanfactor.emf.bindery.ui.internal.EDocumentTester"/>
    </extension>
 
    <extension point="org.eclipse.ui.handlers">
+      <!-- Until its bundle is active, Eclipse takes a handler without enabledWhen as enabled, whatever its class says.
+           Each names the editors it is for; an open one has activated this bundle, so the class then decides. -->
       <handler commandId="com.humanfactor.emf.bindery.ui.saveOn"
             class="com.humanfactor.emf.bindery.ui.internal.SaveOnHandler">
          <enabledWhen>
@@ -29,13 +45,46 @@
       <handler commandId="com.humanfactor.emf.bindery.ui.openFrom"
             class="com.humanfactor.emf.bindery.ui.internal.OpenFromHandler"/>
       <handler commandId="com.humanfactor.emf.bindery.ui.removeUnused"
-            class="com.humanfactor.emf.bindery.ui.internal.RemoveUnusedHandler"/>
+            class="com.humanfactor.emf.bindery.ui.internal.RemoveUnusedHandler">
+         <enabledWhen>
+            <with variable="activeEditor">
+               <adapt type="com.humanfactor.emf.bindery.ui.EDocumentEditor"/>
+            </with>
+         </enabledWhen>
+      </handler>
+      <handler commandId="com.humanfactor.emf.bindery.ui.commit"
+            class="com.humanfactor.emf.bindery.ui.internal.SynchronizationHandler$Commit">
+         <enabledWhen>
+            <with variable="activeEditor">
+               <adapt type="com.humanfactor.emf.bindery.ui.EDocumentEditor"/>
+            </with>
+         </enabledWhen>
+      </handler>
+      <handler commandId="com.humanfactor.emf.bindery.ui.update"
+            class="com.humanfactor.emf.bindery.ui.internal.SynchronizationHandler$Update">
+         <enabledWhen>
+            <with variable="activeEditor">
+               <adapt type="com.humanfactor.emf.bindery.ui.EDocumentEditor"/>
+            </with>
+         </enabledWhen>
+      </handler>
+      <handler commandId="com.humanfactor.emf.bindery.ui.sync"
+            class="com.humanfactor.emf.bindery.ui.internal.SynchronizationHandler$Sync">
+         <enabledWhen>
+            <with variable="activeEditor">
+               <adapt type="com.humanfactor.emf.bindery.ui.EDocumentEditor"/>
+            </with>
+         </enabledWhen>
+      </handler>
    </extension>
 
    <extension point="org.eclipse.ui.commandImages">
       <!-- 04-icons.md, Action icons; drawn in docs/brand/icons. -->
       <image commandId="com.humanfactor.emf.bindery.ui.saveOn" icon="icons/save_on.png"/>
       <image commandId="com.humanfactor.emf.bindery.ui.openFrom" icon="icons/open_from.png"/>
+      <image commandId="com.humanfactor.emf.bindery.ui.commit" icon="icons/commit.png"/>
+      <image commandId="com.humanfactor.emf.bindery.ui.update" icon="icons/update.png"/>
+      <image commandId="com.humanfactor.emf.bindery.ui.sync" icon="icons/sync.png"/>
    </extension>
 
    <extension point="org.eclipse.ui.menus">
@@ -49,6 +98,15 @@
       </menuContribution>
       <menuContribution locationURI="menu:file?after=saveAs">
          <command commandId="com.humanfactor.emf.bindery.ui.saveOn" mnemonic="%saveOnMnemonic"/>
+         <command commandId="com.humanfactor.emf.bindery.ui.commit" mnemonic="%commitMnemonic">
+            <visibleWhen checkEnabled="true"/>
+         </command>
+         <command commandId="com.humanfactor.emf.bindery.ui.update" mnemonic="%updateMnemonic">
+            <visibleWhen checkEnabled="true"/>
+         </command>
+         <command commandId="com.humanfactor.emf.bindery.ui.sync" mnemonic="%syncMnemonic">
+            <visibleWhen checkEnabled="true"/>
+         </command>
          <command commandId="com.humanfactor.emf.bindery.ui.removeUnused" mnemonic="%removeUnusedMnemonic">
             <visibleWhen checkEnabled="true"/>
          </command>
@@ -57,6 +115,15 @@
          <toolbar id="com.humanfactor.emf.bindery.ui.toolbar" label="%categoryName">
             <command commandId="com.humanfactor.emf.bindery.ui.openFrom" style="push"/>
             <command commandId="com.humanfactor.emf.bindery.ui.saveOn" style="push"/>
+            <command commandId="com.humanfactor.emf.bindery.ui.commit" style="push">
+               <visibleWhen checkEnabled="true"/>
+            </command>
+            <command commandId="com.humanfactor.emf.bindery.ui.update" style="push">
+               <visibleWhen checkEnabled="true"/>
+            </command>
+            <command commandId="com.humanfactor.emf.bindery.ui.sync" style="push">
+               <visibleWhen checkEnabled="true"/>
+            </command>
          </toolbar>
       </menuContribution>
    </extension>

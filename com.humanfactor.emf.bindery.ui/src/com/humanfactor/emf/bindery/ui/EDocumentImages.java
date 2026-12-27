@@ -31,6 +31,7 @@ import org.osgi.framework.FrameworkUtil;
 
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentObjectState;
+import com.humanfactor.emf.bindery.core.EDocumentSynchronization;
 
 /**
  * Bindery's icons and overlays (04-icons.md), drawn in {@code docs/brand/icons} and exported to this bundle's
@@ -224,7 +225,9 @@ public final class EDocumentImages {
 	/**
 	 * @return {@code base} with the overlays {@code document} calls for: Unsaved while a save is needed and
 	 *         Read-only when it was opened read-only, Upgrade needed until the upgrade Open made is saved
-	 *         (SPI-05), and those its engine's {@link EDocumentOverlayProvider} gives, such as CDO's locks
+	 *         (SPI-05); for a document with a local copy ({@link EDocumentSynchronization#hasLocalCopy()}, OFF-01)
+	 *         Pending commit, Out of date and Conflict; and those its engine's {@link EDocumentOverlayProvider}
+	 *         gives, such as CDO's locks
 	 */
 	public ImageDescriptor decorate(ImageDescriptor base, EDocument document) {
 		if (document == null || !document.isOpen()) {
@@ -240,10 +243,22 @@ public final class EDocumentImages {
 		if (document.isUpgradeNeeded()) {
 			choose(chosen, DocumentOverlay.UPGRADE_NEEDED);
 		}
+		// Where two compete for a corner the higher rank is drawn: Conflict over Out of date over Upgrade needed, and
+		// Locked by someone else over Locked by you, since it is the lock that refuses a commit (EDOC-704).
+		EDocumentSynchronization synchronization = document.getSynchronization();
+		if (synchronization != null && synchronization.hasLocalCopy()) {
+			if (synchronization.isCommitNeeded()) {
+				choose(chosen, DocumentOverlay.PENDING_COMMIT);
+			}
+			if (synchronization.isOutOfDate()) {
+				choose(chosen, DocumentOverlay.OUT_OF_DATE);
+			}
+			if (synchronization.hasConflicts()) {
+				choose(chosen, DocumentOverlay.CONFLICT);
+			}
+		}
 		EDocumentOverlayProvider provider = overlayProvider(document.getEngine().getId());
 		if (provider != null) {
-			// Where two compete for a corner the higher rank is drawn: Conflict over Upgrade needed, and Locked
-			// by someone else over Locked by you, since it is the lock that refuses a commit (EDOC-704).
 			for (DocumentOverlay overlay : provider.getOverlays(document)) {
 				choose(chosen, overlay);
 			}

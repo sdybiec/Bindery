@@ -1,0 +1,300 @@
+// Copyright (c) 2026 Bindery contributors.
+//
+// This program and the accompanying materials are made available under the
+// terms of the Eclipse Public License 2.0 which is available at
+// https://www.eclipse.org/legal/epl-2.0/
+//
+// SPDX-License-Identifier: EPL-2.0
+
+// Duplicate business keys in the browser's Vellum engine (SH-10; 05-browser.md, Vellum engine, Business keys): which
+// elements share a key because of changes the server hasn't received, and what the user chose for them, as the
+// desktop's VellumKeys has it. The desktop reads the committed keys from a copy of the project with the pending
+// operations undone; the browser has the operations alone, so it follows them back for the elements it asks about.
+import type { EAttribute, EObject, EPackage, EReference, Resource } from "@emf-sapwood/core";
+import { type EditingDomain, RecordingCommand } from "@emf-sapwood/edit";
+import {
+  type EDocumentDuplicateKey, EDocumentKeyCheck, EDocumentKeyPolicies, type EDocumentKeySettingsProvider,
+} from "@humanfactor/bindery-web";
+import { idOf } from "@emf-vellum/sapwood";
+import { flatten, type Operation, valueOf } from "./conflict-values.ts";
+
+/** What to do with the elements that share a key (SH-10). None is ever chosen for the user. */
+export type KeyResolution =
+  /** Keep every element, with the key they share. */
+  | "KEEP_ALL"
+  /** Drop theirs, and point the references to them at mine. */
+  | "KEEP_MINE"
+  /** Drop mine, and point the references to them at theirs. */
+  | "KEEP_THEIRS";
+
+/**
+ * Two or more elements that have the same business key, which the user has to decide before the next Commit (SH-10), as
+ * the desktop's `EDocumentKeyConflict`.
+ */
+export interface VellumKeyConflict {
+  /** The reference whose elements are compared. */
+  readonly reference: EReference;
+  /** The element whose list they are in, or null when the whole document is compared. */
+  readonly owner: EObject | null;
+  /** The attributes that make up the key. */
+  readonly keys: readonly EAttribute[];
+  /** The first element's value of each key, null for one that is unset. */
+  readonly values: readonly unknown[];
+  /** The elements this user's uncommitted changes added, or gave this key; at least one. */
+  readonly mine: readonly EObject[];
+  /** The elements that were committed with this key; empty when all of them are mine. */
+  readonly theirs: readonly EObject[];
+  /** Whether the key policy never lets a duplicate be committed: keeping all of them then settles nothing. */
+  readonly rejected: boolean;
+}
+
+interface Found {
+  readonly conflict: VellumKeyConflict;
+  readonly duplicate: EDocumentDuplicateKey;
+}
+
+/** A document's key policies, the duplicates to decide and the ones the user chose to keep. */
+export class VellumKeys {
+  readonly #policies: EDocumentKeyPolicies;
+  /** Elements the user chose to keep though they share a key, by ID. */
+  #kept: { readonly reference: EReference; readonly ids: ReadonlySet<string> }[] = [];
+
+  constructor(code: EDocumentKeySettingsProvider | null) {
+    this.#policies = new EDocumentKeyPolicies({ code });
+  }
+
+  /** Adds a warning to the model's resource for each mistake in the key policies of its metamodel. */
+  report(resource: Resource, metamodel: EPackage): void {
+    for (const problem of this.#policies.getProblems([metamodel])) {
+      resource.warnings.push({ message: problem.message });
+    }
+  }
+
+  /** Forgets what the user chose to keep: it was committed, or the document shows another project. */
+  forget(): void {
+    this.#kept = [];
+  }
+
+  /**
+   * The duplicates to decide in the model as it is now.
+   * @param pending every operation the server hasn't received, in order
+   */
+  find(resource: Resource, pending: readonly unknown[]): Found[] {
+    if (pending.length === 0) {
+      return [];
+    }
+    const duplicates = new EDocumentKeyCheck(this.#policies).check(resource.contents).filter((each) =>
+      each.policy.onDuplicate === "reject" || each.policy.onDuplicate === "conflict" && !this.#isKept(each));
+    if (duplicates.length === 0) {
+      return [];
+    }
+    const committed = new CommittedKeys(pending);
+    const found: Found[] = [];
+    for (const duplicate of duplicates) {
+      const mine = duplicate.getNew((element) => committed.key(duplicate, element));
+      if (mine.length > 0) {
+        const { reference, keys, onDuplicate } = duplicate.policy;
+        found.push({
+          duplicate,
+          conflict: Object.freeze({
+            reference,
+            owner: duplicate.owner,
+            keys,
+            values: duplicate.values,
+            mine: Object.freeze(mine),
+            theirs: Object.freeze(duplicate.elements.filter((each) => !mine.includes(each))),
+            rejected: onDuplicate === "reject",
+          }),
+        });
+      }
+    }
+    return found;
+  }
+
+  /**
+   * Does what the user chose, as one command that can be undone. Those not chosen for stay to be decided.
+   * @throws RangeError if a choice would leave no element with the key, or delete the one to keep; nothing is changed
+   */
+  resolve(found: readonly Found[], choices: ReadonlyMap<VellumKeyConflict, KeyResolution>, resource: Resource,
+    domain: EditingDomain): void {
+    const keep: Found[] = [];
+    const changes: (() => void)[] = [];
+    for (const each of found) {
+      const choice = [...choices].find(([conflict]) => isSame(conflict, each.conflict))?.[1];
+      if (choice === undefined) {
+        continue;
+      }
+      if (choice === "KEEP_ALL") {
+        keep.push(each);
+        continue;
+      }
+      const { mine, theirs, reference } = each.conflict;
+      if (theirs.length === 0) {
+        throw new RangeError("All the elements with this key are mine");
+      }
+      const kept = (choice === "KEEP_MINE" ? mine : theirs)[0];
+      const dropped = choice === "KEEP_MINE" ? theirs : mine;
+      if (reference.containment && dropped.some((other) => contains(other, kept))) {
+        throw new RangeError("The element to keep is in one that would be deleted");
+      }
+      changes.push(() => {
+        // Another choice may have deleted some of them, or something they were in.
+        if (kept.eResource() === resource) {
+          each.duplicate.keep(kept, dropped.filter((other) => other.eResource() === resource), resource.contents);
+        }
+      });
+    }
+    if (changes.length > 0) {
+      domain.commandStack.execute(new KeepCommand(domain, changes));
+    }
+    for (const { duplicate } of keep) {
+      this.#kept.push({ reference: duplicate.policy.reference, ids: new Set(duplicate.elements.map(idOf)) });
+    }
+  }
+
+  #isKept(duplicate: EDocumentDuplicateKey): boolean {
+    return this.#kept.some((kept) => kept.reference === duplicate.policy.reference &&
+      duplicate.elements.every((element) => kept.ids.has(idOf(element))));
+  }
+}
+
+class KeepCommand extends RecordingCommand {
+  readonly #changes: readonly (() => void)[];
+
+  constructor(domain: EditingDomain, changes: readonly (() => void)[]) {
+    super(domain, "Resolve Duplicate Keys");
+    this.#changes = changes;
+  }
+
+  protected override prepare(): boolean {
+    return true;
+  }
+
+  protected override doExecute(): void {
+    this.#changes.forEach((change) => change());
+  }
+}
+
+/** An element as an operation that creates or deletes it carries it. */
+interface WireElement {
+  readonly id?: unknown;
+  readonly attributes?: Readonly<Record<string, unknown>>;
+  readonly references?: Readonly<Record<string, unknown>>;
+}
+
+interface WireOperation extends Operation {
+  readonly isDelete?: boolean;
+  readonly elements?: readonly WireElement[];
+  readonly oldValue?: unknown;
+  readonly child?: unknown;
+  readonly oldParent?: unknown;
+  readonly oldFeature?: unknown;
+  readonly newParent?: unknown;
+}
+
+/** What elements' keys were at the version the local copy is based on: as they are now, with `pending` undone. */
+class CommittedKeys {
+  readonly #operations: readonly WireOperation[];
+  /** Where in the operations each element is named. */
+  readonly #naming = new Map<unknown, Set<number>>();
+
+  constructor(pending: readonly unknown[]) {
+    this.#operations = flatten(pending) as WireOperation[];
+    this.#operations.forEach((operation, at) => {
+      const named = [operation.element, operation.child, operation.oldParent, operation.newParent,
+        ...(operation.elements ?? []).map((element) => element.id)];
+      for (const id of named) {
+        if (typeof id === "string") {
+          const places = this.#naming.get(id);
+          if (places === undefined) {
+            this.#naming.set(id, new Set([at]));
+          } else {
+            places.add(at);
+          }
+        }
+      }
+    });
+  }
+
+  /** The element's values, or null if it wasn't there, or, where one owner's list is compared, not in the list. */
+  key({ policy, owner }: EDocumentDuplicateKey, element: EObject): unknown[] | null {
+    const id = idOf(element);
+    const list = policy.scope === "owner" && owner !== null ? idOf(owner) : null;
+    const reference = policy.reference.name!;
+    const values = new Map<string, unknown>(policy.keys.map((key) => [key.name!, element.eGet(key) ?? null]));
+    const read = (key: EAttribute, wire: unknown) =>
+      values.set(key.name!, (wire == null ? key.defaultValue : valueOf(key, { wire }, () => null)) ?? null);
+    let exists = true;
+    let listed = true;
+    const places = new Set([...this.#naming.get(id) ?? [], ...this.#naming.get(list) ?? []]);
+    for (const at of [...places].sort((a, b) => b - a)) {
+      const operation = this.#operations[at];
+      if (operation.op === "createDelete") {
+        const itself = operation.elements!.find((each) => each.id === id);
+        const holder = operation.elements!.find((each) => each.id === list);
+        if (itself !== undefined) {
+          exists = operation.isDelete === true;
+          if (exists) {
+            policy.keys.forEach((key) => read(key, itself.attributes?.[key.name!]));
+          }
+        }
+        if (holder !== undefined) {
+          const held = holder.references?.[reference];
+          listed = operation.isDelete === true && (held === id || Array.isArray(held) && held.includes(id));
+        }
+      } else if (operation.op === "attribute" && operation.element === id) {
+        const key = policy.keys.find((each) => each.name === operation.feature);
+        if (key !== undefined) {
+          read(key, operation.oldValue);
+        }
+      } else if (operation.op === "reparent" && operation.child === id) {
+        listed = operation.oldParent === list && operation.oldFeature === reference;
+      } else if (operation.op === "multiRef" && operation.element === list && operation.feature === reference &&
+        operation.values!.includes(id)) {
+        listed = operation.isAdd !== true; // each end of a two-way reference has an operation of its own
+      }
+    }
+    return exists && (list === null || listed) ? policy.keys.map((key) => values.get(key.name!)) : null;
+  }
+}
+
+/** Whether `conflict`, which a caller may have asked for before an edit, is this one. */
+function isSame(conflict: VellumKeyConflict, other: VellumKeyConflict): boolean {
+  const same = (a: readonly EObject[], b: readonly EObject[]) => a.length === b.length && a.every((each, i) => each === b[i]);
+  return conflict === other || conflict.reference === other.reference && conflict.owner === other.owner &&
+      same(conflict.mine, other.mine) && same(conflict.theirs, other.theirs);
+}
+
+function contains(ancestor: EObject, object: EObject): boolean {
+  for (let up: EObject | null = object; up !== null; up = up.eContainer()) {
+    if (up === ancestor) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * A project's conformance schema, as Vellum's server gives it, without the keys of its lists. Vellum's merge asks about
+ * two elements of one list that would have the same `eKeys` when the workspace's endpoint tells it the lists' keys, and
+ * knows nothing of a key policy that lets them through. An app whose endpoint answers `conformanceSchema` with this
+ * leaves the question to the key policy, as the desktop does:
+ *
+ * ```ts
+ * const schemaOf = endpoint.conformanceSchema.bind(endpoint);
+ * endpoint.conformanceSchema = async (project) => withoutKeys(await schemaOf(project));
+ * ```
+ */
+export function withoutKeys(schema: unknown): unknown {
+  const { c: classes } = (schema ?? {}) as { c?: unknown };
+  if (!Array.isArray(classes)) {
+    return schema;
+  }
+  return {
+    ...(schema as object),
+    c: classes.map((type: { f?: unknown }) => !Array.isArray(type?.f) ? type : {
+      ...type,
+      f: type.f.map((feature: object) => Object.fromEntries(Object.entries(feature).filter(([name]) => name !== "ek"))),
+    }),
+  };
+}

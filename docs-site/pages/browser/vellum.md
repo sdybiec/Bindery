@@ -26,6 +26,7 @@ The engine doesn't talk to the server itself. You give it functions, built on `@
 | `policy` | No | The merge policy for Update and Sync; `AbortOnHardConflict` by default, so a conflict is the user's to decide |
 | `branch` | No | The branch whose announcements count; `trunk` by default |
 | `checkoutOnOpen`, `shareOnNew` | No | Both `true` by default (below) |
+| `keySettings` | No | Makes [key policies](#elements-with-the-same-key) stricter than the model says, or gives keys to a reference that has none |
 | `localMetamodels` | No | Where to keep the metamodel of projects that exist only locally, so they reopen after a page reload |
 | `copyMetamodels` | No | Where to keep the metamodel each local copy was made with. Give one that lasts as long as the workspaces: Open then notices a [model upgrade](#model-upgrades) and works without the server. |
 
@@ -53,7 +54,7 @@ URIs are the desktop's, `vellum://<server>/<project>/<model>`, where the model s
 | Save | `document.save()` | Hands the edits since the last Save to the workspace, which keeps them pending; needs no server |
 | Save As... | `document.saveAs(uri)` | Shares the model, unsaved changes included, as a new project on the same server; the document then is that project, with no undo history. Another server fails with EDOC-102. |
 | Save On... | `engines.saveOn(document, uri, { confirm })` | A copy made by the target engine's New. Asks first ([EDOC-801](../reference/errors.md#edoc-801)), because the version history stays behind. |
-| Commit | `document.commit(message)` | Saves, then sends what is pending as a new version. A stale base fails with [EDOC-703](../reference/errors.md#edoc-703). Does nothing when there's nothing to send. |
+| Commit | `document.commit(message)` | Saves, then sends what is pending as a new version. A stale base fails with [EDOC-703](../reference/errors.md#edoc-703). A [duplicate key](#elements-with-the-same-key) to decide fails with [EDOC-708](../reference/errors.md#edoc-708). Does nothing when there's nothing to send. |
 | Update | `document.update()` | Saves, then brings in the server's newer versions. A conflict leaves the model as it was and fails with [EDOC-702](../reference/errors.md#edoc-702). |
 | Sync | `document.sync(message)` | Update, then Commit |
 | Close | `document.close("discard")` | Hands nothing to the workspace; the next Open resumes the last save |
@@ -94,6 +95,36 @@ await document.resolve(choices);        // elements not named keep mine
 ```
 
 An element another user deleted stays deleted either way; choosing `KEEP_MINE` for it rejects before anything changes. Choosing `KEEP_THEIRS` for one of a linked group keeps theirs for all of it. Resolving leaves the result to commit.
+
+### Elements with the same key
+
+The engine checks [business keys](../guides/sharing-and-conflicts.md#elements-with-the-same-key-sh-10) as the desktop's does (SH-10). Where a reference's key policy says `conflict` or `reject`, an Update that merges in a duplicate fails with EDOC-702, with the other user's changes already in the document, and a Commit that would send one fails with [EDOC-708](../reference/errors.md#edoc-708). `keyConflicts()` lists the duplicates, each with its `reference`, `owner`, `keys` and `values`, and the elements that are `mine` and `theirs`:
+
+```ts
+import type { KeyResolution, VellumDocument, VellumKeyConflict } from "@humanfactor/bindery-web-vellum";
+
+// document: a VellumDocument
+const decided = new Map<VellumKeyConflict, KeyResolution>();
+for (const duplicate of document.keyConflicts()) {
+  decided.set(duplicate, duplicate.theirs.length === 0 ? "KEEP_ALL" : "KEEP_THEIRS"); // ask the user
+}
+document.resolveKeys(decided);
+```
+
+- `KEEP_MINE` and `KEEP_THEIRS` delete the others and point references to them at the one kept. Undo takes it back. When all the elements are mine, only `KEEP_ALL` or another key settles it. Under `reject`, only another key or deleting one does.
+- `conflictCount` doesn't count duplicates, and `resolve` doesn't fail when it leaves some, so check `keyConflicts()` after either.
+- `keySettings`, in the engine's options or those of one Open or New, makes a policy stricter for your app.
+
+**Turn Vellum's own question off.** Vellum's merge asks about every list with `eKeys`, whatever the key policy says, once your workspace's endpoint gives it the project's schema. Leave the keys out of that schema, where you create the endpoint:
+
+```ts
+import { withoutKeys } from "@humanfactor/bindery-web-vellum";
+
+const schemaOf = endpoint.conformanceSchema.bind(endpoint);
+endpoint.conformanceSchema = async (project) => withoutKeys(await schemaOf(project));
+```
+
+Otherwise a merge stops with EDOC-702 and a conflict on the user's element, even for a duplicate the policy only warns about.
 
 ## Attachments
 

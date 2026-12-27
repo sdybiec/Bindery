@@ -91,7 +91,7 @@ for (const duplicate of check.check(document.rootResource.contents)) {
 }
 ```
 
-No engine in the browser checks keys by itself yet: a Commit in the browser sends duplicates that the desktop would stop.
+The Vellum engine also stops a Commit for a duplicate the user has to decide ([Elements with the same key](vellum.md#elements-with-the-same-key)). The XMI engine doesn't check keys, as on the desktop.
 
 ## Not in the browser yet
 

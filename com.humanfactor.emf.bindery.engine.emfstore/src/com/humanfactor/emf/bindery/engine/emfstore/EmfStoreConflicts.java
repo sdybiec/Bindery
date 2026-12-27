@@ -32,9 +32,9 @@ import com.humanfactor.emf.bindery.core.EDocumentConflict;
 
 /**
  * Conflicts (SH-09) between a project's pending operations and the server's newer versions, as EMFStore's conflict
- * detection groups them: each of its buckets holds some of my operations and the incoming ones they conflict with,
+ * detection groups them: each {@link ESConflict} holds some of my operations and the incoming ones they conflict with,
  * and is decided as a whole, by accepting my operations and rejecting theirs, or the reverse. The elements of one
- * bucket are therefore linked (02-engines.md, EMFStore engine, Conflict resolution).
+ * conflict are therefore linked (02-engines.md, EMFStore engine, Conflict resolution).
  */
 final class EmfStoreConflicts {
 

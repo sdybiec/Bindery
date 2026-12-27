@@ -51,6 +51,8 @@ By default Open checks a document out when there is no local copy, and New share
 | Update | `com.humanfactor.emf.bindery.ui.update` | As Commit, and has a local copy |
 | Sync | `com.humanfactor.emf.bindery.ui.sync` | As Commit, and has a local copy |
 
+Commit and Sync first ask for an optional comment when there is something to commit. Left empty, the version gets the engine's own, such as "Committed by Bindery". If the action fails, for example because an Update conflicts, the comment is offered again next time.
+
 Commit does nothing when there is nothing to save or send. An Update or Sync that conflicts shows EDOC-702 with Resolve..., which opens Resolve Conflicts, and a Commit from a copy behind the server shows EDOC-703: run Update or Sync first. While other users are in the way, Sync shows a dialog with Cancel. The editor tab of a document with a local copy shows the Pending commit, Out of date and Conflict overlays.
 
 The engines' own UI bundles add the rest: Checkout and Share for [Vellum](vellum.md#commands-and-overlays) and [EMFStore](emfstore.md#commands-and-overlays), and Rollback for [CDO](cdo.md#commands-and-overlays).
@@ -65,7 +67,7 @@ The engines' own UI bundles add the rest: Checkout and Share for [Vellum](vellum
 
 Versions other users committed appear once you run Update; the view says when there are some. If the server can't be reached or wants you to sign in, the view says so and offers Try Again or Sign In.
 
-To show the view in your application's perspective, call `layout.addView("com.humanfactor.emf.bindery.ui.history")`. The Commit and Sync commands give no comment, so their versions show the engine's own, such as "Committed by Bindery". An application that asks its users for one passes `EDocument.OPTION_COMMIT_COMMENT` to `commit` or `sync`.
+To show the view in your application's perspective, call `layout.addView("com.humanfactor.emf.bindery.ui.history")`. The comments are the ones users give the Commit and Sync commands. A command of your own passes its comment as `EDocument.OPTION_COMMIT_COMMENT` to `commit` or `sync`.
 
 An editor you wrote by hand works with the view if it implements `EDocumentEditor` and is registered for the content type. For an input that has a commit (`EDocumentEditorInput.getCommit()`), it must show `getDocument()` and not open the URI, which names the document as it is now. `EDocumentEditorSupport` does this for you.
 

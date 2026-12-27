@@ -82,6 +82,7 @@ import com.humanfactor.emf.bindery.core.BasicEDocumentCommandStack;
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentAttachments;
 import com.humanfactor.emf.bindery.core.EDocumentCommit;
+import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
 import com.humanfactor.emf.bindery.core.EDocumentHistory;
 import com.humanfactor.emf.bindery.core.EDocumentConflict;
 import com.humanfactor.emf.bindery.core.EDocumentConflicts;
@@ -1101,7 +1102,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	/** Signs in, if needed, and makes the project's calls use the session. */
 	private ESUsersession connect(Map<String, ?> options) throws EDocumentException {
 		EmfStoreDocumentEngine.Server server = engine.signIn(address,
-				options != null && !options.isEmpty() ? options : this.options);
+				EDocumentCredentialProvider.from(options) != null ? options : this.options);
 		server.assign(project);
 		return server.session;
 	}

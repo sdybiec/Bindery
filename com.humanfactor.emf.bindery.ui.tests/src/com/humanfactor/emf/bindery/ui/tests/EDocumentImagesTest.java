@@ -293,6 +293,8 @@ class EDocumentImagesTest {
 		final Set<String> states = new java.util.HashSet<>();
 		/** The actions run, by method name. */
 		final List<String> ran = new java.util.ArrayList<>();
+		/** The comment each action was given, or null. */
+		final List<String> comments = new java.util.ArrayList<>();
 		com.humanfactor.emf.bindery.core.EDocumentException failure;
 		final com.humanfactor.emf.bindery.core.EDocumentSynchronization synchronization = proxy(
 				com.humanfactor.emf.bindery.core.EDocumentSynchronization.class, (proxy, method, args) -> {
@@ -300,6 +302,8 @@ class EDocumentImagesTest {
 						return "hasLocalCopy".equals(method.getName()) ? localCopy : states.contains(method.getName());
 					}
 					ran.add(method.getName());
+					comments.add(args[0] == null ? null
+							: (String) ((java.util.Map<?, ?>) args[0]).get(EDocument.OPTION_COMMIT_COMMENT));
 					if (failure != null) {
 						throw failure;
 					}
@@ -313,6 +317,7 @@ class EDocumentImagesTest {
 		case "isReadOnly" -> readOnly;
 		case "isSaveNeeded" -> saveNeeded;
 		case "isUpgradeNeeded" -> false;
+		case "getDisplayName" -> "Orders";
 		case "getEngine" -> engine("synced");
 		case "getSynchronization" -> synchronization;
 		default -> throw new UnsupportedOperationException(method.getName());

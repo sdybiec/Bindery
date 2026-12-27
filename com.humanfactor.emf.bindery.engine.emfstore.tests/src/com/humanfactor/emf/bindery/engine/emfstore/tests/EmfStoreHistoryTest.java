@@ -111,6 +111,14 @@ class EmfStoreHistoryTest {
 	}
 
 	@Test
+	void on06_sh07_optionsWithOnlyACommentSignInAsTheDocumentDoes() throws Exception {
+		options.put(EmfStoreDocumentEngine.OPTION_SHARE_ON_NEW, false);
+		EmfStoreDocument document = create("CommentOnly"); // which hasn't signed in yet
+		document.share(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Shared"), null);
+		assertTrue(document.isShared());
+	}
+
+	@Test
 	void on06_commitsOfAnElementAreThoseThatAddedOrChangedIt() throws Exception {
 		EmfStoreDocument document = withThreeVersions("Per element");
 		EDocumentHistory history = document.getHistory();

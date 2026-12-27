@@ -52,6 +52,7 @@ import com.humanfactor.emf.bindery.core.EDocumentCommandStack;
 import com.humanfactor.emf.bindery.core.EDocumentCommit;
 import com.humanfactor.emf.bindery.core.EDocumentConflict;
 import com.humanfactor.emf.bindery.core.EDocumentConflicts;
+import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
 import com.humanfactor.emf.bindery.core.EDocumentEditingDomainFactory;
 import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentError;
@@ -1155,7 +1156,7 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 
 	/** Signs in, if the server asks for it, before a call that needs the server. */
 	private void connect(Map<String, ?> options) throws EDocumentException {
-		engine.signIn(address, options != null && !options.isEmpty() ? options : this.options);
+		engine.signIn(address, EDocumentCredentialProvider.from(options) != null ? options : this.options);
 		watch(); // signed in: watching works now if it didn't before
 	}
 

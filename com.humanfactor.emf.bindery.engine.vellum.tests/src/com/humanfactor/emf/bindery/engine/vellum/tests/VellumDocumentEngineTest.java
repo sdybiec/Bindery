@@ -737,6 +737,14 @@ class VellumDocumentEngineTest {
 	}
 
 	@Test
+	void on06_sh07_optionsWithOnlyACommentSignInAsTheDocumentDoes() throws Exception {
+		VellumDocument document = (VellumDocument) engine.create(uri(), tracker("Orders"),
+				with(signedIn(), VellumDocumentEngine.OPTION_SHARE_ON_NEW, false), null); // which hasn't signed in yet
+		document.share(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Shared"), null);
+		assertTrue(document.isShared());
+	}
+
+	@Test
 	void on06_commitAndSyncRecordTheCommitComment() throws Exception {
 		VellumDocument mine = (VellumDocument) engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
 		add(mine, issue("Two"));

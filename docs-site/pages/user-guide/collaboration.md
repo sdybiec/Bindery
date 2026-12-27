@@ -11,7 +11,7 @@ Vellum uses a locally saved model and pending operations. The local copy is inde
 
 Sync runs Update then Commit. A collaborative workflow is to Save as you work, Update to incorporate others' changes, resolve any conflicts, then Commit. The local copy survives Close and Open. New normally shares and Open checks out when needed; applications can disable those defaults and expose Share or Checkout explicitly. Checkout can replace pending local changes (it asks first, EDOC-103), so confirm only after protecting them.
 
-Commit records a comment with the new version: the one an application passes as `EDocument.OPTION_COMMIT_COMMENT`, or "Committed by Bindery". The desktop Commit and Sync commands don't ask for one.
+Commit records a comment with the new version: the one an application passes as `EDocument.OPTION_COMMIT_COMMENT`, or "Committed by Bindery". The desktop Commit and Sync commands ask for one, which you can leave empty.
 
 ### Try a disconnected editing session
 

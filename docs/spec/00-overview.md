@@ -14,7 +14,7 @@ Every engine implements one base Service Provider Interface (SPI). There are thr
 
 Applications are written against the base SPI. They opt into sharing features only when they need them, so an editor built for files can later be pointed at Vellum, EMFStore, or CDO without rewriting its NOSSC handling.
 
-Requirements in this specification carry IDs (SPI-, FS-, SH-, OFF-, ON-, WEB-) so other documents can cite them.
+Requirements in this specification carry IDs (SPI-, FS-, SH-, OFF-, ON-, WEB-, ADM-, REP-) so other documents can cite them.
 
 ## Architecture
 
@@ -176,7 +176,7 @@ The doc site, for developers building applications on Bindery and operators runn
 
 ### Identifiers in documents
 
-- **Requirement IDs** use the prefixes SPI-, FS-, SH-, OFF-, ON-, and WEB-, numbered in two digits.
+- **Requirement IDs** use the prefixes SPI-, FS-, SH-, OFF-, ON-, WEB-, ADM-, and REP-, numbered in two digits.
 - **Error codes** use `EDOC-nnn`. They stay tied to the API name, so a future change of product name does not change any code.
 
 ### Writing the names

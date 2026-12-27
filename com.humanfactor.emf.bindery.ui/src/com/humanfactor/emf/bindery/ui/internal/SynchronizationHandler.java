@@ -9,10 +9,14 @@
  */
 package com.humanfactor.emf.bindery.ui.internal;
 
+import java.lang.ref.WeakReference;
+import java.util.Map;
+
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.core.expressions.IEvaluationContext;
 import org.eclipse.core.runtime.Adapters;
+import org.eclipse.jface.window.Window;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.ISources;
 import org.eclipse.ui.handlers.HandlerUtil;
@@ -27,7 +31,8 @@ import com.humanfactor.emf.bindery.ui.dialogs.EDocumentWaitMonitor;
 /**
  * Commit, Update and Sync (OFF-01) for the active {@link EDocumentEditor}'s document, on any engine with a server,
  * through {@link EDocument#getSynchronization()}. Commit is enabled while the document is open and can be saved in
- * place, Update and Sync while it also has a local copy: an online CDO document has nothing to update. A failure, such
+ * place, Update and Sync while it also has a local copy: an online CDO document has nothing to update. Commit and Sync
+ * ask for a comment (ON-06) when there is something to commit. A failure, such
  * as EDOC-702 when an Update conflicts or EDOC-703 when a Commit finds the copy behind the server, shows the error
  * dialog (SPI-07).
  */
@@ -38,8 +43,11 @@ public abstract class SynchronizationHandler extends AbstractHandler {
 		@Override
 		public void run(EDocument document, Shell shell) throws EDocumentException {
 			EDocumentSynchronization synchronization = document.getSynchronization();
-			if (document.isSaveNeeded() || synchronization.isCommitNeeded()) {
-				synchronization.commit(null, null);
+			if (hasChanges(document)) {
+				withComment(document, shell, "Commit", options -> {
+					synchronization.commit(options, null);
+					return true;
+				});
 			}
 		}
 
@@ -61,16 +69,63 @@ public abstract class SynchronizationHandler extends AbstractHandler {
 	public static final class Sync extends SynchronizationHandler {
 		@Override
 		public void run(EDocument document, Shell shell) throws EDocumentException {
+			if (hasChanges(document)) {
+				withComment(document, shell, "Sync", options -> sync(document, shell, options));
+			} else {
+				sync(document, shell, null);
+			}
+		}
+
+		/** @return whether it wasn't canceled */
+		private static boolean sync(EDocument document, Shell shell, Map<String, ?> options)
+				throws EDocumentException {
 			try (EDocumentWaitMonitor monitor = new EDocumentWaitMonitor(shell,
 					"Waiting for another user to finish syncing...")) {
 				try {
-					document.getSynchronization().sync(null, monitor);
+					document.getSynchronization().sync(options, monitor);
+					return true;
 				} catch (EDocumentException e) {
 					if (!monitor.wasCanceled()) {
 						throw e;
 					}
+					return false;
 				}
 			}
+		}
+	}
+
+	/** The part of a Commit or Sync that comes after the comment. */
+	@FunctionalInterface
+	private interface Committing {
+		/** @return whether it ran to its end, rather than being canceled */
+		boolean run(Map<String, ?> options) throws EDocumentException;
+	}
+
+	/** The comment of the last Commit or Sync that failed or was canceled, for the same document's next one. */
+	private static String unusedComment = "";
+	private static WeakReference<EDocument> unusedCommentDocument = new WeakReference<>(null);
+
+	private static boolean hasChanges(EDocument document) {
+		return document.isSaveNeeded() || document.getSynchronization().isCommitNeeded();
+	}
+
+	/**
+	 * Asks for a comment and runs {@code committing} with it, or does nothing if the user cancels. An empty comment
+	 * passes no options, so the document's own default applies. When the action fails, as it does on a conflict, the
+	 * comment is offered again next time.
+	 */
+	private static void withComment(EDocument document, Shell shell, String action, Committing committing)
+			throws EDocumentException {
+		CommitCommentDialog dialog = new CommitCommentDialog(shell, action, document.getDisplayName(),
+				unusedCommentDocument.get() == document ? unusedComment : "");
+		if (dialog.open() != Window.OK) {
+			return;
+		}
+		String comment = dialog.getComment();
+		unusedComment = comment;
+		unusedCommentDocument = new WeakReference<>(document);
+		if (committing.run(comment.isEmpty() ? null : Map.of(EDocument.OPTION_COMMIT_COMMENT, comment))) {
+			unusedCommentDocument = new WeakReference<>(null);
 		}
 	}
 

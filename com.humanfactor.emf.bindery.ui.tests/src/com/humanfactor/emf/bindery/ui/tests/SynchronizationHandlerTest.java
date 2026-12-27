@@ -22,8 +22,11 @@ import java.util.Map;
 import org.eclipse.core.runtime.IConfigurationElement;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
+import org.eclipse.swt.widgets.Text;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -119,11 +122,11 @@ class SynchronizationHandlerTest {
 		commit.run(synced.document, shell);
 		assertEquals(List.of(), synced.ran);
 		synced.states.add("isCommitNeeded");
-		commit.run(synced.document, shell);
+		run(commit, "Commit", "", "Commit");
 		assertEquals(List.of("commit"), synced.ran, "saved changes the server hasn't received");
 		synced.states.clear();
 		synced.saveNeeded = true;
-		commit.run(synced.document, shell);
+		run(commit, "Commit", "", "Commit");
 		assertEquals(List.of("commit", "commit"), synced.ran, "unsaved changes");
 	}
 
@@ -137,5 +140,65 @@ class SynchronizationHandlerTest {
 				.toException();
 		assertSame(synced.failure, assertThrows(EDocumentException.class, () -> update.run(synced.document, shell)));
 		assertSame(synced.failure, assertThrows(EDocumentException.class, () -> sync.run(synced.document, shell)));
+	}
+
+	@Test
+	void on06_commitAndSyncRecordTheCommentTheUserGives() throws Exception {
+		synced.states.add("isCommitNeeded");
+		run(commit, "Commit", " Added the order ", "Commit");
+		run(sync, "Sync", "Renamed it", "Sync");
+		run(commit, "Commit", " ", "Commit");
+		assertEquals(List.of("commit", "sync", "commit"), synced.ran);
+		assertEquals(Arrays.asList("Added the order", "Renamed it", null), synced.comments,
+				"without a comment, the document's own default applies");
+	}
+
+	@Test
+	void on06_cancelCommitsNothing() throws Exception {
+		synced.states.add("isCommitNeeded");
+		run(commit, "Commit", "Not yet", "Cancel");
+		run(sync, "Sync", "Not yet", "Cancel");
+		assertEquals(List.of(), synced.ran);
+	}
+
+	@Test
+	void on06_theCommentOfAFailedCommitIsOfferedAgain() throws Exception {
+		synced.states.add("isCommitNeeded");
+		synced.failure = EDocumentDiagnostic.of(EDocumentError.MERGE_NEEDED).document(URI.createURI("synced:Orders"), "Orders")
+				.toException();
+		assertThrows(EDocumentException.class, () -> run(commit, "Commit", "Added the order", "Commit"));
+		synced.failure = null;
+		run(sync, "Sync", null, "Sync");
+		assertEquals(List.of("Added the order", "Added the order"), synced.comments);
+
+		run(commit, "Commit", null, "Commit");
+		assertNull(synced.comments.get(2), "a comment that was used isn't offered again");
+	}
+
+	/** Runs the command and answers its dialog: types {@code comment}, unless null, and presses {@code button}. */
+	private void run(SynchronizationHandler command, String title, String comment, String button)
+			throws EDocumentException {
+		DialogDriver driver = new DialogDriver(shell.getDisplay(), shell);
+		driver.when(title, dialog -> {
+			if (comment != null) {
+				text(dialog).setText(comment);
+			}
+			EDocumentDialogsTest.press(EDocumentDialogsTest.button(dialog, button));
+		});
+		try {
+			command.run(synced.document, shell);
+		} finally {
+			driver.stop();
+		}
+	}
+
+	private static Text text(Composite parent) {
+		for (Control child : parent.getChildren()) {
+			Text found = child instanceof Text text ? text : child instanceof Composite composite ? text(composite) : null;
+			if (found != null) {
+				return found;
+			}
+		}
+		return null;
 	}
 }

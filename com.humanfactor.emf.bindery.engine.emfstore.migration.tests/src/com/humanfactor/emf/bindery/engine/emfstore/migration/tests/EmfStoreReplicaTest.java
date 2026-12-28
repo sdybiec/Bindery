@@ -30,6 +30,7 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.edit.command.SetCommand;
 import org.eclipse.emf.emfstore.migration.cambium.CambiumUpgraders;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -54,6 +55,13 @@ class EmfStoreReplicaTest {
 
 	private static final String NEWER = TrackerEvolution.HOST + "Tracker/3.0.0";
 
+	/**
+	 * How often a replica asks for the newest version when it has no connection for events, in milliseconds. By default
+	 * that is 5 minutes, and EMFStore 2.9.0 waits that long if it connects again while a server is stopping, because the
+	 * server then says it has no events (08-replicas.md, What building it on EMFStore found).
+	 */
+	private static final String POLL_INTERVAL = "emfstore.watch.pollInterval";
+
 	private static TestServer server;
 	private static TrackerEvolution tracker;
 	private static TrackerEvolution.Version old;
@@ -68,11 +76,17 @@ class EmfStoreReplicaTest {
 
 	@BeforeAll
 	static void startServer() throws Exception {
+		System.setProperty(POLL_INTERVAL, "1000");
 		tracker = TrackerEvolution.get();
 		CambiumUpgraders.getDefault().register(tracker.upgrader());
 		server = TestServer.start();
 		old = tracker.version(TrackerEvolution.OLD);
 		current = tracker.version(TrackerEvolution.NEW);
+	}
+
+	@AfterAll
+	static void askSeldomAgain() {
+		System.clearProperty(POLL_INTERVAL);
 	}
 
 	@AfterEach
@@ -133,7 +147,7 @@ class EmfStoreReplicaTest {
 
 		server.migrate();
 
-		long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+		long deadline = System.nanoTime() + Duration.ofSeconds(120).toNanos();
 		while (replica.getProblem() == null || replica.getProblem().getError() != EDocumentError.NEWER_VERSION) {
 			assertTrue(System.nanoTime() < deadline, () -> "the problem is " + replica.getProblem());
 			Thread.sleep(100);

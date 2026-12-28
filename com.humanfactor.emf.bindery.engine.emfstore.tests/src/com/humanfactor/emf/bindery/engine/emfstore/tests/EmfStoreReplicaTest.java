@@ -47,6 +47,13 @@ import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
 /** The replica contract on EMFStore. The owner is the server's super user. */
 class EmfStoreReplicaTest extends ReplicaContract {
 
+	/**
+	 * How often a replica asks for the newest version when it has no connection for events, in milliseconds. By default
+	 * that is 5 minutes, and EMFStore 2.9.0 waits that long if it connects again while a server is stopping, because the
+	 * server then says it has no events (08-replicas.md, What building it on EMFStore found).
+	 */
+	private static final String POLL_INTERVAL = "emfstore.watch.pollInterval";
+
 	private static final AtomicInteger COUNT = new AtomicInteger();
 
 	/** The newest versions the server named, by project and number. */
@@ -60,6 +67,7 @@ class EmfStoreReplicaTest extends ReplicaContract {
 
 	@BeforeAll
 	static void startTestServer() throws Exception {
+		System.setProperty(POLL_INTERVAL, "1000");
 		server = TestServer.start();
 		connection = ESWorkspaceProviderImpl.getInstance().getConnectionManager();
 		ESWorkspaceProviderImpl.getInstance().setConnectionManager((ConnectionManager) Proxy.newProxyInstance(
@@ -84,6 +92,7 @@ class EmfStoreReplicaTest extends ReplicaContract {
 
 	@AfterAll
 	static void removeProxy() {
+		System.clearProperty(POLL_INTERVAL);
 		ESWorkspaceProviderImpl.getInstance().setConnectionManager(connection);
 	}
 

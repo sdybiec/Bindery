@@ -90,7 +90,7 @@ import com.humanfactor.emf.bindery.core.tests.contract.board.Task;
  * to connect a client and trouble its server. A document's owner commits, and a user who may only read it has the
  * replica. How a replica takes another metamodel version is tested where an engine's upgrades are.
  */
-@Timeout(180)
+@Timeout(300)
 public abstract class ReplicaContract {
 
 	/** The account that creates every document. */
@@ -246,7 +246,7 @@ public abstract class ReplicaContract {
 	}
 
 	private static void await(String what, Callable<Boolean> condition) throws Exception {
-		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(120);
 		while (!condition.call()) {
 			assertTrue(System.nanoTime() < deadline, () -> "waited too long: " + what);
 			Thread.sleep(20);

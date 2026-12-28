@@ -157,10 +157,20 @@ final class TestServer {
 
 	/** @return a session of the super user, signed in on first call */
 	synchronized ESUsersession superUser() throws ESException {
-		if (superUser == null || !superUser.isLoggedIn()) {
+		if (superUser == null || !superUser.isLoggedIn() || !knows(superUser)) {
 			superUser = server().login(SUPER_USER, SUPER_PASSWORD);
 		}
 		return superUser;
+	}
+
+	/** @return whether the server still has the session, which another test may have ended; the client can't tell */
+	private static boolean knows(ESUsersession session) {
+		try {
+			EMFStoreController.getInstance().getAccessControl().getSessions().isValid(session.getSessionId());
+			return true;
+		} catch (ESException ended) {
+			return false;
+		}
 	}
 
 	/** Stops the server, until {@link #startAgain}. */

@@ -24,7 +24,6 @@ import org.eclipse.emf.common.util.BasicMonitor;
 import org.eclipse.emf.common.util.URI;
 
 import com.humanfactor.emf.bindery.core.EDocumentAttachment;
-import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentReplica;
@@ -63,8 +62,7 @@ public final class LibraryCatalog implements AutoCloseable {
 	 */
 	public LibraryCatalog(URI uri, Map<String, ?> options) throws EDocumentException {
 		// docs:start open
-		EDocumentEngine engine = EDocumentEngines.getDefault().getEngine(uri);
-		EDocumentReplicas replicas = engine == null ? null : engine.getReplicas();
+		EDocumentReplicas replicas = EDocumentEngines.getDefault().getEngine(uri).getReplicas();
 		if (replicas == null) { // XMI and CDO have none
 			throw new IllegalArgumentException("Bindery has no replicas for " + uri);
 		}

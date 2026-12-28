@@ -38,8 +38,7 @@ Open one replica for each document when your application starts, and share it. D
 
 <!-- source: examples/com.humanfactor.emf.bindery.examples.catalog/src/com/humanfactor/emf/bindery/examples/catalog/LibraryCatalog.java#open -->
 ```java
-EDocumentEngine engine = EDocumentEngines.getDefault().getEngine(uri);
-EDocumentReplicas replicas = engine == null ? null : engine.getReplicas();
+EDocumentReplicas replicas = EDocumentEngines.getDefault().getEngine(uri).getReplicas();
 if (replicas == null) { // XMI and CDO have none
     throw new IllegalArgumentException("Bindery has no replicas for " + uri);
 }

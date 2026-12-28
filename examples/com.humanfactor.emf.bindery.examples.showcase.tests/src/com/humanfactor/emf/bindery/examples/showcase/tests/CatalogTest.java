@@ -197,8 +197,9 @@ class CatalogTest {
 	}
 
 	@Test
-	void rep01_anEngineWithoutReplicasIsRefused() {
-		assertThrows(IllegalArgumentException.class, () -> catalog(URI.createFileURI("/tmp/orders.library"), null));
+	void rep01_anEngineWithoutReplicasIsRefused() throws Exception {
+		URI uri = GuideTourTest.file("orders.library"); // an absolute path on Windows too
+		assertThrows(IllegalArgumentException.class, () -> catalog(uri, null));
 	}
 
 	@Test

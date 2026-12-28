@@ -28,7 +28,7 @@ After New, the document's URI is the one with the project's global ID, so read i
 | `com.humanfactor.emf.bindery.engine.emfstore` | The engine, registered for `emfstore` |
 | `com.humanfactor.emf.bindery.engine.emfstore.ui` | The Checkout and Share commands ([Commands and overlays](#commands-and-overlays)) |
 
-None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product by bundle ID. The engine requires the fork's client bundles, from its p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.9.0/`. To upgrade stored projects, add the fork's `org.eclipse.emf.emfstore.migration.cambium` too ([Upgrading](#upgrading)).
+None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product by bundle ID. The engine requires the fork's client bundles, from its p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.10.0/`. To upgrade stored projects, add the fork's `org.eclipse.emf.emfstore.migration.cambium` too ([Upgrading](#upgrading)).
 
 ## Setting up the client
 

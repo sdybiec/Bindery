@@ -233,7 +233,7 @@ Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore en
 
 **Commands.** Commit, Update and Sync are the shared commands (Extended actions). `com.humanfactor.emf.bindery.engine.vellum.ui` defines Checkout, which asks for a model on a Vellum server and checks it out, and Share, enabled for an open document that isn't shared, each with its icon; it places neither in a menu or toolbar, and an application that turns off checking out on Open or sharing on New adds them where it wants. The bundle also contributes the Vellum engine icon ([04-icons.md](04-icons.md)).
 
-**Client library.** The engine requires Vellum's client bundles, from Vellum 1.7.0 on Maven Central (00-overview.md, Platform). Its tests start Vellum's server in process (`ServerLauncher`) and connect to it over HTTP.
+**Client library.** The engine requires Vellum's client bundles, from Vellum 1.8.0 on Maven Central (00-overview.md, Platform). Its tests start Vellum's server in process (`ServerLauncher`) and connect to it over HTTP.
 
 ### EMFStore engine
 
@@ -474,7 +474,7 @@ Other users aren't asked, because no server says who has a copy.
 
 ## Replicas
 
-`EDocumentEngine.getReplicas()` returns an `EDocumentReplicas` on EMFStore, and null on XMI, Vellum and CDO. A replica is a read-only copy of a stored document in the application's memory that follows the newest version by itself. It isn't an `EDocument`: it has no Save, undo, conflicts or editing domain. [08-replicas.md](08-replicas.md) has the rules every engine keeps and the reasons behind them.
+`EDocumentEngine.getReplicas()` returns an `EDocumentReplicas` on Vellum and EMFStore, and null on XMI and CDO. A replica is a read-only copy of a stored document in the application's memory that follows the newest version by itself. It isn't an `EDocument`: it has no Save, undo, conflicts or editing domain. [08-replicas.md](08-replicas.md) has the rules every engine keeps and the reasons behind them.
 
 | ID | Requirement |
 | --- | --- |
@@ -483,6 +483,17 @@ Other users aren't asked, because no server says who has a copy.
 | REP-03 | Follows the newest version by itself, and reports what each update changed. |
 | REP-04 | Goes on serving the last version it has when the server can't be reached or an update fails. It reports how current that version is and what is wrong, and recovers by itself. |
 | REP-05 | Can keep its model in a folder, so that it starts again without loading everything, and without the server. |
+
+**Vellum.** The engine opens the follower of Vellum's EMF client kit (`EmfFollower`, 1.8.0).
+
+- **Address.** The URI of a project on the server. A server's address fails with EDOC-102, and a project the server doesn't list for the user with EDOC-101.
+- **Root.** `getRoot()` is the project's first element, as for a document. `open` fails with EDOC-302 if there is none; later, a commit that deletes it makes `getRoot()` null.
+- **Versions** are the IDs of the versions on `trunk`, the same text as a commit's ID in the history (ON-06).
+- **Metamodel.** `open` asks the server which metamodel it records for the project, and looks it up as Open does. A project that Open would upgrade fails with EDOC-202, a newer one with EDOC-204, one the application doesn't have with EDOC-201 (SPI-05), and one without a recorded metamodel with EDOC-301. A running replica keeps its last version and reports the same code.
+- **Folder.** `OPTION_FOLDER` holds the model, a lock file, and `bindery-metamodel.txt`, the namespace URI of the model's metamodel, which `open` needs when the server can't be reached. If the application can't use that version, `open` fails as if there were no folder. EDOC-308 says whether another replica uses the folder or it can't be written.
+- **Sign-in.** Each replica has a session of its own, apart from the engine's documents and other replicas, and keeps the user name and password in memory. If the engine's `Connector` gives a client that is signed in already, nobody is asked.
+- **Version events.** Without them (`vellum.events.enabled`, off by default on the server), a replica asks for a new version every 30 seconds.
+- **Shutdown.** Disposing of the engine closes its replicas.
 
 **EMFStore.** The engine opens EMFStore's own replica (`ESServer.openReplica`, 2.10.0).
 
@@ -524,7 +535,7 @@ Close never discards changes silently. When a document has unsaved changes, Clos
 | Removing unused attachment content | Yes | Yes; frees no server storage while history keeps it | Not yet | No | No |
 | Details and deletion of stored documents (ADM-01, ADM-02) | No | Yes | Yes | On the server, through the online mode | Yes; not who changed it last |
 | Roles of a stored document's users (ADM-03) | No | Yes | Yes | No | No |
-| Replicas (REP-01 to REP-05) | No | Not yet | Yes | No | No |
+| Replicas (REP-01 to REP-05) | No | Yes | Yes | No | No |
 | Version history | No | Yes, up to the local copy's version, with past versions checked out read-only (ON-06) | Yes, up to the local copy's version, with past versions fetched read-only (ON-06) | On the server, through the online mode | Yes, through audit views (ON-06) |
 | Branches | No | Not specified | Not specified | `MAIN` only | Yes (ON-06) |
 | Queries run on the server | No | Not specified | No | No | Yes, in OCL (ON-05) |

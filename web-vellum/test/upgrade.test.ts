@@ -85,8 +85,6 @@ describe("a Vellum document across a model upgrade", () => {
             server.historyRows(project, branch).map((row) => ({
               ...row,
               metamodel: metamodelOf(row.metamodel),
-              // A Vellum server stores an upgrade whole, and says so; the in-memory one says it only of a first version.
-              hasSnapshot: row.hasSnapshot || row.message?.startsWith("migrate to ") === true,
               ...stored,
             })),
           getChanges: (project, from, to) => server.getChanges(project, from, to),

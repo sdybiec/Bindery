@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -62,6 +63,8 @@ import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentHistory;
+import com.humanfactor.emf.bindery.core.EDocumentReplica;
+import com.humanfactor.emf.bindery.core.EDocumentReplicas;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler.Decision;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocument;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocumentEngine;
@@ -159,6 +162,8 @@ class VellumUpgradingTest {
 		int upgrades;
 		/** Thrown by the next upgrade instead of upgrading, if set. */
 		ModelEvolutionException failure;
+		/** Whether it is an older application's, which knows only 1.0.0. */
+		boolean older;
 		/** Whether 2.0.0 has no place for a title, and gives every issue the same summary. */
 		boolean forgetsTitles;
 
@@ -193,13 +198,13 @@ class VellumUpgradingTest {
 		@Override
 		public boolean needsUpgrade(String contentType) throws ModelEvolutionException {
 			if (OLD.equals(contentType)) {
-				return true;
+				return !older;
 			}
-			if (NEW.equals(contentType)) {
+			if (!older && NEW.equals(contentType)) {
 				return false;
 			}
 			if (contentType.startsWith("http://bindery.test/vellum/tracker/")) {
-				throw new NewerVersionException(contentType, NEW);
+				throw new NewerVersionException(contentType, getMostRecentContentType());
 			}
 			throw new ModelEvolutionException(contentType + " is not in this evolution");
 		}
@@ -216,7 +221,7 @@ class VellumUpgradingTest {
 
 		@Override
 		public String getMostRecentContentType() {
-			return NEW;
+			return older ? OLD : NEW;
 		}
 
 		@Override
@@ -581,6 +586,122 @@ class VellumUpgradingTest {
 		} finally {
 			plain.dispose();
 		}
+	}
+
+	// --- Replicas (REP-01, REP-04, REP-05) ---
+
+	private static EDocumentReplica replica(VellumDocumentEngine of, URI uri, Map<String, Object> more) throws Exception {
+		Map<String, Object> options = new HashMap<>(signedIn());
+		options.put(EDocumentReplicas.OPTION_UPDATE_DELAY, Duration.ofMillis(50));
+		options.putAll(more);
+		return of.getReplicas().open(uri, options, null, null);
+	}
+
+	private static List<String> summaries(EDocumentReplica replica) {
+		return replica.read(model -> V2.summaries(model.getRoot()));
+	}
+
+	private static List<String> oldTitles(EDocumentReplica replica) {
+		return replica.read(model -> issues(model.getRoot()).stream()
+				.map(issue -> (String) issue.eGet(VellumDocumentEngineTest.TITLE)).toList());
+	}
+
+	private static EDocumentException awaitProblem(EDocumentReplica replica) throws Exception {
+		long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+		while (replica.getProblem() == null) {
+			assertTrue(System.nanoTime() < deadline, "the replica has no problem");
+			Thread.sleep(50);
+		}
+		return replica.getProblem();
+	}
+
+	@Test
+	void edoc202_aReplicaOfAnOlderProjectIsNotUpgraded() throws Exception {
+		URI uri = shareOld("a");
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> replica(engine, uri, Map.of()));
+
+		assertEquals(EDocumentError.UPGRADE_NEEDED, e.getError(), e.getMessage());
+		assertEquals("1.0.0", e.getDiagnostic().getValues().get("from"));
+		assertEquals("2.0.0", e.getDiagnostic().getValues().get("to"));
+	}
+
+	@Test
+	void rep01_aReplicaOfTheApplicationsOwnVersion() throws Exception {
+		URI uri = uri(project);
+		engine.create(uri, V2.newTracker("Orders", "a"), signedIn(), null).close(UnsavedChanges.DISCARD, null, null);
+
+		assertEquals(List.of("a"), summaries(replica(engine, uri, Map.of())));
+	}
+
+	@Test
+	void edoc204_aReplicaOfANewerProject() throws Exception {
+		URI uri = uri(project);
+		writer.create(uri, V3.newTracker("Orders", "a"), signedIn(), null).close(UnsavedChanges.DISCARD, null, null);
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> replica(engine, uri, Map.of()));
+		assertEquals(EDocumentError.NEWER_VERSION, e.getError(), e.getMessage());
+		assertEquals("3.0.0", e.getDiagnostic().getValues().get("version"));
+
+		Object installed = EPackage.Registry.INSTANCE.remove(NEWER);
+		try {
+			e = assertThrows(EDocumentException.class, () -> replica(writer, uri, Map.of()));
+			assertEquals(EDocumentError.UNKNOWN_CONTENT_TYPE, e.getError(), e.getMessage());
+			assertEquals(NEWER, e.getDiagnostic().getValues().get("nsUri"));
+		} finally {
+			EPackage.Registry.INSTANCE.put(NEWER, installed);
+		}
+	}
+
+	@Test
+	void edoc204_aRunningReplicaKeepsItsVersionWhenTheProjectIsUpgraded() throws Exception {
+		URI uri = shareOld("a", "b");
+		upgrader.older = true;
+		Map<String, Object> saved = Map.of(EDocumentReplicas.OPTION_FOLDER, dir.resolve("replica").toFile());
+		EDocumentReplica replica = replica(engine, uri, saved);
+		EDocumentReplica withoutUpgraders = replica(writer, uri, Map.of());
+
+		migrate(uri);
+		assertThrows(EDocumentException.class, () -> replica.refresh(null));
+
+		EDocumentException problem = awaitProblem(replica);
+		assertEquals(EDocumentError.NEWER_VERSION, problem.getError(), problem.getMessage());
+		assertEquals("2.0.0", problem.getDiagnostic().getValues().get("version"));
+		assertEquals(List.of("a", "b"), oldTitles(replica));
+		assertEquals(EDocumentError.NEWER_VERSION,
+				assertThrows(EDocumentException.class, () -> replica(engine, uri, Map.of())).getError());
+		// it has 2.0.0 installed, but its readers have seen 1.0.0
+		assertThrows(EDocumentException.class, () -> withoutUpgraders.refresh(null));
+		problem = awaitProblem(withoutUpgraders);
+		assertEquals(EDocumentError.UNKNOWN_CONTENT_TYPE, problem.getError(), problem.getMessage());
+		assertEquals(NEW, problem.getDiagnostic().getValues().get("nsUri"));
+		assertEquals(List.of("a", "b"), oldTitles(withoutUpgraders));
+
+		// the updated application, with the folder saved under the older version
+		replica.close();
+		upgrader.older = false;
+		EDocumentReplica upgraded = replica(engine, uri, saved);
+		assertEquals(List.of("a", "b"), summaries(upgraded));
+		assertEquals(replica.<List<String>, RuntimeException>read(model -> issues(model.getRoot()).stream().map(model::getID).toList()),
+				upgraded.<List<String>, RuntimeException>read(model -> V2.issuesOf(model.getRoot()).stream().map(model::getID).toList()),
+				"elements keep their IDs");
+	}
+
+	@Test
+	void rep05_aFolderOfAnotherVersionDoesNotReplaceTheServer() throws Exception {
+		URI uri = shareOld("a");
+		Map<String, Object> saved = Map.of(EDocumentReplicas.OPTION_FOLDER, dir.resolve("replica").toFile());
+		replica(writer, uri, saved).close();
+		VellumDocumentEngine cutOff = new VellumDocumentEngine(() -> engines,
+				name -> VellumDocumentEngine.HTTP.connect("localhost:1"), () -> dir.resolve("cut-off"), () -> {
+					XmiUpgrading upgrading = new XmiUpgrading();
+					upgrading.register(upgrader);
+					return upgrading;
+				});
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> replica(cutOff, uri, saved));
+
+		assertEquals(EDocumentError.SERVER_UNREACHABLE, e.getError(), e.getMessage());
 	}
 
 	/** A server of its own, whose store a test can make forget which metamodel each version was stored under. */

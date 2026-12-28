@@ -10,6 +10,7 @@
 package com.humanfactor.emf.bindery.engine.emfstore.migration.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -19,8 +20,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
@@ -31,6 +34,8 @@ import org.eclipse.emf.emfstore.client.ESReplicaChange;
 import org.eclipse.emf.emfstore.client.ESReplicaListener;
 import org.eclipse.emf.emfstore.client.ESReplicaOptions;
 import org.eclipse.emf.emfstore.migration.cambium.CambiumUpgraders;
+import org.eclipse.emf.emfstore.server.exceptions.ESException;
+import org.eclipse.emf.emfstore.server.exceptions.ESPackageNotAcceptedException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,6 +55,7 @@ class EmfStoreReplicaPrototypeTest {
 
 	private EmfStoreDocumentEngine engine;
 	private Map<String, Object> options;
+	private Predicate<EPackage> accepted;
 	private final List<ESReplica> replicas = new ArrayList<>();
 	private final List<ESReplicaChange> changes = new CopyOnWriteArrayList<>();
 
@@ -104,8 +110,33 @@ class EmfStoreReplicaPrototypeTest {
 		assertEquals(before, ids(replica), "every element keeps its ID");
 	}
 
+	/** Metamodel versions (SPI-05) in 08-replicas.md: a running replica keeps the last version it understood. */
 	@Test
-	void aMetamodelTheApplicationDoesNotHaveFailsOpenWithAnUncheckedException() throws Exception {
+	void aRunningReplicaKeepsItsVersionIfTheNewMetamodelIsNotAccepted() throws Exception {
+		accepted = ePackage -> !TrackerEvolution.NEW.equals(ePackage.getNsURI());
+		String id = share("Upgraded, not accepted", "One", "Two");
+		ESReplica replica = open(id);
+		Map<String, String> before = ids(replica);
+
+		server.migrate();
+
+		for (int i = 0; i < 120 && replica.getProblem() == null; i++) {
+			Thread.sleep(500);
+		}
+		assertNotAccepted(replica.getProblem());
+		assertEquals(TrackerEvolution.OLD, metamodel(replica));
+		assertEquals(before, ids(replica));
+		assertEquals(List.of(), changes);
+		assertNotAccepted(assertThrows(ESException.class, () -> open(id)));
+	}
+
+	private static void assertNotAccepted(ESException problem) {
+		assertEquals(Set.of(TrackerEvolution.NEW),
+				assertInstanceOf(ESPackageNotAcceptedException.class, problem).getNsURIs());
+	}
+
+	@Test
+	void aMetamodelTheApplicationDoesNotHaveFailsOpenWithAnESException() throws Exception {
 		String id = share("Upgraded, not installed", "One");
 		server.migrate();
 		open(id); // the server, in this JVM, has loaded the project now
@@ -115,7 +146,7 @@ class EmfStoreReplicaPrototypeTest {
 		ecore.setURI(URI.createURI(TrackerEvolution.NEW));
 		Object installed = EPackage.Registry.INSTANCE.remove(TrackerEvolution.NEW);
 		try {
-			assertThrows(RuntimeException.class, () -> open(id));
+			assertThrows(ESException.class, () -> open(id));
 		} finally {
 			EPackage.Registry.INSTANCE.put(TrackerEvolution.NEW, installed);
 			ecore.setURI(file);
@@ -137,7 +168,7 @@ class EmfStoreReplicaPrototypeTest {
 
 	private ESReplica open(String id) throws Exception {
 		ESReplica replica = server.server().openReplica(id, TestServer.SUPER_USER, TestServer.SUPER_PASSWORD,
-				new ESReplicaOptions().setCollectMs(50)
+				new ESReplicaOptions().setCollectMs(50).setAcceptedPackages(accepted)
 						.setListener(new ESReplicaListener() {
 							@Override
 							public void changed(ESReplica changed, ESReplicaChange change) {

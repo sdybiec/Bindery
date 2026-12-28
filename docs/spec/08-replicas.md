@@ -38,7 +38,7 @@ In this page a replica is always this copy in memory. It is not a second server 
 
 ## What the engines offer
 
-Checked against EMFStore 2.7.0 and Vellum's `main` after 1.7.0. Bindery uses EMFStore 2.8.0, whose replicas can also keep a second copy of the model, so that readers and updates don't wait for each other.
+Checked against EMFStore 2.7.0 and Vellum's `main` after 1.7.0. Bindery uses EMFStore 2.9.0. Since 2.8.0 its replicas can also keep a second copy of the model, so that readers and updates don't wait for each other, and since 2.9.0 an application can say which metamodel versions they accept.
 
 | | EMFStore | Vellum |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ Checked against EMFStore 2.7.0 and Vellum's `main` after 1.7.0. Bindery uses EMF
 | Report of changes | IDs and classes of the changed elements, or that everything was reloaded | The operations, from which the same can be worked out |
 | Finds and repairs a copy that went wrong | Compares checksums, and loads the model again | Can compare a sample; the sample follower doesn't repair |
 | Server restored to an older version | Loads the model again | Not handled by the sample follower |
-| Project upgraded to another metamodel version | Takes the upgraded model by itself, or goes on trying without saying why if it can't load it | The update is refused, and the last version stays |
+| Project upgraded to another metamodel version | Keeps the last version and says why, if told which versions the application accepts (since 2.9.0). Otherwise takes the upgraded model by itself | The update is refused, and the last version stays |
 | Project deleted | Tells the listener, and keeps the last model | Counted as a failed update by the sample follower |
 | Starts from a folder | Yes | No |
 | Signs in again | Yes, with a password it keeps in memory | Not found in the sample follower |
@@ -257,20 +257,20 @@ One abstract test class holds the rules, as for Sync (OFF-01), and each engine a
 
 `EmfStoreReplicaPrototypeTest` (in the EMFStore engine's tests and in its migration tests) and `VellumReplicaPrototypeTest` hold these findings.
 
-1. **Metamodels, EMFStore.** `openReplica` doesn't compare versions: it opens an older project as it is. When the server upgrades a project that a replica follows, the replica loads the upgraded model by itself if it can, and readers see the new classes from then on. If the application doesn't have the new version, loading fails with an unchecked exception, after EMF has tried to fetch the metamodel from its namespace address. By its code, a running replica then keeps its model and tries again, but `getProblem()` doesn't say so.
+1. **Metamodels, EMFStore.** `openReplica` doesn't compare versions: it opens an older project as it is. When the server upgrades a project that a replica follows, the replica loads the upgraded model by itself if it can, and readers see the new classes from then on. If the application doesn't have the new version, loading fails, after EMF has tried to fetch the metamodel from its namespace address. Since 2.9.0 that is an `ESException`, and `getProblem()` has it for a running replica. With `ESReplicaOptions.setAcceptedPackages`, also new in 2.9.0, a running replica keeps its last version and `openReplica` refuses the project, as this page wants.
 2. **Metamodels, Vellum.** The server refuses the update with `ModelUpgradedException`. The replica stays at its last version, as this page wants.
 3. **References to other documents.** Reading loads nothing on either engine (Reading, above).
 4. **Vellum's memory.** See Cost.
 5. **IDs.** Elements keep their IDs through an upgrade on the server, on both engines. A restore wasn't tried.
 
-**What EMFStore needs.** Bindery can't keep a replica on its last version from outside, because EMFStore has replaced the model by the time anyone is told. So the fork's replica needs:
+**What EMFStore needed.** Bindery can't keep a replica on its last version from outside, because EMFStore has replaced the model by the time anyone is told. So the fork's replica got two changes in 2.9.0:
 
 - an option that says which metamodel versions the application accepts, checked before a loaded model replaces the one readers use, both in `openReplica` and while running
 - every failed load or update in `getProblem()`, unchecked exceptions too
 
 ## Order of work
 
-1. Add the two changes to EMFStore's replica in the fork, and release it.
+1. Add the two changes to EMFStore's replica in the fork, and release it. Done in 2.9.0.
 2. Build the API, the contract tests and the EMFStore engine's replicas. Move the requirements into 02-engines.md with a capability matrix row, and EDOC-308 into 03-errors.md, in the same pull request.
 3. Add a supported follower to Vellum's EMF client kit, with what the sample lacks: starting from a folder, loading the model again when it went wrong or the server was restored, telling a deleted project from an unreachable server, and signing in again. Release it.
 4. Build the Vellum engine's replicas on it.

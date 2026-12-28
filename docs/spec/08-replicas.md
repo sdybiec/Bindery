@@ -1,10 +1,10 @@
 # Replicas
 
-**Status: built for EMFStore.** Vellum follows ("Order of work", below). [02-engines.md](02-engines.md), Replicas, has the requirements, REP-01 to REP-05, and what each engine does. This page has the rules for every engine and the reasons behind them. "Decisions", at the end, records what was decided.
+**Status: built for Vellum and EMFStore.** [02-engines.md](02-engines.md), Replicas, has the requirements, REP-01 to REP-05, and what each engine does. This page has the rules for every engine and the reasons behind them. "Decisions", at the end, records what was decided.
 
 Some applications only read a shared model, and read it often: a web site that shows a catalog, a search indexer, a report. A document (`EDocument`) serves them badly. It is made for one user who edits, it isn't safe to read from many threads, and it waits for someone to run Update.
 
-A **replica** is a read-only copy of a stored document, held in the application's memory, that follows the newest version on the server by itself. EMFStore has one. Vellum has the parts for one. This page describes a single API for both, which CDO can join later.
+A **replica** is a read-only copy of a stored document, held in the application's memory, that follows the newest version on the server by itself. EMFStore and Vellum each have one. This page describes a single API for both, which CDO can join later.
 
 **In short:**
 
@@ -28,21 +28,21 @@ In this page a replica is always this copy in memory. It is not a second server 
 
 ## What the engines offer
 
-Checked against EMFStore 2.7.0 and Vellum's `main` after 1.7.0. Bindery uses EMFStore 2.10.0, which its replicas need. Since 2.8.0 its replicas can also keep a second copy of the model, so that readers and updates don't wait for each other, and since 2.9.0 an application can say which metamodel versions they accept.
+Checked against EMFStore 2.7.0 and Vellum 1.8.0, whose follower was written for this. Bindery uses EMFStore 2.10.0, which its replicas need. Since 2.8.0 its replicas can also keep a second copy of the model, so that readers and updates don't wait for each other, and since 2.9.0 an application can say which metamodel versions they accept.
 
 | | EMFStore | Vellum |
 | --- | --- | --- |
-| What there is | `ESServer.openReplica`, a public API | `GuardedReplica` and projections in the client kit. The follower that joins them to a server, `ModelFollower`, is sample code |
+| What there is | `ESServer.openReplica`, a public API | `EmfFollower` in the EMF client kit, a public API since 1.8.0 |
 | Many readers, one version each | Yes | Yes |
-| The model as EMF objects | Yes | Through `LiveEmfProjection`, which holds a second model beside Vellum's own |
-| Learns of a commit | At once, and asks now and then as well | At once, and asks now and then as well |
-| Report of changes | IDs and classes of the changed elements, or that everything was reloaded | The operations, from which the same can be worked out |
-| Finds and repairs a copy that went wrong | Compares checksums, and loads the model again | Can compare a sample; the sample follower doesn't repair |
-| Server restored to an older version | Loads the model again | Not handled by the sample follower |
-| Project upgraded to another metamodel version | Keeps the last version and says why, if told which versions the application accepts (since 2.9.0). Otherwise takes the upgraded model by itself | The update is refused, and the last version stays |
-| Project deleted | Tells the listener, and keeps the last model | Counted as a failed update by the sample follower |
-| Starts from a folder | Yes | No |
-| Signs in again | Yes, with a password it keeps in memory | Not found in the sample follower |
+| The model as EMF objects | Yes | Yes |
+| Learns of a commit | At once, and asks now and then as well | At once if the server sends version events, and asks every 30 seconds as well |
+| Report of changes | IDs and classes of the changed elements, or that everything was reloaded | The same |
+| Finds and repairs a copy that went wrong | Compares checksums, and loads the model again | Compares digests where the server has stored one, and loads the model again |
+| Server restored to an older version | Loads the model again | Loads the model again |
+| Project upgraded to another metamodel version | Keeps the last version and says why, if told which versions the application accepts (since 2.9.0). Otherwise takes the upgraded model by itself | Keeps the last version and says why |
+| Project deleted | Tells the listener, and keeps the last model | Tells the listener, and keeps the last model |
+| Starts from a folder | Yes | Yes |
+| Signs in again | Yes, with a password it keeps in memory | Yes, with a password it keeps in memory |
 
 XMI has no server to follow, so its engine returns null. So does the CDO engine, online and offline, until CDO has a replica (CDO, below).
 
@@ -196,8 +196,8 @@ A replica takes a document only at the metamodel version the application has. Up
 
 ## Cost
 
-- **The whole document is in memory,** once for each replica: on EMFStore once, and on Vellum in two forms, its own and the EMF model. For 100,000 small elements, Vellum's form took about 250 bytes each and the EMF model about 350, so a Vellum replica needs a little under twice what the EMF model alone does. Documents opened through Tessera partitions or CDO's on-demand loading have no such limit, so a replica isn't a way to reach a very large model.
-- **Each replica** uses a few threads and one connection. EMFStore's uses two threads. Vellum limits the event streams one server accepts, 256 by default. One replica for each document and process is meant, not one for each user.
+- **The whole document is in memory,** once for each replica. For 100,000 small elements, the EMF model took about 350 bytes each. While a Vellum replica loads the model, it needs more for a time, because the project arrives in Vellum's own form, about 250 bytes for each element, before it becomes the EMF model. Documents opened through Tessera partitions or CDO's on-demand loading have no such limit, so a replica isn't a way to reach a very large model.
+- **Each replica** uses a few threads and one connection. EMFStore's and Vellum's use two threads each, not counting Vellum's HTTP client. Vellum limits the event streams one server accepts, 256 by default. One replica for each document and process is meant, not one for each user.
 - **Updates** cost about as much as the changes, not as much as the model, unless the model is loaded again.
 
 ## Errors
@@ -247,12 +247,12 @@ One abstract test class holds the rules, as for Sync (OFF-01), and each engine a
 
 ## What the prototypes found
 
-`EmfStoreReplicaPrototypeTest` (in the EMFStore engine's tests and in its migration tests) and `VellumReplicaPrototypeTest` hold these findings.
+`EmfStoreReplicaPrototypeTest` (in the EMFStore engine's tests and in its migration tests) holds the EMFStore findings. The Vellum ones are from before its client kit had a follower; `VellumReplicaTest` and `VellumUpgradingTest` cover what still applies.
 
 1. **Metamodels, EMFStore.** `openReplica` doesn't compare versions: it opens an older project as it is. When the server upgrades a project that a replica follows, the replica loads the upgraded model by itself if it can, and readers see the new classes from then on. If the application doesn't have the new version, loading fails, after EMF has tried to fetch the metamodel from its namespace address. Since 2.9.0 that is an `ESException`, and `getProblem()` has it for a running replica. With `ESReplicaOptions.setAcceptedPackages`, also new in 2.9.0, a running replica keeps its last version and `openReplica` refuses the project, as this page wants.
 2. **Metamodels, Vellum.** The server refuses the update with `ModelUpgradedException`. The replica stays at its last version, as this page wants.
 3. **References to other documents.** Reading loads nothing on either engine (Reading, above).
-4. **Vellum's memory.** See Cost.
+4. **Vellum's memory.** The parts the client kit had held each model twice. The follower holds it once (Cost).
 5. **IDs.** Elements keep their IDs through an upgrade on the server, on both engines. A restore wasn't tried.
 
 **What EMFStore needed.** Bindery couldn't keep a replica on its last version from outside, because EMFStore had replaced the model by the time anyone was told. So the fork's replica got two changes in 2.9.0:
@@ -268,12 +268,18 @@ One abstract test class holds the rules, as for Sync (OFF-01), and each engine a
 - If the first bytes of a replica's saved file are damaged, EMFStore 2.9.0 loaded the model from the server as it should, but left the file open for a while, and Windows can't replace an open file. Fixed in 2.10.0.
 - For a metamodel the application doesn't have, EMF looks at the metamodel's namespace address on the network before it gives up, and does so again at every attempt.
 
+**What building it on Vellum found:**
+
+- The follower needs the metamodel's package before it can read its folder, and only the server knew which. So Bindery keeps the namespace URI in a file of its own beside the follower's.
+- `ModelUpgradedException` names the project's new metamodel only in its message, and `getProblem()` must not wait for the server to ask. Bindery reads it from the message, as it does the reason for maintenance (EDOC-604).
+- Vellum tells everyone who could read a project that it was deleted, until another one gets its ID. From then on, a replica of the old one reports EDOC-502 if its account may not read the new one.
+
 ## Order of work
 
 1. Add the two changes to EMFStore's replica in the fork, and release it. Done in 2.9.0.
 2. Build the API, the contract tests and the EMFStore engine's replicas. Move the requirements into 02-engines.md with a capability matrix row, and EDOC-308 into 03-errors.md, in the same pull request. Done.
-3. Add a supported follower to Vellum's EMF client kit, with what the sample lacks: starting from a folder, loading the model again when it went wrong or the server was restored, telling a deleted project from an unreachable server, and signing in again. Release it.
-4. Build the Vellum engine's replicas on it.
+3. Add a supported follower to Vellum's EMF client kit, with what the sample lacks: starting from a folder, loading the model again when it went wrong or the server was restored, telling a deleted project from an unreachable server, and signing in again. Release it. Done in 1.8.0.
+4. Build the Vellum engine's replicas on it. Done.
 5. Add a doc site guide, with a small web application in `examples/` that reads the Library model.
 6. Give the CDO section above to CDO's replica when that work starts.
 
@@ -282,5 +288,5 @@ One abstract test class holds the rules, as for Sync (OFF-01), and each engine a
 1. **Bindery offers replicas,** through one API for every engine, so that an application doesn't depend on one.
 2. **A replica refuses any metamodel version but the application's own,** and a running one keeps its last version. A web site therefore shows old data from the server's upgrade until its own. Upgrading the whole model again at every update was the alternative.
 3. **Attachment content isn't in the first version.** A web site that shows pictures needs a document open beside its replica, or its own copy of the files.
-4. **Every engine's replica can start from a folder,** so the Vellum follower gets this before Bindery uses it.
+4. **Every engine's replica can start from a folder,** so the Vellum follower got this before Bindery used it.
 5. **Browser applications don't get replicas.** A server-side replica behind the application's own HTTP interface serves many users with one copy.

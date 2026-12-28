@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -48,6 +49,7 @@ import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentNamespace;
+import com.humanfactor.emf.bindery.core.EDocumentReplicas;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
 import com.humanfactor.emf.repository.api.LockUnavailableException;
@@ -140,6 +142,8 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	private EDocumentCredentialProvider lastProvider;
 	private final VellumNamespace namespace = new VellumNamespace(this);
 	private final VellumAdministration administration = new VellumAdministration(this);
+	private final VellumReplicas replicas = new VellumReplicas(this);
+	private final Set<VellumReplica> openReplicas = ConcurrentHashMap.newKeySet();
 	private boolean checkoutOnOpen = true;
 	private final Supplier<XmiUpgrading> upgrading;
 	private boolean shareOnNew = true;
@@ -202,6 +206,15 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	@Override
 	public EDocumentAdministration getAdministration() {
 		return administration;
+	}
+
+	/**
+	 * Replicas of the projects on Vellum servers (REP-01 to REP-05), which know nothing of the documents this engine has
+	 * open. Each signs in for itself.
+	 */
+	@Override
+	public EDocumentReplicas getReplicas() {
+		return replicas;
 	}
 
 	/** The display name is the model's name: for now, the project ID. */
@@ -702,8 +715,16 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		return document;
 	}
 
-	/** Closes every open document without saving. */
-	public synchronized void dispose() {
+	/** Closes every open document without saving, and closes the replicas. */
+	public void dispose() {
+		// not while holding this engine: closing waits for the replica's listener, which may use the engine
+		for (VellumReplica replica : List.copyOf(openReplicas)) {
+			replica.close();
+		}
+		disposeDocuments();
+	}
+
+	private synchronized void disposeDocuments() {
 		for (VellumDocument document : new ArrayList<>(openDocuments.values())) {
 			document.dispose();
 		}
@@ -719,6 +740,24 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 
 	EDocumentEngines getEngines() {
 		return engines.get();
+	}
+
+	void opened(VellumReplica replica) {
+		openReplicas.add(replica);
+	}
+
+	void closed(VellumReplica replica) {
+		openReplicas.remove(replica);
+	}
+
+	/** @return a client of its own for a replica, so that its session isn't the documents' */
+	RepositoryHttpClient replicaClient(VellumAddress address) {
+		return connector.connect(address.server());
+	}
+
+	/** @return the upgraders that know the application's metamodel versions (SPI-05), or null */
+	XmiUpgrading upgraders() {
+		return upgrading.get();
 	}
 
 	synchronized VellumWorkspace workspace() {
@@ -1064,6 +1103,26 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 						: diagnostic(EDocumentError.DIFFERENT_HISTORY, uri).value("server", address.server())).cause(e)
 								.toException();
 			}
+		}
+		EDocumentException known = knownFailure(e, address, otherwise, permission);
+		if (known != null) {
+			return known;
+		}
+		if (isMissing(e, address)) {
+			return diagnostic(EDocumentError.NOT_FOUND, uri).cause(e).toException();
+		}
+		return otherFailure(e, address, otherwise);
+	}
+
+	EDocumentException otherFailure(Throwable e, VellumAddress address, EDocumentError otherwise) {
+		String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+		return diagnostic(otherwise, address.toURI()).value("detail", detail).cause(e).toException();
+	}
+
+	/** @return what {@code e} alone says about a failed call, without asking the server, or null if it doesn't say */
+	EDocumentException knownFailure(Throwable e, VellumAddress address, EDocumentError otherwise, String permission) {
+		URI uri = address.toURI();
+		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof AuthenticationException) {
 				return diagnostic(EDocumentError.SESSION_EXPIRED, uri).value("server", address.server()).cause(e)
 						.toException();
@@ -1094,11 +1153,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			return diagnostic(EDocumentError.SERVER_UNREACHABLE, uri).value("server", address.server()).cause(e)
 					.toException();
 		}
-		if (isMissing(e, address)) {
-			return diagnostic(EDocumentError.NOT_FOUND, uri).cause(e).toException();
-		}
-		String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-		return diagnostic(otherwise, uri).value("detail", detail).cause(e).toException();
+		return null;
 	}
 
 	/**

@@ -157,10 +157,41 @@ final class TestServer {
 
 	/** @return a session of the super user, signed in on first call */
 	synchronized ESUsersession superUser() throws ESException {
-		if (superUser == null || !superUser.isLoggedIn()) {
+		if (superUser == null || !superUser.isLoggedIn() || !knows(superUser)) {
 			superUser = server().login(SUPER_USER, SUPER_PASSWORD);
 		}
 		return superUser;
+	}
+
+	/** @return whether the server still has the session, which another test may have ended; the client can't tell */
+	private static boolean knows(ESUsersession session) {
+		try {
+			EMFStoreController.getInstance().getAccessControl().getSessions().isValid(session.getSessionId());
+			return true;
+		} catch (ESException ended) {
+			return false;
+		}
+	}
+
+	/** Stops the server, until {@link #startAgain}. */
+	synchronized void stop() throws Exception {
+		EMFStoreController.getInstance().stopServer();
+		superUser = null;
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+		while (true) {
+			try (ServerSocket socket = new ServerSocket(port)) {
+				return;
+			} catch (IOException stillOpen) {
+				assertTrue(System.nanoTime() < deadline, "the server did not stop listening");
+				Thread.sleep(100);
+			}
+		}
+	}
+
+	/** Starts the stopped server with the projects and accounts it had, and no sessions. */
+	void startAgain() throws Exception {
+		EMFStoreController.runAsNewThread();
+		awaitListening(port);
 	}
 
 	private static void awaitListening(int port) throws InterruptedException {

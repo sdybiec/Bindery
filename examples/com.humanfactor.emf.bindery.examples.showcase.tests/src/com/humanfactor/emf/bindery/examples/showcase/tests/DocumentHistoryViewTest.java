@@ -142,6 +142,7 @@ class DocumentHistoryViewTest {
 		history().getViewer().setSelection(new StructuredSelection(tree().getItem(1).getData()));
 		history().openSelectedVersion();
 		IEditorPart past = page.getActiveEditor();
+		focus(past);
 		assertNotSame(editor, past);
 		EDocument then = ((EDocumentEditor) past).getDocument();
 		assertNotSame(document, then);
@@ -184,6 +185,20 @@ class DocumentHistoryViewTest {
 				.map(TreeItem::getText).toList();
 	}
 
+	/**
+	 * A generated editor has no current viewer until its tree has had the focus. Without a window manager, as in CI,
+	 * nothing gives the focus back to the workbench when another window that had it closes.
+	 */
+	private void focus(IEditorPart editor) throws InterruptedException {
+		editor.getSite().getShell().forceActive();
+		waitUntil(() -> {
+			if (((IViewerProvider) editor).getViewer() == null) {
+				editor.setFocus();
+			}
+			return ((IViewerProvider) editor).getViewer() != null;
+		}, "the editor has a current viewer");
+	}
+
 	private boolean listed(EDocument document) {
 		return history().getDocument() == document && history().getMessage() == null;
 	}
@@ -203,6 +218,7 @@ class DocumentHistoryViewTest {
 		IEditorPart editor = page.openEditor(new EDocumentEditorInput(document),
 				EDocumentEditors.getDefault().getEditorId(document.getContentType()));
 		assertNotNull(editor);
+		focus(editor);
 		return editor;
 	}
 

@@ -472,6 +472,28 @@ Other users aren't asked, because no server says who has a copy.
 - **Anything else** that keeps the server from making the change is EDOC-506.
 - **Local copies stay.** A user whose role was taken away can still open theirs. Commit, Update and Sync fail with EDOC-502, or on EMFStore with EDOC-101, because it doesn't list the project to them.
 
+## Replicas
+
+`EDocumentEngine.getReplicas()` returns an `EDocumentReplicas` on EMFStore, and null on XMI, Vellum and CDO. A replica is a read-only copy of a stored document in the application's memory that follows the newest version by itself. It isn't an `EDocument`: it has no Save, undo, conflicts or editing domain. [08-replicas.md](08-replicas.md) has the rules every engine keeps and the reasons behind them.
+
+| ID | Requirement |
+| --- | --- |
+| REP-01 | Opens a read-only replica of a stored document from the document's URI. |
+| REP-02 | Lets many threads read at once. All that one read sees belongs to one version. |
+| REP-03 | Follows the newest version by itself, and reports what each update changed. |
+| REP-04 | Goes on serving the last version it has when the server can't be reached or an update fails. It reports how current that version is and what is wrong, and recovers by itself. |
+| REP-05 | Can keep its model in a folder, so that it starts again without loading everything, and without the server. |
+
+**EMFStore.** The engine opens EMFStore's own replica (`ESServer.openReplica`, 2.9.0).
+
+- **Address.** The URI of a project on the server. A server's address fails with EDOC-102, and a project that was never shared with EDOC-101.
+- **Root.** `getRoot()` is the project's first element, as for a document. `open` fails with EDOC-302 if there is none; later, a commit that deletes it makes `getRoot()` null.
+- **Versions** are the numbers of the project's versions, the same text as a commit's ID in the history (ON-06).
+- **Metamodel.** A project that Open would upgrade fails with EDOC-202, a newer one with EDOC-204, and one the application doesn't have with EDOC-201 (SPI-05). A running replica keeps its last version and reports the same code.
+- **Folder.** `OPTION_FOLDER` holds the model and a lock file. EDOC-308 says whether another replica uses it or it can't be written.
+- **Sign-in.** The replica keeps the user name and password in memory. Give it an account of its own: closing it ends that user's session for every client.
+- **Shutdown.** Disposing of the engine closes its replicas.
+
 ## Closing with unsaved changes
 
 Close never discards changes silently. When a document has unsaved changes, Close asks the user to Save, Discard, or Cancel, and each engine carries out the choice as below.
@@ -502,6 +524,7 @@ Close never discards changes silently. When a document has unsaved changes, Clos
 | Removing unused attachment content | Yes | Yes; frees no server storage while history keeps it | Not yet | No | No |
 | Details and deletion of stored documents (ADM-01, ADM-02) | No | Yes | Yes | On the server, through the online mode | Yes; not who changed it last |
 | Roles of a stored document's users (ADM-03) | No | Yes | Yes | No | No |
+| Replicas (REP-01 to REP-05) | No | Not yet | Yes | No | No |
 | Version history | No | Yes, up to the local copy's version, with past versions checked out read-only (ON-06) | Yes, up to the local copy's version, with past versions fetched read-only (ON-06) | On the server, through the online mode | Yes, through audit views (ON-06) |
 | Branches | No | Not specified | Not specified | `MAIN` only | Yes (ON-06) |
 | Queries run on the server | No | Not specified | No | No | Yes, in OCL (ON-05) |

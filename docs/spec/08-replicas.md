@@ -1,6 +1,6 @@
 # Replicas
 
-**Status: agreed, not built.** The five requirements, REP-01 to REP-05, the error code and the API enter [02-engines.md](02-engines.md), [03-errors.md](03-errors.md) and `errors.json` with the code that needs them. "Decisions", at the end, records what was decided. The prototypes have run, and EMFStore's replica needs two changes before Bindery can use it (What the prototypes found).
+**Status: built for EMFStore.** Vellum follows ("Order of work", below). [02-engines.md](02-engines.md), Replicas, has the requirements, REP-01 to REP-05, and what each engine does. This page has the rules for every engine and the reasons behind them. "Decisions", at the end, records what was decided.
 
 Some applications only read a shared model, and read it often: a web site that shows a catalog, a search indexer, a report. A document (`EDocument`) serves them badly. It is made for one user who edits, it isn't safe to read from many threads, and it waits for someone to run Update.
 
@@ -16,16 +16,6 @@ A **replica** is a read-only copy of a stored document, held in the application'
 
 In this page a replica is always this copy in memory. It is not a second server or a copied database.
 
-## Requirements
-
-| ID | Requirement |
-| --- | --- |
-| REP-01 | Opens a read-only replica of a stored document from the document's URI. |
-| REP-02 | Lets many threads read at once. All that one read sees belongs to one version. |
-| REP-03 | Follows the newest version by itself, and reports what each update changed. |
-| REP-04 | Goes on serving the last version it has when the server can't be reached or an update fails. It reports how current that version is and what is wrong, and recovers by itself. |
-| REP-05 | Can keep its model in a folder, so that it starts again without loading everything, and without the server. |
-
 ## What stays outside
 
 | Topic | Why it isn't here |
@@ -38,7 +28,7 @@ In this page a replica is always this copy in memory. It is not a second server 
 
 ## What the engines offer
 
-Checked against EMFStore 2.7.0 and Vellum's `main` after 1.7.0. Bindery uses EMFStore 2.9.0. Since 2.8.0 its replicas can also keep a second copy of the model, so that readers and updates don't wait for each other, and since 2.9.0 an application can say which metamodel versions they accept.
+Checked against EMFStore 2.7.0 and Vellum's `main` after 1.7.0. Bindery uses EMFStore 2.9.0, which its replicas need. Since 2.8.0 its replicas can also keep a second copy of the model, so that readers and updates don't wait for each other, and since 2.9.0 an application can say which metamodel versions they accept.
 
 | | EMFStore | Vellum |
 | --- | --- | --- |
@@ -58,7 +48,7 @@ XMI has no server to follow, so its engine returns null. So does the CDO engine,
 
 ## The API
 
-`EDocumentEngine` gains one method, with a default that returns null, so existing engines still compile:
+The types are in `com.humanfactor.emf.bindery.core`; their Javadoc says more than this outline. `EDocumentEngine` has one method for them, with a default that returns null, so existing engines still compile:
 
 ```java
 /** @return the replicas of documents this engine stores, or null if it offers none */
@@ -189,11 +179,12 @@ An application that needs the other document opens it itself.
 
 `open` asks the credential provider (SH-07), as Open does. The difference comes later: a replica runs for weeks, and nobody may be there to answer when the session ends. So the engine keeps the credentials in memory, and signs in again with them.
 
-- **Use an account of its own that can only read the document.** Reader access is enough (ADM-03).
+- **Use an account of its own that can only read the document.** Reader access is enough (ADM-03). On EMFStore this matters: the server gives all clients of one user the same session, and closing a replica ends it for all of them.
+- **`open` always asks,** even if the engine is signed in on that server, because it needs the password itself. It asks up to three times, and without a provider fails with EDOC-501.
 - **Changed passwords.** A replica doesn't ask the provider again. The application closes it and opens it again, from the same folder.
 - **Nothing secret is written to the folder.** The model is, unencrypted, so the folder needs the same protection as the data.
 
-`EDocumentCredentialProvider` says the engine clears a secret once it is done with it. For a replica, that is when it closes.
+`EDocumentCredentialProvider` says the engine clears a secret once it is done with it. The engine clears the provider's own characters when `open` returns. The copy the replica signs in with stays in memory until the replica closes.
 
 ## Metamodel versions (SPI-05)
 
@@ -201,6 +192,7 @@ A replica takes a document only at the metamodel version the application has. Up
 
 - **At `open`:** an older document fails with EDOC-202, a newer one with EDOC-204, and an unknown metamodel with EDOC-201. No warning handler is asked, because no answer would help. The operator upgrades the project on the server, or the application is updated.
 - **While running:** when an operator upgrades the project, the replica keeps the last version it understood and reports the problem. Readers never see elements of another metamodel version, even if the application has it installed. The updated application then opens a new replica. A folder saved under the older version isn't used; the model is loaded from the server.
+- **What the engine can compare** is what the application's upgraders know (SPI-05). An application without upgraders has nothing to compare with: any metamodel version it has installed is accepted, and one it doesn't have is EDOC-201.
 
 ## Cost
 
@@ -263,15 +255,23 @@ One abstract test class holds the rules, as for Sync (OFF-01), and each engine a
 4. **Vellum's memory.** See Cost.
 5. **IDs.** Elements keep their IDs through an upgrade on the server, on both engines. A restore wasn't tried.
 
-**What EMFStore needed.** Bindery can't keep a replica on its last version from outside, because EMFStore has replaced the model by the time anyone is told. So the fork's replica got two changes in 2.9.0:
+**What EMFStore needed.** Bindery couldn't keep a replica on its last version from outside, because EMFStore had replaced the model by the time anyone was told. So the fork's replica got two changes in 2.9.0:
 
 - an option that says which metamodel versions the application accepts, checked before a loaded model replaces the one readers use, both in `openReplica` and while running
 - every failed load or update in `getProblem()`, unchecked exceptions too
 
+**What building it on EMFStore found:**
+
+- EMFStore has one exception for a refused password and for a document the user may not read. The engine tells them apart (EDOC-501, EDOC-502) by the call that raised it, and likewise recognizes a folder that can't be used (EDOC-308). Exceptions of their own in EMFStore would be sturdier.
+- To a user who isn't a server administrator, the server refuses a deleted project as if access were missing. `open` therefore asks which projects the user can see, and reports EDOC-101 if this one isn't among them. A running replica that was cut off while its document was deleted reports EDOC-502 instead, and its listener isn't told.
+- A replica usually connects again within seconds of a server's restart. If it tries while the old server is still stopping, though, that server says it offers no events, and the replica then waits 5 minutes (`emfstore.watch.pollInterval`) before it tries again. Until then it follows nothing, and `getProblem()` stays null; only `getLastCurrent()` shows it. This is EMFStore 2.9.0's behavior, to be changed in the fork.
+- If the first bytes of a replica's saved file are damaged, EMFStore 2.9.0 loads the model from the server as it should, but leaves the file open until the garbage collector runs. Windows can't replace an open file, so until then the replica can't save its model there. This is to be changed in the fork too.
+- For a metamodel the application doesn't have, EMF looks at the metamodel's namespace address on the network before it gives up, and does so again at every attempt.
+
 ## Order of work
 
 1. Add the two changes to EMFStore's replica in the fork, and release it. Done in 2.9.0.
-2. Build the API, the contract tests and the EMFStore engine's replicas. Move the requirements into 02-engines.md with a capability matrix row, and EDOC-308 into 03-errors.md, in the same pull request.
+2. Build the API, the contract tests and the EMFStore engine's replicas. Move the requirements into 02-engines.md with a capability matrix row, and EDOC-308 into 03-errors.md, in the same pull request. Done.
 3. Add a supported follower to Vellum's EMF client kit, with what the sample lacks: starting from a folder, loading the model again when it went wrong or the server was restored, telling a deleted project from an unreachable server, and signing in again. Release it.
 4. Build the Vellum engine's replicas on it.
 5. Add a doc site guide, with a small web application in `examples/` that reads the Library model.

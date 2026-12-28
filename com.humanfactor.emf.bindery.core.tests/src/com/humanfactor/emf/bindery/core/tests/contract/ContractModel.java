@@ -110,7 +110,7 @@ public final class ContractModel {
 		return titles(list(document.getRoot(), ISSUES));
 	}
 
-	private static List<String> titles(List<EObject> issues) {
+	static List<String> titles(List<EObject> issues) {
 		return issues.stream().map(issue -> (String) issue.eGet(TITLE)).toList();
 	}
 
@@ -141,8 +141,12 @@ public final class ContractModel {
 	 * @return the issues in order, each with its attachment and the issues it blocks and is blocked by
 	 */
 	static List<String> content(EDocument document, boolean ordered) {
+		return content(document.getRoot(), ordered);
+	}
+
+	static List<String> content(EObject tracker, boolean ordered) {
 		List<String> content = new ArrayList<>();
-		for (EObject issue : list(document.getRoot(), ISSUES)) {
+		for (EObject issue : list(tracker, ISSUES)) {
 			List<String> blocks = titles(list(issue, BLOCKS));
 			List<String> blockedBy = titles(list(issue, BLOCKED_BY));
 			content.add(issue.eGet(TITLE) + " " + issue.eGet(SCREENSHOT) + " blocks "

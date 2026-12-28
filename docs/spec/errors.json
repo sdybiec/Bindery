@@ -438,6 +438,25 @@
       "retryable": false
     },
     {
+      "code": "EDOC-308",
+      "constant": "FOLDER_NOT_USABLE",
+      "name": "Folder not usable",
+      "category": "Loading",
+      "severity": "error",
+      "engines": [
+        "vellum",
+        "emfstore"
+      ],
+      "message": "The copy of {uri} can't be kept in {folder}: {detail}.",
+      "placeholders": [
+        "detail",
+        "folder",
+        "uri"
+      ],
+      "recovery": "Choose another folder",
+      "retryable": false
+    },
+    {
       "code": "EDOC-401",
       "constant": "SAVE_FAILED",
       "name": "Save failed",

@@ -68,6 +68,8 @@ public enum EDocumentError {
 	QUERY_FAILED(306, Severity.ERROR, "Query failed", new String[] { "cdo" }, false),
 	/** EDOC-307 Element unloaded (Loading): The change to {element} in {uri} wasn't made, because it was unloaded to save memory. */
 	ELEMENT_UNLOADED(307, Severity.ERROR, "Element unloaded", new String[] { "xmi" }, false),
+	/** EDOC-308 Folder not usable (Loading): The copy of {uri} can't be kept in {folder}: {detail}. */
+	FOLDER_NOT_USABLE(308, Severity.ERROR, "Folder not usable", new String[] { "vellum", "emfstore" }, false),
 	/** EDOC-401 Save failed (Saving): {uri} could not be saved: {detail}. */
 	SAVE_FAILED(401, Severity.ERROR, "Save failed", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-402 Read-only (Saving): {uri} is read-only. */

@@ -205,6 +205,10 @@ class EmfStoreReplicaTest extends ReplicaContract {
 
 	@Override
 	protected void damage(Path folder) throws Exception {
-		Files.writeString(folder.resolve("replica.bin"), "not a model");
+		// not its first bytes: EMFStore 2.9.0 leaves such a file open, and Windows can't delete it then
+		Path file = folder.resolve("replica.bin");
+		byte[] bytes = Files.readAllBytes(file);
+		bytes[bytes.length / 2] ^= 1;
+		Files.write(file, bytes);
 	}
 }

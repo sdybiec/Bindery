@@ -163,6 +163,27 @@ final class TestServer {
 		return superUser;
 	}
 
+	/** Stops the server, until {@link #startAgain}. */
+	synchronized void stop() throws Exception {
+		EMFStoreController.getInstance().stopServer();
+		superUser = null;
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+		while (true) {
+			try (ServerSocket socket = new ServerSocket(port)) {
+				return;
+			} catch (IOException stillOpen) {
+				assertTrue(System.nanoTime() < deadline, "the server did not stop listening");
+				Thread.sleep(100);
+			}
+		}
+	}
+
+	/** Starts the stopped server with the projects and accounts it had, and no sessions. */
+	void startAgain() throws Exception {
+		EMFStoreController.runAsNewThread();
+		awaitListening(port);
+	}
+
 	private static void awaitListening(int port) throws InterruptedException {
 		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
 		while (System.nanoTime() < deadline) {

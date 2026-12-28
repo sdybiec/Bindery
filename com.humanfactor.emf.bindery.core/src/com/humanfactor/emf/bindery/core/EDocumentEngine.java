@@ -43,6 +43,11 @@ public interface EDocumentEngine {
 		return null;
 	}
 
+	/** @return read-only copies in memory of the documents this engine stores, which follow the server (REP-01), or null if it offers none */
+	default EDocumentReplicas getReplicas() {
+		return null;
+	}
+
 	/** @return the name of the document at {@code uri} for messages and titles */
 	default String getDisplayName(URI uri) {
 		return EDocumentNames.displayName(uri);

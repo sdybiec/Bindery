@@ -37,6 +37,7 @@ export type EDocumentCode =
   | "EDOC-305"
   | "EDOC-306"
   | "EDOC-307"
+  | "EDOC-308"
   | "EDOC-401"
   | "EDOC-402"
   | "EDOC-403"
@@ -363,6 +364,18 @@ export const EDocumentError = {
     message: "The change to {element} in {uri} wasn't made, because it was unloaded to save memory.",
     recovery: "Make the change again",
     placeholders: ["element", "uri"],
+    retryable: false,
+  },
+  FOLDER_NOT_USABLE: {
+    code: "EDOC-308",
+    constant: "FOLDER_NOT_USABLE",
+    name: "Folder not usable",
+    category: "Loading",
+    severity: "error",
+    engines: ["vellum", "emfstore"],
+    message: "The copy of {uri} can't be kept in {folder}: {detail}.",
+    recovery: "Choose another folder",
+    placeholders: ["detail", "folder", "uri"],
     retryable: false,
   },
   SAVE_FAILED: {

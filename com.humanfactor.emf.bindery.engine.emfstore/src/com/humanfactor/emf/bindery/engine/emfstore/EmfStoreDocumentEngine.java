@@ -19,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -59,6 +60,7 @@ import com.humanfactor.emf.bindery.core.EDocumentAttachments;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentNamespace;
+import com.humanfactor.emf.bindery.core.EDocumentReplicas;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
 import org.eclipse.emf.common.util.Monitor;
@@ -137,6 +139,8 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	private EDocumentCredentialProvider lastProvider;
 	private final EmfStoreNamespace namespace = new EmfStoreNamespace(this);
 	private final EmfStoreAdministration administration = new EmfStoreAdministration(this);
+	private final EmfStoreReplicas replicas = new EmfStoreReplicas(this);
+	private final Set<EmfStoreReplica> openReplicas = ConcurrentHashMap.newKeySet();
 	private boolean checkoutOnOpen = true;
 	private boolean shareOnNew = true;
 	private Duration pollInterval = DEFAULT_POLL_INTERVAL;
@@ -265,6 +269,15 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	@Override
 	public EDocumentAdministration getAdministration() {
 		return administration;
+	}
+
+	/**
+	 * Replicas of the projects on EMFStore servers (REP-01 to REP-05), which know nothing of the documents this engine
+	 * has open. A server ends a user's session for every client of that user, so a replica's account should be its own.
+	 */
+	@Override
+	public EDocumentReplicas getReplicas() {
+		return replicas;
 	}
 
 	/**
@@ -695,8 +708,16 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		}
 	}
 
-	/** Closes every open document without saving, and stops polling. */
-	public synchronized void dispose() {
+	/** Closes every open document without saving, closes the replicas, and stops polling. */
+	public void dispose() {
+		// not while holding this engine: closing waits for the replica's listener, which may use the engine
+		for (EmfStoreReplica replica : List.copyOf(openReplicas)) {
+			replica.close();
+		}
+		disposeDocuments();
+	}
+
+	private synchronized void disposeDocuments() {
 		for (EmfStoreDocument document : new ArrayList<>(openDocuments.values())) {
 			document.dispose();
 		}
@@ -717,6 +738,19 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 
 	EDocumentEngines getEngines() {
 		return engines.get();
+	}
+
+	void opened(EmfStoreReplica replica) {
+		openReplicas.add(replica);
+	}
+
+	void closed(EmfStoreReplica replica) {
+		openReplicas.remove(replica);
+	}
+
+	/** @return the upgraders that tell which metamodel versions are the application's own (SPI-05), or null */
+	XmiUpgrading upgraders() {
+		return upgrading.get();
 	}
 
 	private void opened(EmfStoreDocument document) {
@@ -751,7 +785,11 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	}
 
 	EDocumentDiagnostic.Builder diagnostic(EDocumentError error, URI uri) {
-		return EDocumentDiagnostic.of(error).document(uri, getDisplayName(uri)).engine(ID);
+		return diagnostic(error, uri, getDisplayName(uri));
+	}
+
+	static EDocumentDiagnostic.Builder diagnostic(EDocumentError error, URI uri, String name) {
+		return EDocumentDiagnostic.of(error).document(uri, name).engine(ID);
 	}
 
 	/** @return the local copy {@code address} names, or null: a shared project by global ID, or a local one */
@@ -857,6 +895,17 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 				}
 			}
 			return null;
+		}
+	}
+
+	/** @return EMFStore's entry for the server of {@code address}, ready to open a replica of it */
+	ESServer replicaServer(EmfStoreAddress address) throws EDocumentException {
+		startWorkspace(address);
+		registerVersions();
+		synchronized (this) {
+			serverRoots.add(address.serverAddress().toURI());
+			// without options, so that documents don't sign in with the replica's account
+			return server(address, null).server;
 		}
 	}
 
@@ -977,56 +1026,65 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		if (e instanceof EDocumentException d) {
 			return d;
 		}
+		EDocumentException failure = failure(e, address, getDisplayName(address.toURI()), otherwise, permission);
+		if (failure.getError() == EDocumentError.SESSION_EXPIRED) {
+			sessionExpired(address);
+		} else if (failure.getError() == EDocumentError.ACCESS_DENIED && isGone(address)) {
+			// To a user who isn't an administrator, the server refuses a project it no longer has.
+			return diagnostic(EDocumentError.NOT_FOUND, address.toURI()).cause(e).toException();
+		}
+		return failure;
+	}
+
+	/** What the failure is, from {@code e} alone: this asks no server and changes nothing. */
+	static EDocumentException failure(Throwable e, EmfStoreAddress address, String name, EDocumentError otherwise,
+			String permission) {
 		URI uri = address.toURI();
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof ESUpdateRequiredException) {
-				return diagnostic(EDocumentError.OUT_OF_DATE, uri).cause(e).toException();
+				return diagnostic(EDocumentError.OUT_OF_DATE, uri, name).cause(e).toException();
 			}
 			if (t instanceof ESDifferentBaseVersionException) {
 				// The server was upgraded and this copy wasn't, or an older state of the project was restored.
-				return diagnostic(EDocumentError.DIFFERENT_HISTORY, uri).value("server", address.serverName())
+				return diagnostic(EDocumentError.DIFFERENT_HISTORY, uri, name).value("server", address.serverName())
 						.cause(e).toException();
 			}
 			if (t instanceof ESServerMaintenanceException) {
 				// The operator's own text, or that the server's disk is almost full.
-				return diagnostic(EDocumentError.IN_MAINTENANCE, uri).value("server", address.serverName())
+				return diagnostic(EDocumentError.IN_MAINTENANCE, uri, name).value("server", address.serverName())
 						.value("detail", detail(t)).cause(e).toException();
 			}
 			// OperationCanceledException: canceled while waiting in line for a project another user holds
 			if (t instanceof ESLockTimeoutException || t instanceof ESLockExpiredException
 					|| t instanceof ESNotLockOwnerException || t instanceof OperationCanceledException) {
-				return diagnostic(EDocumentError.BUSY, uri).cause(e).toException();
+				return diagnostic(EDocumentError.BUSY, uri, name).cause(e).toException();
 			}
 			if (t instanceof ESAccessDeniedException denied && denied.isSessionExpired()) {
-				sessionExpired(address);
-				return diagnostic(EDocumentError.SESSION_EXPIRED, uri).value("server", address.serverName()).cause(e)
+				return diagnostic(EDocumentError.SESSION_EXPIRED, uri, name).value("server", address.serverName()).cause(e)
 						.toException();
 			}
 			if (t instanceof ESAccessDeniedException) {
-				// To a user who isn't an administrator, the server refuses a project it no longer has.
-				return (isGone(address) ? diagnostic(EDocumentError.NOT_FOUND, uri)
-						: diagnostic(EDocumentError.ACCESS_DENIED, uri).value("permission", permission)).cause(e)
-								.toException();
+				return diagnostic(EDocumentError.ACCESS_DENIED, uri, name).value("permission", permission).cause(e)
+						.toException();
 			}
 			if (t instanceof ESProjectNotFoundException) {
-				return diagnostic(EDocumentError.NOT_FOUND, uri).cause(e).toException();
+				return diagnostic(EDocumentError.NOT_FOUND, uri, name).cause(e).toException();
 			}
 			if (t instanceof SocketTimeoutException) {
-				return diagnostic(EDocumentError.TIMED_OUT, uri).value("server", address.serverName())
+				return diagnostic(EDocumentError.TIMED_OUT, uri, name).value("server", address.serverName())
 						.value("seconds", TIMEOUT_SECONDS).cause(e).toException();
 			}
 		}
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof ESConnectionException) {
-				return diagnostic(EDocumentError.SERVER_UNREACHABLE, uri).value("server", address.serverName())
+				return diagnostic(EDocumentError.SERVER_UNREACHABLE, uri, name).value("server", address.serverName())
 						.cause(e).toException();
 			}
 		}
 		String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-		return diagnostic(otherwise, uri).value("detail", detail).cause(e).toException();
+		return diagnostic(otherwise, uri, name).value("detail", detail).cause(e).toException();
 	}
 
-	/** The engine bundle's data area, or a folder in the user's home when not running in OSGi. */
 	/** @return whether the server answers that it has no such project, or none this user may read */
 	private synchronized boolean isGone(EmfStoreAddress address) {
 		Server server = servers.get(address.serverName());
@@ -1040,6 +1098,26 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		}
 	}
 
+	/** The same, asked with an account of its own. */
+	boolean isGone(EmfStoreAddress address, ESServer server, String user, String password) {
+		try {
+			ESUsersession session = server.login(user, password);
+			RunESCommand.run(() -> {
+				session.setSavePassword(false);
+				return null;
+			});
+			for (ESRemoteProject remote : server.getRemoteProjects(session)) {
+				if (address.id().equals(remote.getGlobalProjectId().getId())) {
+					return false;
+				}
+			}
+			return true;
+		} catch (ESException | RuntimeException cannotSay) {
+			return false;
+		}
+	}
+
+	/** The engine bundle's data area, or a folder in the user's home when not running in OSGi. */
 	private static Path bundleDataArea() {
 		org.osgi.framework.Bundle bundle = org.osgi.framework.FrameworkUtil.getBundle(EmfStoreDocumentEngine.class);
 		java.io.File data = bundle == null || bundle.getBundleContext() == null ? null

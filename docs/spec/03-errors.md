@@ -51,6 +51,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-305 | Missing attachment | Error | All | Attachment {name} of {uri} is missing. | Restore the content, or replace the attachment |
 | EDOC-306 | Query failed | Error | CDO | A query on {uri} could not run: {detail}. | Correct the query |
 | EDOC-307 | Element unloaded | Error | FS | The change to {element} in {uri} wasn't made, because it was unloaded to save memory. | Make the change again |
+| EDOC-308 | Folder not usable | Error | Vellum, EMFStore | The copy of {uri} can't be kept in {folder}: {detail}. | Choose another folder |
 
 ## Saving (4xx)
 

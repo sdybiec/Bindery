@@ -21,6 +21,7 @@ Each guide says when to choose the engine, the addresses it takes, how the actio
 | [Sharing and conflicts](sharing-and-conflicts.md) | Commit, Update and Sync, element states, conflicts and how users resolve them, locks |
 | [Moving documents between engines](moving-documents.md) | Save On... and Open From... |
 | [Upgrading documents](upgrading.md) | What happens when a document was saved with an older version of its metamodel |
+| [Replicas](replicas.md) | Read-only copies that follow the server, for web sites and services that read a shared model |
 
 ## In the browser
 

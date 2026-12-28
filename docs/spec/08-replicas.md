@@ -280,7 +280,7 @@ One abstract test class holds the rules, as for Sync (OFF-01), and each engine a
 2. Build the API, the contract tests and the EMFStore engine's replicas. Move the requirements into 02-engines.md with a capability matrix row, and EDOC-308 into 03-errors.md, in the same pull request. Done.
 3. Add a supported follower to Vellum's EMF client kit, with what the sample lacks: starting from a folder, loading the model again when it went wrong or the server was restored, telling a deleted project from an unreachable server, and signing in again. Release it. Done in 1.8.0.
 4. Build the Vellum engine's replicas on it. Done.
-5. Add a doc site guide, with a small web application in `examples/` that reads the Library model.
+5. Add a doc site guide, with a small web application in `examples/` that reads the Library model. Done: `docs-site/pages/guides/replicas.md` and `com.humanfactor.emf.bindery.examples.catalog`.
 6. Give the CDO section above to CDO's replica when that work starts.
 
 ## Decisions

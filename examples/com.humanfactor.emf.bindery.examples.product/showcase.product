@@ -20,6 +20,7 @@
    <plugins>
       <plugin id="com.humanfactor.emf.bindery.examples.showcase"/>
       <plugin id="com.humanfactor.emf.bindery.examples.library"/>
+      <plugin id="com.humanfactor.emf.bindery.examples.catalog"/>
       <plugin id="com.humanfactor.emf.bindery.core"/>
       <plugin id="com.humanfactor.emf.bindery.ui"/>
       <plugin id="com.humanfactor.emf.bindery.engine.xmi"/>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+   <!-- Runs the catalog without a workbench: -application com.humanfactor.emf.bindery.examples.catalog.server <uri> -->
+   <extension id="server" point="org.eclipse.core.runtime.applications">
+      <application visible="true" cardinality="singleton-global" thread="main">
+         <run class="com.humanfactor.emf.bindery.examples.catalog.CatalogApplication"/>
+      </application>
+   </extension>
+</plugin>

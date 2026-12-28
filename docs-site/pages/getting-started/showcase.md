@@ -30,6 +30,7 @@ Things to try:
 
 - Open Classics, change a title, and choose File > Save On... to put it on the Vellum server. Change it again, Save, then choose File > Commit to send the change to the server.
 - Use File > Save On... again to move the library to CDO or EMFStore, covers included, and File > Open From... to bring one back.
+- With the library on the Vellum server, choose Showcase > Show in Web Catalog. A web page shows its books and follows each commit ([Replicas](../guides/replicas.md)).
 - Open Large: its 2,000 books are stored one per file, and it opens as one library.
 
 Its workspace is `bindery-showcase-workspace` in your home folder.
@@ -50,4 +51,5 @@ To run it yourself, see [Vellum in the browser](../browser/vellum.md) and the sh
 | The Library model and its generated editor | [`examples/com.humanfactor.emf.bindery.examples.library`](../../../examples/com.humanfactor.emf.bindery.examples.library) |
 | The application, demo servers and samples | [`examples/com.humanfactor.emf.bindery.examples.showcase`](../../../examples/com.humanfactor.emf.bindery.examples.showcase) |
 | The product and its archives | [`examples/com.humanfactor.emf.bindery.examples.product`](../../../examples/com.humanfactor.emf.bindery.examples.product) |
+| The web catalog, a server application on a replica | [`examples/com.humanfactor.emf.bindery.examples.catalog`](../../../examples/com.humanfactor.emf.bindery.examples.catalog) |
 | The browser showcase | [`examples/showcase-web`](../../../examples/showcase-web) |

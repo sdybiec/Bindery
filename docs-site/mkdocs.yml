@@ -125,6 +125,7 @@ nav:
       - Sharing and conflicts: guides/sharing-and-conflicts.md
       - Moving documents between engines: guides/moving-documents.md
       - Upgrading documents: guides/upgrading.md
+      - Replicas: guides/replicas.md
   - Browser:
       - browser/index.md
       - XMI in the browser: browser/xmi.md

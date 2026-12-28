@@ -23,16 +23,19 @@ public final class ShowcasePlugin extends AbstractUIPlugin {
 	private static ShowcasePlugin plugin;
 
 	private DemoServers servers;
+	private WebCatalog catalog;
 
 	@Override
 	public void start(BundleContext context) throws Exception {
 		super.start(context);
 		plugin = this;
 		servers = new DemoServers(Platform.getStateLocation(getBundle()).toFile().toPath().resolve("servers"));
+		catalog = new WebCatalog();
 	}
 
 	@Override
 	public void stop(BundleContext context) throws Exception {
+		catalog.close();
 		servers.stopAll();
 		plugin = null;
 		super.stop(context);
@@ -46,6 +49,11 @@ public final class ShowcasePlugin extends AbstractUIPlugin {
 	/** @return the demo servers */
 	public static DemoServers servers() {
 		return plugin.servers;
+	}
+
+	/** @return the web catalog of the library shown last */
+	public static WebCatalog catalog() {
+		return plugin.catalog;
 	}
 
 	static void log(String message, Throwable error) {

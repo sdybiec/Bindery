@@ -145,9 +145,10 @@ Examples live in `examples/` and use the `com.humanfactor.emf.bindery.examples` 
 | --- | --- |
 | `com.humanfactor.emf.bindery.examples.library` | The Library model (libraries, books with covers and files as attachments, authors), its generated edit code and Bindery editor, and its partition boundaries |
 | `com.humanfactor.emf.bindery.examples.showcase` | The showcase application: its perspective, the Demo Servers view, which runs a Vellum, a CDO and an EMFStore server inside the application on localhost, and the sample libraries it creates on first start |
+| `com.humanfactor.emf.bindery.examples.catalog` | The library catalog, a web application that reads a library through a replica (REP-01 to REP-05) and shows it in a page that follows commits. The showcase runs it for a library on its Vellum server, on `http://localhost:47804`; it also runs without a workbench, as the application `com.humanfactor.emf.bindery.examples.catalog.server` |
 | `com.humanfactor.emf.bindery.examples.product` | The showcase product, built for Linux, Windows and macOS with a Java runtime (JustJ); unsigned |
 
-The showcase's tests are in `com.humanfactor.emf.bindery.examples.showcase.tests`.
+The tests of the showcase and the catalog are in `com.humanfactor.emf.bindery.examples.showcase.tests`.
 
 The browser showcase is `examples/showcase-web`, the npm package `@humanfactor/bindery-showcase-web` (private, never published): a static web app on `web/` and `web-vellum/` (05-browser.md) that edits the same Library model. It keeps libraries in the browser's own storage or a folder the user picks, and reaches Vellum through the Vellum server the desktop showcase runs on localhost, which allows its origins: `http://localhost:5199`, where it runs locally, and `https://sdybiec.github.io`, where GitHub Pages serves it from `main` at `https://sdybiec.github.io/Bindery/showcase/`. Its test runs two browsers that share a library through that server.
 

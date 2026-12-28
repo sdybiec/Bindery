@@ -28,7 +28,7 @@ In this page a replica is always this copy in memory. It is not a second server 
 
 ## What the engines offer
 
-Checked against EMFStore 2.7.0 and Vellum's `main` after 1.7.0. Bindery uses EMFStore 2.9.0, which its replicas need. Since 2.8.0 its replicas can also keep a second copy of the model, so that readers and updates don't wait for each other, and since 2.9.0 an application can say which metamodel versions they accept.
+Checked against EMFStore 2.7.0 and Vellum's `main` after 1.7.0. Bindery uses EMFStore 2.10.0, which its replicas need. Since 2.8.0 its replicas can also keep a second copy of the model, so that readers and updates don't wait for each other, and since 2.9.0 an application can say which metamodel versions they accept.
 
 | | EMFStore | Vellum |
 | --- | --- | --- |
@@ -262,10 +262,10 @@ One abstract test class holds the rules, as for Sync (OFF-01), and each engine a
 
 **What building it on EMFStore found:**
 
-- EMFStore has one exception for a refused password and for a document the user may not read. The engine tells them apart (EDOC-501, EDOC-502) by the call that raised it, and likewise recognizes a folder that can't be used (EDOC-308). Exceptions of their own in EMFStore would be sturdier.
+- EMFStore 2.9.0 had one exception for a refused password and for a document the user may not read, and none of its own for a folder that can't be used. Since 2.10.0, `ESLoginFailedException` (EDOC-501) and `ESReplicaFolderException` (EDOC-308) tell them from missing access (EDOC-502).
 - To a user who isn't a server administrator, the server refuses a deleted project as if access were missing. `open` therefore asks which projects the user can see, and reports EDOC-101 if this one isn't among them. A running replica that was cut off while its document was deleted reports EDOC-502 instead, and its listener isn't told.
-- A replica usually connects again within seconds of a server's restart. If it tries while the old server is still stopping, though, that server says it offers no events, and the replica then waits 5 minutes (`emfstore.watch.pollInterval`) before it tries again. Until then it follows nothing, and `getProblem()` stays null; only `getLastCurrent()` shows it. This is EMFStore 2.9.0's behavior, to be changed in the fork.
-- If the first bytes of a replica's saved file are damaged, EMFStore 2.9.0 loads the model from the server as it should, but leaves the file open until the garbage collector runs. Windows can't replace an open file, so until then the replica can't save its model there. This is to be changed in the fork too.
+- A replica connects again within seconds of a server's restart. In EMFStore 2.9.0, one that tried while the old server was still stopping waited 5 minutes (`emfstore.watch.pollInterval`) first. Fixed in 2.10.0.
+- If the first bytes of a replica's saved file are damaged, EMFStore 2.9.0 loaded the model from the server as it should, but left the file open for a while, and Windows can't replace an open file. Fixed in 2.10.0.
 - For a metamodel the application doesn't have, EMF looks at the metamodel's namespace address on the network before it gives up, and does so again at every attempt.
 
 ## Order of work

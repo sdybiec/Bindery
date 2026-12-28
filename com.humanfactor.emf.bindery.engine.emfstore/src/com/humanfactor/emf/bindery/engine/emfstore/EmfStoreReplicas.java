@@ -22,7 +22,8 @@ import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.xmi.PackageNotFoundException;
 import org.eclipse.emf.emfstore.client.ESReplicaOptions;
 import org.eclipse.emf.emfstore.client.ESServer;
-import org.eclipse.emf.emfstore.server.exceptions.ESAccessDeniedException;
+import org.eclipse.emf.emfstore.client.exceptions.ESLoginFailedException;
+import org.eclipse.emf.emfstore.client.exceptions.ESReplicaFolderException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESPackageNotAcceptedException;
 
@@ -114,8 +115,8 @@ final class EmfStoreReplicas implements EDocumentReplicas {
 					replica.bind(server.openReplica(address.id(), given.getUserName(), password, theirs,
 							EmfStoreDocumentEngine.progress(monitor)));
 				} catch (ESException | RuntimeException e) {
-					if (!isSignInRefused(e)) {
-						throw openFailure(e, replica, server, given.getUserName(), password, theirs.getFolder());
+					if (!(e instanceof ESLoginFailedException)) {
+						throw openFailure(e, replica, server, given.getUserName(), password);
 					}
 					provider.rejected(request, given);
 					continue;
@@ -132,10 +133,10 @@ final class EmfStoreReplicas implements EDocumentReplicas {
 	}
 
 	private EDocumentException openFailure(Exception e, EmfStoreReplica replica, ESServer server, String user,
-			String password, File folder) {
-		if (folder != null && isRaisedBy(e, "ReplicaFile", null)) {
-			return replica.diagnostic(EDocumentError.FOLDER_NOT_USABLE).value("folder", folder)
-					.value("detail", e instanceof ESException && e.getCause() == null ? "another replica uses it" : "it can't be written to").cause(e)
+			String password) {
+		if (e instanceof ESReplicaFolderException unusable) {
+			return replica.diagnostic(EDocumentError.FOLDER_NOT_USABLE).value("folder", unusable.getFolder())
+					.value("detail", unusable.isInUse() ? "another replica uses it" : "it can't be written to").cause(e)
 					.toException();
 		}
 		EDocumentException failure = replica.failure(e);
@@ -162,7 +163,7 @@ final class EmfStoreReplicas implements EDocumentReplicas {
 				return otherVersion(Set.of(missing.getLocation()), e, address, name, upgraders);
 			}
 		}
-		if (isSignInRefused(e)) {
+		if (e instanceof ESLoginFailedException) {
 			return EmfStoreDocumentEngine.diagnostic(EDocumentError.SIGN_IN_NEEDED, uri, name)
 					.value("server", address.serverName()).cause(e).toException();
 		}
@@ -190,25 +191,5 @@ final class EmfStoreReplicas implements EDocumentReplicas {
 					.value("nsUri", String.join(", ", nsURIs));
 		}
 		return older.cause(cause).toException();
-	}
-
-	/**
-	 * @return whether the server refused the user name or password, rather than what the user wanted to do. EMFStore has
-	 *         one exception for both, so this looks at what was called.
-	 */
-	private static boolean isSignInRefused(Throwable e) {
-		return e instanceof ESAccessDeniedException denied && !denied.isSessionExpired()
-				&& isRaisedBy(e, "ReplicaImpl", "signIn");
-	}
-
-	/** @return whether the call that raised {@code e} came through a method of EMFStore's class, or null for any */
-	private static boolean isRaisedBy(Throwable e, String simpleName, String method) {
-		for (StackTraceElement frame : e.getStackTrace()) {
-			if (frame.getClassName().endsWith("." + simpleName)
-					&& (method == null || method.equals(frame.getMethodName()))) {
-				return true;
-			}
-		}
-		return false;
 	}
 }

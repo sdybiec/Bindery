@@ -1003,7 +1003,23 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 		AutoCloseable stream;
 		try {
 			client = engine.server(target, options).client;
-			stream = client.subscribeVersionEvents(target.project(), event -> announce(target, event));
+			stream = client.subscribeVersionEvents(target.project(), event -> announce(target, event),
+					new RepositoryHttpClient.SubscriptionListener() {
+						@Override
+						public void reconnected() {
+							askHead(target, client); // for what was committed while the stream was gone
+						}
+
+						@Override
+						public void ended() {
+							// Such as when the session expired: the next action that reaches the server watches again.
+							synchronized (VellumDocument.this) {
+								if (target.equals(watched)) {
+									watched = null;
+								}
+							}
+						}
+					});
 		} catch (RuntimeException e) {
 			synchronized (this) {
 				if (target.equals(watched)) {
@@ -1012,14 +1028,24 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 			}
 			return;
 		}
-		long before;
-		VersionId base;
 		synchronized (this) {
 			if (!open || !target.equals(watched)) {
 				closeQuietly(stream);
 				return;
 			}
 			watch = stream;
+		}
+		askHead(target, client);
+	}
+
+	/** Asks for the project's newest version, for one committed while no stream announced it. Best effort. */
+	private void askHead(VellumAddress target, RepositoryHttpClient client) {
+		long before;
+		VersionId base;
+		synchronized (this) {
+			if (!open) {
+				return;
+			}
 			before = announcements;
 			base = handle.baseVersion();
 		}
@@ -1160,6 +1186,11 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 		watch(); // signed in: watching works now if it didn't before
 	}
 
+	/** @return the failure of a call to the server that only reads */
+	EDocumentException unreadable(RuntimeException e) {
+		return engine.failure(e, address, EDocumentError.UNREADABLE, "read");
+	}
+
 	/**
 	 * EDOC-702, counting the elements in conflict between the pending changes and the server's newer versions, which
 	 * {@link #getConflicts()} then lists (SH-09).
@@ -1169,7 +1200,7 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 		try {
 			found = handle.conflicts();
 		} catch (RuntimeException e) {
-			return engine.failure(e, address, EDocumentError.UNREADABLE, "read");
+			return unreadable(e);
 		}
 		synchronized (this) {
 			conflicts = found;

@@ -32,6 +32,7 @@ import com.humanfactor.emf.repository.api.BlobRef;
 import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProject;
 import com.humanfactor.emf.repository.clientkit.files.Attachment;
 import com.humanfactor.emf.repository.clientkit.files.FileNodeStore;
+import com.humanfactor.emf.repository.security.AuthenticationException;
 import com.humanfactor.emf.repository.transport.http.PayloadTooLargeException;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 
@@ -81,7 +82,10 @@ final class VellumAttachments extends EDocumentAttachments {
 		}
 	}
 
-	/** @throws EDocumentException EDOC-305 if the content is gone or its size differs from the value's */
+	/**
+	 * @throws EDocumentException EDOC-305 if the content is gone or its size differs from the value's; EDOC-503 if the
+	 *                            session expired before the content was fetched
+	 */
 	@Override
 	public InputStream read(EDocumentAttachment value) throws EDocumentException {
 		byte[] inline = inlineContent(value);
@@ -99,6 +103,8 @@ final class VellumAttachments extends EDocumentAttachments {
 			if (source != null && source.contains(value)) {
 				return source.read(value);
 			}
+		} catch (AuthenticationException e) {
+			throw document.unreadable(e); // the content may well be there
 		} catch (IOException | RuntimeException e) {
 			throw missing(value, e);
 		}
@@ -296,7 +302,11 @@ final class VellumAttachments extends EDocumentAttachments {
 		}
 	}
 
-	/** Fetches {@code value}'s content from the server into the cache; null if the server can't be asked. */
+	/**
+	 * Fetches {@code value}'s content from the server into the cache; null if the server can't be asked.
+	 *
+	 * @throws AuthenticationException if the session expired
+	 */
 	private Path fetch(EDocumentAttachment value) throws IOException {
 		RepositoryHttpClient client = document.client();
 		if (client == null) {
@@ -314,6 +324,8 @@ final class VellumAttachments extends EDocumentAttachments {
 			Path file = cache().resolve(value.getDigest());
 			Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
 			return file;
+		} catch (AuthenticationException e) {
+			throw e;
 		} catch (RuntimeException e) {
 			return null;
 		} finally {

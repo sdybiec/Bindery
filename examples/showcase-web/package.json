@@ -16,11 +16,11 @@
     "test": "node --test --test-timeout=300000 test/*.test.mjs"
   },
   "dependencies": {
-    "@emf-sapwood/core": "0.5.1",
-    "@emf-sapwood/edit": "0.5.1",
-    "@emf-sapwood/react": "0.5.1",
-    "@emf-sapwood/storage": "0.5.1",
-    "@emf-sapwood/xmi": "0.5.1",
+    "@emf-sapwood/core": "0.5.2",
+    "@emf-sapwood/edit": "0.5.2",
+    "@emf-sapwood/react": "0.5.2",
+    "@emf-sapwood/storage": "0.5.2",
+    "@emf-sapwood/xmi": "0.5.2",
     "@humanfactor/bindery-web": "file:../../web",
     "@humanfactor/bindery-web-vellum": "file:../../web-vellum",
     "@emf-vellum/client": "1.8.0",

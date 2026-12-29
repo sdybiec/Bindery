@@ -30,7 +30,7 @@ More: [Try the showcase](../getting-started/showcase.md); the showcase's source 
 
 ## 11. Integrate the browser API
 
-The packages are source only, not published on npm: `@humanfactor/bindery-web` (`web/`) and `@humanfactor/bindery-web-vellum` (`web-vellum/`). They use Sapwood's packages pinned to 0.5.1, and the Vellum package takes Vellum's JavaScript packages (`@emf-vellum/*`) from npm, at the version `web-vellum/package.json` pins (1.1.2 on main). The TypeScript EDocument lifecycle returns promises (WEB-01); it uses the same EDOC codes and icons as Java.
+The packages are source only, not published on npm: `@humanfactor/bindery-web` (`web/`) and `@humanfactor/bindery-web-vellum` (`web-vellum/`). They use Sapwood's packages pinned to 0.5.2, and the Vellum package takes Vellum's JavaScript packages (`@emf-vellum/*`) from npm, at the version `web-vellum/package.json` pins (1.1.2 on main). The TypeScript EDocument lifecycle returns promises (WEB-01); it uses the same EDOC codes and icons as Java.
 
 ### XMI storage options
 

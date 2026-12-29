@@ -12,8 +12,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
-  create, createProxy, EcorePackage, type EAttribute, type EClass, type EFactory, type EList, type EObject,
-  type EPackage, type EReference, type EStructuralFeature, ResourceSet,
+  create, createFeatureMapEntry, createProxy, EcorePackage, type EAttribute, type EClass, type EFactory, type EList, type EObject,
+  type EPackage, type EReference, type EStructuralFeature, type FeatureMap, ResourceSet,
 } from "@emf-sapwood/core";
 import {
   EDocumentKeyCheck, EDocumentKeyPolicies, EDocumentKeyPolicy, type EDocumentDuplicateKey, KEY_ANNOTATION, parseKeySettings,
@@ -32,6 +32,8 @@ interface Case {
   roots?: Tree[];
   duplicates?: { reference: string; owner: string | null; values: (string | null)[]; elements: string[] }[];
   keep?: { kept: string; dropped: string[]; roots?: Tree[]; refused?: boolean };
+  combine?: { kept: string; dropped: string[]; take?: Record<string, string>; roots?: Tree[]; refused?: boolean;
+    differences?: { feature: string; elements: string[]; readOnly?: boolean }[]; duplicates?: Case["duplicates"] };
 }
 interface FeatureSpec { name: string; type: string; many?: boolean; containment?: boolean; opposite?: string;
   default?: string; unsettable?: boolean; unchangeable?: boolean; derived?: boolean }
@@ -138,6 +140,10 @@ class Company {
     };
     const roots = trees.map(read);
     refers.forEach((refer) => refer());
+    for (const [name, features] of Object.entries(spec.model)) { // now that they are set
+      features.filter((each) => each.unchangeable).forEach((each) =>
+        this.feature(`${name}.${each.name}`).eSet("changeable", false));
+    }
     return roots;
   }
 
@@ -214,6 +220,26 @@ for (const each of spec.cases) {
       }
       assert.deepEqual(company.write(roots), refused ? each.roots : after);
     }
+    if (each.combine !== undefined) {
+      assert.equal(duplicates.length, 1);
+      const [duplicate] = duplicates;
+      const { take = {}, roots: after, refused } = each.combine;
+      const kept = company.objects.get(each.combine.kept)!;
+      const dropped = each.combine.dropped.map((id) => company.objects.get(id)!);
+      if (refused) {
+        assert.throws(() => duplicate.combine(kept, dropped, () => null, roots), RangeError);
+        assert.deepEqual(company.write(roots), each.roots);
+        return;
+      }
+      assert.deepEqual(duplicate.getDifferences(kept, dropped).map(({ feature, elements, readOnly }) => ({
+        feature: feature.name, elements: elements.map((element) => company.ids.get(element)), ...(readOnly ? { readOnly } : {}),
+      })), each.combine.differences);
+      assert.deepEqual(company.write(roots), each.roots, "looking for differences changes nothing");
+      duplicate.combine(kept, dropped, ({ feature }) => company.objects.get(take[feature.name!]), roots);
+      assert.deepEqual(company.write(roots), after);
+      assert.deepEqual(new EDocumentKeyCheck(policies).check(roots).map((left) => company.writeDuplicate(left)),
+        each.combine.duplicates);
+    }
   });
 }
 
@@ -242,6 +268,87 @@ test("an engine can give the elements itself", () => {
   assert.deepEqual(more, []);
   assert.deepEqual(company.writeDuplicate(duplicate).elements, ["a", "c"]);
   assert.equal(duplicate.owner, null);
+});
+
+/** A department of my Ann and theirs, whose class has these features too, and their duplicate. */
+function anns(...features: EObject[]) {
+  const company = new Company(byName);
+  add(company.type("Employee"), "eStructuralFeatures", ...features);
+  const [root] = company.read([{ id: "root", class: "Department", employees: [{ id: "mine", ...ANN }, { id: "theirs", ...ANN }] }]);
+  const [mine, theirs] = ["mine", "theirs"].map((id) => company.objects.get(id)!);
+  const duplicate = () => check().check([root])[0];
+  return { company, root, mine, theirs, duplicate, employees: () => [...root.eGet("employees") as EList<EObject>] };
+}
+
+test("combining joins maps by their keys", () => {
+  const contacts = make("EReference", { name: "contacts", eType: ecore("EStringToStringMapEntry"), upperBound: -1, containment: true });
+  const { root, mine, theirs, duplicate, employees } = anns(contacts);
+  const entries = (owner: EObject) =>
+    Object.fromEntries([...owner.eGet("contacts") as EList<EObject>].map((each) => [each.eGet("key"), each.eGet("value")]));
+  const put = (owner: EObject, given: Record<string, string>) => add(owner, "contacts",
+    ...Object.entries(given).map(([key, value]) => make("EStringToStringMapEntry", { key, value })));
+  put(mine, { home: "1", work: "2", fax: "3" });
+  put(theirs, { work: "4", fax: "3" });
+  const [work, ...more] = duplicate().getDifferences(theirs, [mine]);
+  assert.deepEqual(more, []);
+  assert.equal(work.feature, contacts);
+  assert.equal(work.key, "work");
+  assert.deepEqual([...work.elements], [theirs, mine]);
+  duplicate().combine(theirs, [mine], () => mine, [root]);
+  assert.deepEqual(entries(theirs), { home: "1", work: "2", fax: "3" });
+  assert.deepEqual(employees(), [theirs]);
+});
+
+test("combining joins feature maps", () => {
+  const extended = (details: Record<string, string>) => {
+    const annotation = make("EAnnotation", { source: "http:///org/eclipse/emf/ecore/util/ExtendedMetaData" });
+    add(annotation, "details", ...Object.entries(details).map(([key, value]) => make("EStringToStringMapEntry", { key, value })));
+    return annotation;
+  };
+  const notes = make("EAttribute", { name: "notes", eType: EcorePackage.getEClassifier("EFeatureMapEntry"), upperBound: -1 });
+  add(notes, "eAnnotations", extended({ kind: "group", name: "notes" }));
+  const computed = { upperBound: -1, derived: true, transient: true, volatile: true };
+  const text = make("EAttribute", { name: "text", eType: EcorePackage.getEClassifier("EString"), ...computed });
+  const reports = make("EReference", { name: "reports", eType: ecore("EObject"), containment: true, ...computed });
+  [text, reports].forEach((each) => add(each, "eAnnotations", extended({ kind: "element", group: "#notes" })));
+  const { company, root, mine, theirs, duplicate, employees } = anns(notes, text, reports);
+  const cy = create(company.type("Employee"));
+  const entry = (feature: EObject, value: unknown) => createFeatureMapEntry(feature as EStructuralFeature, value);
+  (mine.eGet("notes") as FeatureMap).addAll([entry(text, "same"), entry(reports, cy), entry(text, "mine")]);
+  (theirs.eGet("notes") as FeatureMap).add(entry(text, "same"));
+  assert.deepEqual(duplicate().getDifferences(theirs, [mine]), []);
+  duplicate().combine(theirs, [mine], () => null, [root]);
+  assert.deepEqual([...theirs.eGet("notes") as FeatureMap].map((each) => each.value), ["same", cy, "mine"]);
+  assert.equal(cy.eContainer(), theirs);
+  assert.deepEqual(employees(), [theirs]);
+});
+
+test("combining elements of different classes says what is lost", () => {
+  const { company, root, mine, theirs, duplicate, employees } = anns();
+  const manager = make("EClass", { name: "Manager" }) as EClass;
+  add(manager, "eSuperTypes", company.type("Employee"));
+  const car = make("EAttribute", { name: "car", eType: EcorePackage.getEClassifier("EString") });
+  add(manager, "eStructuralFeatures", car);
+  const boss = create(manager);
+  Object.entries({ first: "Ann", last: "Lee", car: "blue" }).forEach(([name, value]) => boss.eSet(name, value));
+  (root.eGet("employees") as EList<EObject>).set(0, boss);
+  assert.equal(mine.eContainer(), null);
+  const [lost, ...more] = duplicate().getDifferences(theirs, [boss]);
+  assert.deepEqual(more, []);
+  assert.equal(lost.feature, car);
+  assert.deepEqual([...lost.elements], [boss]);
+  assert.equal(lost.readOnly, true);
+  duplicate().combine(theirs, [boss], () => null, [root]);
+  assert.deepEqual(employees(), [theirs]);
+});
+
+test("equal bytes don't differ", () => {
+  const { mine, theirs, duplicate } = anns(make("EAttribute", { name: "photo", eType: EcorePackage.getEClassifier("EByteArray") }));
+  mine.eSet("photo", new Uint8Array([1, 2]));
+  theirs.eSet("photo", new Uint8Array([1, 2]));
+  assert.deepEqual(duplicate().getDifferences(theirs, [mine]), []);
+  mine.eSet("photo", new Uint8Array([1, 3]));
+  assert.equal(duplicate().getDifferences(theirs, [mine]).length, 1);
 });
 
 test("the new ones are those that didn't have the key before", () => {

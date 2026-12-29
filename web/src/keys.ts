@@ -10,10 +10,12 @@
 // key, as com.humanfactor.emf.bindery.keys has them on the desktop. docs/spec/keys.json holds examples that
 // both are tested on.
 import {
-  Decimal, EAttribute, EClass, EReference, type EAnnotation, type EList, type EObject, type EPackage,
+  EAttribute, EClass, EReference, type EAnnotation, type EList, type EObject, type EPackage,
   type EStructuralFeature,
 } from "@emf-sapwood/core";
-import { EDocumentAttachment } from "./attachments.ts";
+import { type EDocumentKeyDifference, everything, exact, KeyCombination, replace, values } from "./key-combination.ts";
+
+export type { EDocumentKeyDifference } from "./key-combination.ts";
 
 /** The source of the annotation on a reference, whose details {@link parseKeySettings} reads. */
 export const KEY_ANNOTATION = "http://humanfactor.com/emf/conflict";
@@ -457,11 +459,7 @@ export class EDocumentDuplicateKey {
   keep(kept: EObject, dropped: Iterable<EObject>, roots: Iterable<EObject>): void {
     const reference = this.policy.reference;
     const others = new Set(dropped);
-    for (let up: EObject | null = kept; up !== null; up = reference.containment ? up.eContainer() : null) {
-      if (others.has(up)) {
-        throw new RangeError("The element to keep is in one that would be dropped");
-      }
-    }
+    this.#mustNotBeIn(kept, others);
     if (others.size === 0) {
       return;
     }
@@ -474,84 +472,42 @@ export class EDocumentDuplicateKey {
       }
       return;
     }
-    // Everything that goes, and the references to it from what stays, before anything changes.
-    const going = new Set(everything(others));
-    const usages: { readonly holder: EObject; readonly reference: EReference; readonly target: EObject }[] = [];
-    for (const holder of everything(tops)) {
-      if (!going.has(holder)) {
-        for (const each of holder.eClass().eAllReferences) {
-          if (!each.containment && !each.container && holder.eIsSet(each)) {
-            const targets = each.many ? values<EObject>(holder, each) : [holder.eGet(each) as EObject];
-            targets.filter((target) => going.has(target))
-              .forEach((target) => usages.push({ holder, reference: each, target }));
-          }
-        }
-      }
+    replace(kept, others, tops);
+  }
+
+  /**
+   * What the elements differ in, for the user to choose before {@link combine} (06-keys.md, Combining), in the order of
+   * the features. Empty if `kept` can take all the others have.
+   */
+  getDifferences(kept: EObject, dropped: Iterable<EObject>): EDocumentKeyDifference[] {
+    return new KeyCombination(this.policy.keys, kept, dropped).getDifferences();
+  }
+
+  /**
+   * Makes one element of several (06-keys.md, Combining): gives `kept` what only the others have, then deletes them as
+   * {@link keep} does. Objects the others contain move to `kept`, with the references to them.
+   * @param choose for each of {@link getDifferences} that isn't read-only, the element whose value to take; for null,
+   *     or an element that isn't one of the difference's, the first of them is taken
+   * @param roots the contents of the document's resources
+   * @throws RangeError if the list only refers to its elements, or one of `dropped` contains `kept`, or is it; nothing
+   *     is changed
+   */
+  combine(kept: EObject, dropped: Iterable<EObject>,
+    choose: (difference: EDocumentKeyDifference) => EObject | null | undefined, roots: Iterable<EObject>): void {
+    if (!this.policy.reference.containment) {
+      throw new RangeError("Only the elements of a list that contains them can be combined");
     }
-    for (const usage of usages) {
-      if (usage.holder !== kept && others.has(usage.target)) {
-        point(usage.holder, usage.reference, usage.target, kept);
-      }
-    }
-    for (const { holder, reference: each, target } of usages) {
-      if (each.changeable) {
-        disconnect(holder, each, target);
-      }
-    }
-    others.forEach(remove);
+    const others = new Set(dropped);
+    this.#mustNotBeIn(kept, others);
+    const tops = [...roots];
+    new KeyCombination(this.policy.keys, kept, others).fill(choose, tops);
+    replace(kept, others, tops);
   }
-}
 
-/** Points a reference to `from` at `to`, if it can hold it; deleting `from` clears it if not. */
-function point(holder: EObject, reference: EReference, from: EObject, to: EObject): void {
-  if (!reference.changeable || reference.derived || !reference.eReferenceType!.isInstance(to)) {
-    return;
-  }
-  const opposite = reference.eOpposite;
-  if (opposite !== null && !opposite.many && to.eIsSet(opposite)) {
-    return; // the kept element has one of its own there
-  }
-  if (!reference.many) {
-    holder.eSet(reference, to);
-    return;
-  }
-  const list = holder.eGet(reference) as EList<EObject>;
-  const index = list.indexOf(from);
-  if (index >= 0 && !list.contains(to)) {
-    list.set(index, to);
-  }
-}
-
-/** Takes `target` out of a reference, if it is still there. */
-function disconnect(holder: EObject, reference: EReference, target: EObject): void {
-  if (reference.many) {
-    (holder.eGet(reference) as EList<EObject>).remove(target);
-  } else if (holder.eGet(reference) === target) {
-    holder.eSet(reference, null);
-  }
-}
-
-/** Takes an element out of what contains it, and out of its resource. */
-function remove(element: EObject): void {
-  const container = element.eContainer();
-  if (container !== null) {
-    disconnect(container, element.eContainmentFeature()!, element);
-  }
-  element.eResource()?.contents.remove(element);
-}
-
-/** These elements and everything in them, each once and before its contents. Proxies are left out. */
-function* everything(roots: Iterable<EObject>): Generator<EObject> {
-  const seen = new Set<EObject>(); // a child in a resource of its own is reached twice
-  const pending = [...roots].reverse();
-  while (pending.length > 0) {
-    const element = pending.pop()!;
-    if (!element.eIsProxy() && !seen.has(element)) {
-      seen.add(element);
-      yield element;
-      const contents = element.eContents();
-      for (let i = contents.length - 1; i >= 0; i--) {
-        pending.push(contents[i]);
+  #mustNotBeIn(kept: EObject, others: ReadonlySet<EObject>): void {
+    for (let up: EObject | null = kept; up !== null; up = this.policy.reference.containment ? up.eContainer() : null) {
+      if (others.has(up)) {
+        throw new RangeError("The element to keep is in one that would be dropped");
       }
     }
   }
@@ -617,10 +573,6 @@ function split(uri: string): [string, string | null] {
   return hash < 0 ? [uri, null] : [uri.slice(0, hash), uri.slice(hash + 1)];
 }
 
-function values<T>(object: EObject, feature: EStructuralFeature | string): T[] {
-  return [...object.eGet(feature) as Iterable<T>];
-}
-
 // Java's Character.isWhitespace or isSpaceChar, which the desktop uses, differ from JavaScript's \s: they have the
 // separators U+001C to U+001F, and not the byte order mark U+FEFF.
 const SPACES = /[\t-\r\x1c-\x1f\p{Z}]+/u;
@@ -636,31 +588,4 @@ function strip(text: string): string {
 function isText(attribute: EAttribute | undefined, value: unknown): value is string {
   const type = attribute?.eAttributeType?.instanceClassName;
   return typeof value === "string" && type !== "char" && type !== "java.lang.Character";
-}
-
-const identities = new WeakMap<object, number>();
-let lastIdentity = 0;
-
-/** A value that isn't text, as a text that only an equal value has: equal as Java's `equals` says. */
-function exact(value: unknown): string {
-  if (value === null || value === undefined) {
-    return "-";
-  }
-  if (value instanceof Date) {
-    return `t${value.getTime()}`;
-  }
-  if (value instanceof Decimal) {
-    return `d${value.unscaledValue}e${value.scale}`;
-  }
-  if (value instanceof EDocumentAttachment) {
-    return `a${value}`;
-  }
-  if (typeof value === "object") {
-    let identity = identities.get(value);
-    if (identity === undefined) {
-      identities.set(value, identity = ++lastIdentity);
-    }
-    return `o${identity}`;
-  }
-  return `${typeof value} ${Object.is(value, -0) ? "-0" : String(value)}`;
 }

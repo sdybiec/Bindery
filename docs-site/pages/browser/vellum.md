@@ -111,7 +111,26 @@ for (const duplicate of document.keyConflicts()) {
 document.resolveKeys(decided);
 ```
 
-- `KEEP_MINE` and `KEEP_THEIRS` delete the others and point references to them at the one kept. Undo takes it back. When all the elements are mine, only `KEEP_ALL` or another key settles it. Under `reject`, only another key or deleting one does.
+- `KEEP_MINE` and `KEEP_THEIRS` delete the others and point references to them at the one kept. Undo takes it back.
+- `COMBINE` makes one of them. Theirs takes what only mine has, and mine is then deleted. Where both have a value and they differ, the user has to say whose to take ([every rule](../../../docs/spec/06-keys.md#combining)):
+
+    ```ts
+    import type { EObject } from "@emf-sapwood/core";
+    import type { EDocumentKeyDifference } from "@humanfactor/bindery-web";
+    import type { VellumDocument, VellumKeyConflict } from "@humanfactor/bindery-web-vellum";
+
+    function combine(document: VellumDocument, duplicate: VellumKeyConflict, chosen: (each: EDocumentKeyDifference) => EObject) {
+      const values = new Map<EDocumentKeyDifference, EObject>();
+      for (const difference of document.keyDifferences(duplicate)) {
+        if (!difference.readOnly) {
+          values.set(difference, chosen(difference)); // one of difference.elements: ask the user
+        }
+      }
+      document.resolveKeys(new Map([[duplicate, "COMBINE"]]), new Map([[duplicate, values]]));
+    }
+    ```
+
+- When all the elements are mine, `KEEP_ALL`, `COMBINE`, which keeps the first, or another key settles it. Under `reject`, only another key or deleting one does.
 - `conflictCount` doesn't count duplicates, and `resolve` doesn't fail when it leaves some, so check `keyConflicts()` after either.
 - `keySettings`, in the engine's options or those of one Open or New, makes a policy stricter for your app.
 

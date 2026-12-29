@@ -287,6 +287,86 @@ describe("duplicate keys (SH-10)", () => {
     expect(department(theirs, 0).eGet("head")).toBe(staff(theirs)[2]);
   });
 
+  it("combining gives theirs what only mine has, and undo takes it apart", async () => {
+    const { mine, theirs } = await company({ onDuplicate: "conflict" });
+    const eve = await bothHireEve(mine, theirs);
+    set(mine, eve, "badge", 7);
+    set(mine, eve, "project", project(mine));
+    set(mine, department(mine, 0), "head", eve);
+    const conflict = await updateFindsOne(mine);
+    const [kept] = conflict.theirs;
+    expect(mine.keyDifferences(conflict)).toEqual([]);
+    decide(mine, conflict, "COMBINE");
+    const combined = () => [staff(mine).includes(eve), kept.eGet("badge"), kept.eGet("project"), department(mine, 0).eGet("head")];
+    expect(combined()).toEqual([false, 7, project(mine), kept]);
+    expect(mine.keyConflicts()).toEqual([]);
+    mine.commandStack.undo();
+    expect(combined()).toEqual([true, 0, null, eve]);
+    expect(eve.eGet("project")).toBe(project(mine));
+    expect(mine.keyConflicts()).toHaveLength(1); // undecided again
+    mine.commandStack.redo();
+    await bothSee(mine, theirs, ["Ann", "Bob", "Eve"]);
+    const their = staff(theirs)[2];
+    expect([their.eGet("badge"), their.eGet("project"), department(theirs, 0).eGet("head")]).toEqual([7, project(theirs), their]);
+    expect([...list(project(theirs), "crew")]).toEqual([their]);
+  });
+
+  it("combines only when whose value to take is decided for each that differs", async () => {
+    const { mine, theirs } = await company({ onDuplicate: "conflict" });
+    set(theirs, hire(theirs, "Eve"), "badge", 8);
+    await theirs.commit("theirs");
+    const eve = hire(mine, "Eve");
+    set(mine, eve, "badge", 7);
+    const conflict = await updateFindsOne(mine);
+    const [kept] = conflict.theirs;
+    const [badge, ...more] = mine.keyDifferences(conflict);
+    expect(more).toEqual([]);
+    expect([badge.feature.name, badge.elements, badge.readOnly]).toEqual(["badge", [kept, eve], false]);
+    const choices = new Map([[conflict, "COMBINE" as const]]);
+    const taking = (element: EObject) => mine.resolveKeys(choices, new Map([[conflict, new Map([[badge, element]])]]));
+    expect(() => mine.resolveKeys(choices)).toThrow("Whose badge to take isn't decided");
+    expect(() => taking(staff(mine)[0])).toThrow(RangeError);
+    expect(staff(mine)).toHaveLength(4); // nothing was changed
+    taking(eve);
+    expect(kept.eGet("badge")).toBe(7);
+    mine.commandStack.undo();
+    taking(kept); // asked for before the undo
+    await bothSee(mine, theirs, ["Ann", "Bob", "Eve"]);
+    expect(staff(theirs)[2].eGet("badge")).toBe(8);
+  });
+
+  it("combining moves what mine contains, and those that share a key are the next to decide", async () => {
+    const { mine, theirs } = await company({ onDuplicate: "conflict" });
+    put(theirs, theirs.root, "departments", unit("Sales", person("Eve")));
+    await theirs.commit("theirs");
+    const [eve, dee] = [person("Eve"), person("Dee")];
+    put(mine, mine.root, "departments", unit("Sales", eve, dee));
+    set(mine, department(mine, 0), "head", dee);
+    decide(mine, await updateFindsOne(mine), "COMBINE");
+    expect(list(mine.root, "departments").size).toBe(3);
+    expect(names(mine, 2)).toEqual(["Eve", "Eve", "Dee"]);
+    expect(department(mine, 0).eGet("head")).toBe(dee);
+    const [next, ...more] = mine.keyConflicts();
+    expect(more).toEqual([]);
+    expect(next.mine).toEqual([eve]);
+    decide(mine, next, "COMBINE");
+    await mine.commit("mine");
+    await theirs.update();
+    expect(names(theirs, 2)).toEqual(["Eve", "Dee"]);
+    expect(department(theirs, 0).eGet("head")).toBe(staff(theirs, 2)[1]);
+  });
+
+  it("combines elements that are all mine into the first", async () => {
+    const { mine, theirs } = await company({ onDuplicate: "reject" });
+    const eve = hire(mine, "Eve");
+    set(mine, hire(mine, "Eve"), "badge", 7);
+    expect(await errorOf(() => mine.commit("mine"))).toBe("EDOC-708 2");
+    decide(mine, mine.keyConflicts()[0], "COMBINE");
+    expect(staff(mine)[2]).toBe(eve);
+    expect(eve.eGet("badge")).toBe(7);
+    await bothSee(mine, theirs, ["Ann", "Bob", "Eve"]);
+  });
+
   it("decides several at once as one command, with conflicts asked for before another edit", async () => {
     const { mine, theirs } = await company({ onDuplicate: "conflict" });
     hire(theirs, "Dee");
@@ -397,6 +477,8 @@ describe("duplicate keys (SH-10)", () => {
     expect(await errorOf(() => mine.commit("mine"))).toBe("EDOC-708 1");
     const [conflict] = mine.keyConflicts();
     expect(conflict.mine).toEqual([eve]);
+    expect(mine.keyDifferences(conflict)).toEqual([]);
+    expect(() => decide(mine, conflict, "COMBINE")).toThrow("Only the elements of a list that contains them");
     decide(mine, conflict, "KEEP_THEIRS");
     expect([...list(project(mine), "members")]).toEqual(conflict.theirs);
     expect(staff(mine)).toContain(eve);

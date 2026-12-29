@@ -176,7 +176,7 @@ Theirs is kept, with its ID. When all the elements are mine, the first of them i
 - **Validation.** EMF reports every `eKeys` duplicate as an error, even when the policy says `warn` or `allow`. An application that shows the policy's result should show it in place of EMF's, not beside it. Vernacular's validation does this for every reference that has a key policy.
 - **Earlier warnings.** A form or new-object wizard can check a key as it is typed, before there is a conflict to resolve.
 - **Editing the policy.** The annotation is part of the metamodel, so Vernacular's validation rules editor is a natural place for it.
-- **The browser.** `web/` has the same policy and check in TypeScript ([05-browser.md](05-browser.md), Business keys), and `web-vellum/` the conflicts. [keys.json](keys.json) holds one set of examples, each a model's settings and a document with the expected policies, problems, duplicates, and document after keeping one or combining them. The Java and the TypeScript tests both run all of it, so a new rule gets its example there.
+- **The browser.** `web/` has the same policy and check in TypeScript ([05-browser.md](05-browser.md), Business keys), and `web-vellum/` the conflicts. [keys.json](keys.json) holds one set of examples, each a model's settings and a document with the expected policies, problems, duplicates, and document after keeping one or combining them. Both also combine, by the rules above. The Java and the TypeScript tests both run all of it, so a new rule gets its example there.
 
 ## Costs
 
@@ -192,7 +192,7 @@ Theirs is kept, with its ID. When all the elements are mine, the first of them i
 4. Bindery gets the policy and the check, then `EDocumentKeyConflict`, with SH-10 and EDOC-708, on the Vellum engine, and the dialog that decides them; then the EMFStore engine. *Done.*
 5. Check keys on CDO, on the client and in the repository. *Done.*
 6. Vernacular on the desktop: validation by the key policy, checks in forms and wizards, key conflicts in the conflict dialog, and the policy in the workbench.
-7. The browser packages: the policy and the check, then the conflicts on the Vellum engine. *Done.* Then Vernacular in the browser. Combine is still to come there. Reading and writing files whose references use keys needs step 1 on npm; the rest doesn't.
+7. The browser packages: the policy and the check, then the conflicts on the Vellum engine. Combine too. *Done.* Then Vernacular in the browser. Reading and writing files whose references use keys needs step 1 on npm; the rest doesn't.
 
 ## Decisions
 

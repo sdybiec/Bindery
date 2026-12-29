@@ -13,7 +13,8 @@
 import type { EAttribute, EObject, EPackage, EReference, Resource } from "@emf-sapwood/core";
 import { type EditingDomain, RecordingCommand } from "@emf-sapwood/edit";
 import {
-  type EDocumentDuplicateKey, EDocumentKeyCheck, EDocumentKeyPolicies, type EDocumentKeySettingsProvider,
+  type EDocumentDuplicateKey, EDocumentKeyCheck, type EDocumentKeyDifference, EDocumentKeyPolicies,
+  type EDocumentKeySettingsProvider,
 } from "@humanfactor/bindery-web";
 import { idOf } from "@emf-vellum/sapwood";
 import { flatten, type Operation, valueOf } from "./conflict-values.ts";
@@ -25,7 +26,15 @@ export type KeyResolution =
   /** Drop theirs, and point the references to them at mine. */
   | "KEEP_MINE"
   /** Drop mine, and point the references to them at theirs. */
-  | "KEEP_THEIRS";
+  | "KEEP_THEIRS"
+  /**
+   * Give theirs what only mine has, then do as `KEEP_THEIRS`. When all of them are mine, the first is kept. Where they
+   * differ, the user chooses whose value to take: see `VellumDocument.keyDifferences`.
+   */
+  | "COMBINE";
+
+/** For each value that elements to combine differ in, the element whose value to take. */
+export type KeyValues = ReadonlyMap<EDocumentKeyDifference, EObject>;
 
 /**
  * Two or more elements that have the same business key, which the user has to decide before the next Commit (SH-10), as
@@ -111,12 +120,24 @@ export class VellumKeys {
     return found;
   }
 
+  /** What the elements of a duplicate differ in, if they can be combined. */
+  differences(found: readonly Found[], conflict: VellumKeyConflict): readonly EDocumentKeyDifference[] {
+    const now = found.find((each) => isSame(conflict, each.conflict));
+    if (now === undefined || !now.conflict.reference.containment) {
+      return [];
+    }
+    const { kept, dropped } = split(now.conflict, "COMBINE");
+    return now.duplicate.getDifferences(kept, dropped);
+  }
+
   /**
    * Does what the user chose, as one command that can be undone. Those not chosen for stay to be decided.
-   * @throws RangeError if a choice would leave no element with the key, or delete the one to keep; nothing is changed
+   * @param values for each conflict to combine, whose values to take
+   * @throws RangeError if a choice would leave no element with the key, or delete the one to keep, or if elements to
+   *     combine can't be, or differ in a value that isn't decided; nothing is changed
    */
-  resolve(found: readonly Found[], choices: ReadonlyMap<VellumKeyConflict, KeyResolution>, resource: Resource,
-    domain: EditingDomain): void {
+  resolve(found: readonly Found[], choices: ReadonlyMap<VellumKeyConflict, KeyResolution>,
+    values: ReadonlyMap<VellumKeyConflict, KeyValues>, resource: Resource, domain: EditingDomain): void {
     const keep: Found[] = [];
     const changes: (() => void)[] = [];
     for (const each of found) {
@@ -128,19 +149,36 @@ export class VellumKeys {
         keep.push(each);
         continue;
       }
-      const { mine, theirs, reference } = each.conflict;
-      if (theirs.length === 0) {
+      const { reference, theirs } = each.conflict;
+      const combining = choice === "COMBINE";
+      if (!combining && theirs.length === 0) {
         throw new RangeError("All the elements with this key are mine");
       }
-      const kept = (choice === "KEEP_MINE" ? mine : theirs)[0];
-      const dropped = choice === "KEEP_MINE" ? theirs : mine;
+      if (combining && !reference.containment) {
+        throw new RangeError("Only the elements of a list that contains them can be combined");
+      }
+      const { kept, dropped } = split(each.conflict, choice);
       if (reference.containment && dropped.some((other) => contains(other, kept))) {
         throw new RangeError("The element to keep is in one that would be deleted");
       }
+      const taken = combining
+        ? [...[...values].find(([conflict]) => isSame(conflict, each.conflict))?.[1] ?? []] : [];
+      for (const difference of combining ? each.duplicate.getDifferences(kept, dropped) : []) {
+        const chosen = taken.find(([other]) => other.isAbout(difference))?.[1];
+        if (!difference.readOnly && (chosen === undefined || !difference.elements.includes(chosen))) {
+          throw new RangeError(`Whose ${difference.feature.name} to take isn't decided`);
+        }
+      }
       changes.push(() => {
         // Another choice may have deleted some of them, or something they were in.
-        if (kept.eResource() === resource) {
-          each.duplicate.keep(kept, dropped.filter((other) => other.eResource() === resource), resource.contents);
+        if (kept.eResource() !== resource) {
+          return;
+        }
+        const left = dropped.filter((other) => other.eResource() === resource);
+        if (combining) {
+          each.duplicate.combine(kept, left, (now) => taken.find(([other]) => other.isAbout(now))?.[1], resource.contents);
+        } else {
+          each.duplicate.keep(kept, left, resource.contents);
         }
       });
     }
@@ -256,6 +294,14 @@ class CommittedKeys {
     }
     return exists && (list === null || listed) ? policy.keys.map((key) => values.get(key.name!)) : null;
   }
+}
+
+/** The element that a choice keeps in place of others, and those it drops. */
+function split({ mine, theirs }: VellumKeyConflict, choice: Exclude<KeyResolution, "KEEP_ALL">) {
+  if (choice === "KEEP_MINE") {
+    return { kept: mine[0], dropped: theirs };
+  }
+  return theirs.length === 0 ? { kept: mine[0], dropped: mine.slice(1) } : { kept: theirs[0], dropped: mine };
 }
 
 /** Whether `conflict`, which a caller may have asked for before an edit, is this one. */

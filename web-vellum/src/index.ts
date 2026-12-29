@@ -22,7 +22,7 @@ import {
   type EDocumentFeature,
   EDocumentException,
   type EDocumentHistory,
-  type EDocumentKeySettingsProvider,
+  type EDocumentKeyDifference, type EDocumentKeySettingsProvider,
   type EDocumentListener,
   type EDocumentObjectState,
   type EDocumentOptions,
@@ -40,10 +40,10 @@ import {
 } from "./attachments.ts";
 
 import { conflictFeatures, type VellumConflictFeature } from "./conflict-values.ts";
-import { type KeyResolution, type VellumKeyConflict, VellumKeys } from "./keys.ts";
+import { type KeyResolution, type KeyValues, type VellumKeyConflict, VellumKeys } from "./keys.ts";
 import { onModel, VellumHistory, type VellumHistorySource } from "./history.ts";
 export type { VellumConflictFeature } from "./conflict-values.ts";
-export { type KeyResolution, type VellumKeyConflict, withoutKeys } from "./keys.ts";
+export { type KeyResolution, type KeyValues, type VellumKeyConflict, withoutKeys } from "./keys.ts";
 export { type VellumHistorySource, type VellumVersionRow, VellumPastDocument } from "./history.ts";
 export { MemoryContentStore, VellumAttachments, type VellumBlobs, type VellumContent, type VellumContentStore } from "./attachments.ts";
 
@@ -724,16 +724,29 @@ export class VellumDocument implements EDocument {
   }
 
   /**
-   * Decides elements that share a key (SH-10), each as `choices` says; the rest stay to be decided. Keeping mine or
-   * theirs is one command, which can be undone. A set of elements kept with `KEEP_ALL` isn't asked about again until it
-   * is committed, unless another element gets the key; where the key policy rejects duplicates, it settles nothing.
-   * @throws RangeError for `KEEP_MINE` or `KEEP_THEIRS` when all the elements are mine, or when the element to keep is
-   *     inside one that would be deleted; nothing is changed
+   * What the elements of a duplicate differ in (SH-10), for the user to choose before they are combined: each with the
+   * elements to choose from, or `readOnly` where the value of the one kept stays. Empty if they don't differ, can't be
+   * combined, or don't share a key any more.
    */
-  resolveKeys(choices: ReadonlyMap<VellumKeyConflict, KeyResolution>): void {
+  keyDifferences(conflict: VellumKeyConflict): readonly EDocumentKeyDifference[] {
+    return this.#keys.differences(this.#findKeys(), conflict);
+  }
+
+  /**
+   * Decides elements that share a key (SH-10), each as `choices` says; the rest stay to be decided. Keeping mine or
+   * theirs, or combining them, is one command, which can be undone. A set of elements kept with `KEEP_ALL` isn't asked about again until it
+   * is committed, unless another element gets the key; where the key policy rejects duplicates, it settles nothing.
+   * @param values for each conflict to `COMBINE`, the element whose value to take for each of its `keyDifferences` that
+   *     isn't read-only
+   * @throws RangeError for `KEEP_MINE` or `KEEP_THEIRS` when all the elements are mine, for `COMBINE` when the list only
+   *     refers to its elements or a difference isn't decided, and when the element to keep is inside one that would be
+   *     deleted; nothing is changed
+   */
+  resolveKeys(choices: ReadonlyMap<VellumKeyConflict, KeyResolution>,
+    values: ReadonlyMap<VellumKeyConflict, KeyValues> = new Map()): void {
     this.#mustBeOpen();
     this.#mustBeWritable();
-    this.#keys.resolve(this.#findKeys(), choices, this.#binding.resource, this.#domain);
+    this.#keys.resolve(this.#findKeys(), choices, values, this.#binding.resource, this.#domain);
     this.#keyConflicts = null;
     this.#statesChanged();
   }

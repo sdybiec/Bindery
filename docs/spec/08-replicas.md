@@ -28,7 +28,7 @@ In this page a replica is always this copy in memory. It is not a second server 
 
 ## What the engines offer
 
-Checked against EMFStore 2.7.0 and Vellum 1.8.0, whose follower was written for this. Bindery uses EMFStore 2.10.0, which its replicas need. Since 2.8.0 its replicas can also keep a second copy of the model, so that readers and updates don't wait for each other, and since 2.9.0 an application can say which metamodel versions they accept.
+Checked against EMFStore 2.7.0 and Vellum 1.8.0, whose follower was written for this. Bindery uses EMFStore 2.11.0; its replicas need 2.10.0 or later. Since 2.8.0 its replicas can also keep a second copy of the model, so that readers and updates don't wait for each other, and since 2.9.0 an application can say which metamodel versions they accept.
 
 | | EMFStore | Vellum |
 | --- | --- | --- |
@@ -266,6 +266,8 @@ One abstract test class holds the rules, as for Sync (OFF-01), and each engine a
 - To a user who isn't a server administrator, the server refuses a deleted project as if access were missing. `open` therefore asks which projects the user can see, and reports EDOC-101 if this one isn't among them. A running replica that was cut off while its document was deleted reports EDOC-502 instead, and its listener isn't told.
 - A replica connects again within seconds of a server's restart. In EMFStore 2.9.0, one that tried while the old server was still stopping waited 5 minutes (`emfstore.watch.pollInterval`) first. Fixed in 2.10.0.
 - If the first bytes of a replica's saved file are damaged, EMFStore 2.9.0 loaded the model from the server as it should, but left the file open for a while, and Windows can't replace an open file. Fixed in 2.10.0.
+- A replica that connected just when the server stopped could wait a minute for an answer that never came, in EMFStore 2.10.0. Since 2.11.0 the server closes such a connection, and the replica gives up after ten seconds.
+- If a document was deleted just while a replica connected, EMFStore 2.10.0 could lose the news of the deletion, and the replica then only heard that access was denied. Fixed in 2.11.0.
 - For a metamodel the application doesn't have, EMF looks at the metamodel's namespace address on the network before it gives up, and does so again at every attempt.
 
 **What building it on Vellum found:**

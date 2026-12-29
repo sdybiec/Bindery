@@ -131,7 +131,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	private final Connector connector;
 	private final Supplier<Path> workspaceFolder;
 	private VellumWorkspace workspace;
-	private final Map<String, Server> servers = new HashMap<>();
+	private final Map<String, Server> servers = new ConcurrentHashMap<>();
 	private final Map<URI, VellumDocument> openDocuments = new HashMap<>();
 	/** Documents showing a past version (ON-06), which Open doesn't return (EDOC-105) until they close. */
 	private final Set<VellumDocument> pastDocuments = new HashSet<>();
@@ -1001,7 +1001,8 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	final class Server {
 		final String name;
 		final RepositoryHttpClient client;
-		boolean signedIn;
+		/** Cleared without the engine's lock, which a thread asking the user to sign in may hold. */
+		volatile boolean signedIn;
 
 		Server(String name, RepositoryHttpClient client) {
 			this.name = name;
@@ -1106,6 +1107,12 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		}
 		EDocumentException known = knownFailure(e, address, otherwise, permission);
 		if (known != null) {
+			if (known.getError() == EDocumentError.SESSION_EXPIRED) {
+				Server server = servers.get(address.server());
+				if (server != null) {
+					server.signedIn = false; // the next call signs in again (SH-07)
+				}
+			}
 			return known;
 		}
 		if (isMissing(e, address)) {

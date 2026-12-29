@@ -214,9 +214,6 @@ final class VellumAttachments extends EDocumentAttachments {
 			if (!named.contains(digest)) {
 				continue;
 			}
-			// Signs in again if the session expired. The client does so during an upload too, but then sends the
-			// content again from a stream it has already read, and the upload fails.
-			client.listProjects();
 			BlobRef ref;
 			try (InputStream in = Files.newInputStream(file)) {
 				ref = client.putBlob(in);

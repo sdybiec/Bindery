@@ -22,8 +22,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -41,6 +44,8 @@ import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocument;
 import com.humanfactor.emf.bindery.engine.vellum.VellumDocumentEngine;
+import com.humanfactor.emf.repository.api.BlobRef;
+import com.humanfactor.emf.repository.blob.BlobStore;
 import com.humanfactor.emf.repository.blob.InMemoryBlobStore;
 import com.humanfactor.emf.repository.event.InMemoryNotificationTransport;
 import com.humanfactor.emf.repository.security.AclAuthorizationStrategy;
@@ -72,6 +77,34 @@ class VellumSessionTest {
 	/** What the user knows as the password. */
 	private volatile String password = "admin";
 	private final SessionManager sessions = new SessionManager(accounts, SESSION, clock::get);
+	/** Runs each time the server has stored an attachment's content. */
+	private volatile Runnable stored = () -> {
+	};
+	private final BlobStore blobs = new BlobStore() {
+		private final InMemoryBlobStore kept = new InMemoryBlobStore();
+
+		@Override
+		public BlobRef put(byte[] data) {
+			BlobRef ref = kept.put(data);
+			stored.run();
+			return ref;
+		}
+
+		@Override
+		public byte[] get(BlobRef ref) {
+			return kept.get(ref);
+		}
+
+		@Override
+		public boolean contains(BlobRef ref) {
+			return kept.contains(ref);
+		}
+
+		@Override
+		public int gc(Set<BlobRef> reachable, Duration minimumAge) {
+			return kept.gc(reachable, minimumAge);
+		}
+	};
 	private RepositoryHttpServer server;
 	private VellumDocumentEngine engine;
 	private VellumDocumentEngine other;
@@ -91,7 +124,7 @@ class VellumSessionTest {
 		InMemoryNotificationTransport events = new InMemoryNotificationTransport();
 		return new RepositoryHttpServer(
 				new SecuredRepositoryService(new RepositoryService(store).withNotifications(events), sessions, grants),
-				sessions, port).withNotifications(events).withBlobStore(new InMemoryBlobStore()).start();
+				sessions, port).withNotifications(events).withBlobStore(blobs).start();
 	}
 
 	@AfterEach
@@ -155,6 +188,54 @@ class VellumSessionTest {
 		expire();
 		assertEquals("pixels", text(theirs.getAttachments().read(shot)));
 		assertEquals(1, asked.get());
+	}
+
+	/** Vellum's client signs in again between two uploads; from 1 MiB on it does so before it sends the content. */
+	@Test
+	void sh05_sh07_aSessionThatExpiresBetweenUploadsIsNotNoticed() throws Exception {
+		Map<EDocumentAttachment, String> contents = attach(1, 3_000_000, 70_000, 2_000_000);
+		AtomicInteger uploads = new AtomicInteger();
+		stored = () -> {
+			uploads.incrementAndGet();
+			expire();
+		};
+		document.commit(null, null);
+
+		assertEquals(4, uploads.get(), "each once");
+		assertEquals(1, asked.get());
+		VellumDocument theirs = (VellumDocument) other.open(uri(), theirSignIn(), null);
+		for (var each : contents.entrySet()) {
+			assertEquals(each.getValue(), text(theirs.getAttachments().read(each.getKey())));
+		}
+	}
+
+	@Test
+	void edoc503_anUploadWhoseSignInIsRefusedLosesNothing() throws Exception {
+		attach(3_000_000, 2_000_000);
+		stored = () -> {
+			stored = () -> {
+			};
+			expireWithNewPassword();
+		};
+
+		assertEquals(EDocumentError.SESSION_EXPIRED, refused(() -> document.commit(null, null)));
+		assertTrue(document.isCommitNeeded());
+		document.commit(null, null);
+		assertFalse(document.isCommitNeeded());
+		assertEquals(2, asked.get());
+	}
+
+	private Map<EDocumentAttachment, String> attach(int... sizes) throws Exception {
+		Map<EDocumentAttachment, String> contents = new HashMap<>();
+		for (int size : sizes) {
+			String content = String.valueOf((char) ('a' + contents.size())).repeat(size);
+			EDocumentAttachment shot = document.getAttachments().create(bytes(content), "image/png", size + ".png");
+			var issue = issue("with " + size);
+			issue.eSet(VellumDocumentEngineTest.SCREENSHOT, shot);
+			add(document, issue);
+			contents.put(shot, content);
+		}
+		return contents;
 	}
 
 	@Test

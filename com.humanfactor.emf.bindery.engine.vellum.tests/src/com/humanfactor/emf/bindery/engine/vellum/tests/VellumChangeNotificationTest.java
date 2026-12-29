@@ -122,6 +122,15 @@ class VellumChangeNotificationTest {
 		return heard;
 	}
 
+	/**
+	 * Waits for the listeners, then checks how often they heard. The document is out of date an instant before it tells
+	 * them, so a test that has just seen {@code isOutOfDate()} may be ahead of them.
+	 */
+	static void assertHeard(int times, AtomicInteger heard, String message) throws InterruptedException {
+		within(() -> heard.get() >= times);
+		assertEquals(times, heard.get(), message);
+	}
+
 	static boolean within(BooleanSupplier condition) throws InterruptedException {
 		long until = System.currentTimeMillis() + WAIT_MILLIS;
 		while (System.currentTimeMillis() < until) {
@@ -174,7 +183,7 @@ class VellumChangeNotificationTest {
 		// The event for this commit and for theirs arrive in order: once theirs is seen, ours was too.
 		theyCommit("Theirs");
 		assertTrue(within(mine::isOutOfDate));
-		assertEquals(1, heard.get(), "only their commit");
+		assertHeard(1, heard, "only their commit");
 	}
 
 	@Test

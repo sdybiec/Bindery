@@ -239,7 +239,7 @@ class VellumSessionTest {
 		theyCommit(theirs, "d");
 
 		assertTrue(within(document::isOutOfDate), "watching again");
-		assertEquals(before + 1, heard.get());
+		VellumChangeNotificationTest.assertHeard(before + 1, heard, "once");
 	}
 
 	@Test
@@ -258,7 +258,7 @@ class VellumSessionTest {
 			server = start(port);
 
 			assertTrue(within(document::isOutOfDate));
-			assertEquals(1, heard.get());
+			VellumChangeNotificationTest.assertHeard(1, heard, "once");
 		} finally {
 			second.stop();
 		}

@@ -51,7 +51,7 @@ final class VellumReplicas implements EDocumentReplicas {
 
 	private static final Duration DEFAULT_DELAY = Duration.ofSeconds(1);
 
-	/** Vellum's refusal names the metamodel the project has now; the exception has no field for it. */
+	/** How a server older than Vellum 1.9.0 names the metamodel the project has now: only in the refusal's message. */
 	private static final Pattern UPGRADED_TO = Pattern.compile(" was upgraded from metamodel '.*?' to '(.*?)' since then");
 
 	private final VellumDocumentEngine engine;
@@ -268,9 +268,8 @@ final class VellumReplicas implements EDocumentReplicas {
 			String nsURI = null;
 			if (t instanceof MetamodelNotAcceptedException refused) {
 				nsURI = refused.metamodelId();
-			} else if (t instanceof ModelUpgradedException) {
-				Matcher matcher = UPGRADED_TO.matcher(String.valueOf(t.getMessage()));
-				nsURI = matcher.find() ? matcher.group(1) : null;
+			} else if (t instanceof ModelUpgradedException upgraded) {
+				nsURI = upgradedTo(upgraded);
 			}
 			if (nsURI != null) {
 				EDocumentException other = otherVersion(nsURI, e, address);
@@ -279,6 +278,15 @@ final class VellumReplicas implements EDocumentReplicas {
 		}
 		EDocumentException known = engine.knownFailure(e, address, EDocumentError.UNREADABLE, "read");
 		return known != null ? known : engine.otherFailure(e, address, EDocumentError.UNREADABLE);
+	}
+
+	/** @return the metamodel the project has now, or {@code null} if the server didn't say */
+	private static String upgradedTo(ModelUpgradedException upgraded) {
+		if (upgraded.metamodelId() != null) {
+			return upgraded.metamodelId();
+		}
+		Matcher matcher = UPGRADED_TO.matcher(String.valueOf(upgraded.getMessage()));
+		return matcher.find() ? matcher.group(1) : null;
 	}
 
 	void closed(VellumReplica replica) {

@@ -1,7 +1,7 @@
 # Run a Vellum server
 
 The Vellum engine keeps each document as a project on a Vellum server and reaches it with Vellum's EMF client, from
-Vellum 1.8.0, over HTTP. Running the server itself (deployment, configuration, health, backups, scaling) is covered by
+Vellum 1.9.0, over HTTP. Running the server itself (deployment, configuration, health, backups, scaling) is covered by
 Vellum's own operator documentation:
 
 **[Operate Vellum](https://sdybiec.github.io/Vellum/operate/)**
@@ -18,6 +18,7 @@ Vellum's configuration reference gives the environment variable for each.
 | Attachments | `vellum.blob.dir`, a folder for the blob store | Attachment content can't be uploaded or read |
 | Out of date notices | `vellum.events.enabled` `true` | No Out of date overlay; Update still works. Replicas ask for new versions every 30 seconds |
 | Browser apps on another origin | `vellum.allowed.origins` | The browser blocks the app's requests |
+| Users who work offline for more than 30 days | `vellum.commit.token-retention` above the longest time (Vellum 1.9.0) | A commit whose answer was lost can come back to its user as a conflict with their own change |
 | Upgrading projects to a new metamodel | A Cambium migration registered on the server | Projects stay at the old version; users see read-only copies |
 
 ## Projects and addresses

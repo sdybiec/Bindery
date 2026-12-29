@@ -66,15 +66,18 @@ namespace browser uses the one New or Open was last given. Without a provider, t
 In the workbench, `com.humanfactor.emf.bindery.ui` supplies `EDocumentSignIn`, which shows a sign-in dialog with a
 Remember password check box, cleared by default:
 
-- A password is kept only when the user checks Remember password and the server accepts it. It is stored in
+- A password is stored only when the user checks Remember password and the server accepts it. It is stored in
   Eclipse secure storage under `com.humanfactor.emf.bindery.ui/signIn`, by engine ID, server and user name.
 - A remembered password the server refuses is deleted, and the dialog is shown again.
 - Session tokens are never stored.
 
-Vellum and EMFStore ask the provider up to three times on a server's first call. An expired session fails with
-[EDOC-503](../reference/errors.md#edoc-503), and the next call signs in again. The CDO engine signs in again on its
-own after a dropped connection, using the provider it was given; offline CDO keeps the password in memory while the
-local copy is open, and never stores it.
+Vellum and EMFStore ask the provider up to three times on a server's first call. The engine then keeps the password in
+memory while the application runs, and signs in again by itself when a session ends, so users aren't asked again.
+CDO does the same after a dropped connection, while a document or offline copy on that server is open.
+
+If the server refuses the kept password, such as after you changed it, the engine forgets it. The action fails with
+[EDOC-503](../reference/errors.md#edoc-503), or [EDOC-602](../reference/errors.md#edoc-602) on CDO, and the
+next one asks the user again.
 
 ## Where local copies live
 

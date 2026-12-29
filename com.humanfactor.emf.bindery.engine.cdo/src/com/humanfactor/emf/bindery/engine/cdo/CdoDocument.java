@@ -1281,6 +1281,9 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			return keysRefused(refused.getAsInt(), e);
 		}
 		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof CdoSession.ConnectionLostException) {
+				return engine.failure(t, uri, address.server()); // CDO wraps one found during the commit itself
+			}
 			if (t instanceof CommitConflictException) {
 				if (transaction == view && isDeleted()) {
 					// The deletion arrived after Save looked for it.

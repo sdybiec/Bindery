@@ -36,8 +36,9 @@ public interface EDocumentCredentialProvider {
 	}
 
 	/**
-	 * A user name and its secret, such as a password or token. The engine clears the secret with
-	 * {@link #clear()} once it is done with it.
+	 * A user name and its secret, such as a password or token. The engine clears these credentials
+	 * with {@link #clear()} once the server answered. It keeps a secret the server took in memory, never stored, to
+	 * sign in again when a session ends (SH-07).
 	 */
 	final class Credentials {
 		private final String userName;

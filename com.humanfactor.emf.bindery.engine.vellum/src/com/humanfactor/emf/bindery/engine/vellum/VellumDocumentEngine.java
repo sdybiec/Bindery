@@ -1072,7 +1072,10 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 				break;
 			}
 			try {
-				server.client.login(given.getUserName(), new String(given.getSecret()));
+				String password = new String(given.getSecret());
+				server.client.login(given.getUserName(), password);
+				// Kept in memory only, so that the client signs in again by itself when the session expires.
+				server.client.withAutoReauthentication(given.getUserName(), password);
 				lastUsers.put(address.server(), given.getUserName());
 				provider.accepted(request, given);
 				server.signedIn = true;
@@ -1110,7 +1113,9 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			if (known.getError() == EDocumentError.SESSION_EXPIRED) {
 				Server server = servers.get(address.server());
 				if (server != null) {
-					server.signedIn = false; // the next call signs in again (SH-07)
+					// The kept password didn't work either: don't try it again, and ask on the next call (SH-07).
+					server.client.withAutoReauthentication(null, null);
+					server.signedIn = false;
 				}
 			}
 			return known;

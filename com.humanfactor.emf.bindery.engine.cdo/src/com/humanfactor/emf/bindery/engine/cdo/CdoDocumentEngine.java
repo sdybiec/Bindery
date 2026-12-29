@@ -600,7 +600,7 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 					address.server(), lastUser(address.server()), reason));
 			// The session outlives a dropped connection and connects again when next needed (EDOC-602).
 			CDONet4jSessionConfiguration configuration = CdoSession
-					.configuration(container(), () -> connector.connect(container(), address.server()));
+					.configuration(container(), () -> connector.connect(container(), address.server()), asker::forget);
 			configuration.setConnector(net4j);
 			configuration.setRepositoryName(address.repository());
 			configuration.setCredentialsProvider(asker);
@@ -614,7 +614,9 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 				if (asker.given != null) {
 					rememberUser(address.server(), asker.given.getUserName());
 					provider.accepted(request, asker.given);
+					asker.keep(asker.given);
 				}
+				asker.keeps = true;
 				asker.signedIn = true;
 				return session;
 			} catch (RuntimeException e) {
@@ -654,12 +656,32 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		volatile EDocumentCredentialProvider.Credentials given;
 		/** The session is open: CDO asks again only to reconnect. */
 		volatile boolean signedIn;
+		/** Whether to keep the credentials to reconnect with. */
+		volatile boolean keeps;
+		/** What opened the session, kept in memory only, to reconnect without asking the user (SH-07, EDOC-602). */
+		private EDocumentCredentialProvider.Credentials kept;
 
 		Asker(EDocumentCredentialProvider provider, EDocumentCredentialProvider.Request request,
 				Supplier<EDocumentCredentialProvider.Request> again) {
 			this.provider = provider;
 			this.request = request;
 			this.again = again;
+		}
+
+		synchronized void keep(EDocumentCredentialProvider.Credentials credentials) {
+			kept = new EDocumentCredentialProvider.Credentials(credentials.getUserName(), credentials.getSecret());
+		}
+
+		/** The server refused what was kept, so the next reconnect asks. */
+		synchronized void forget() {
+			if (kept != null) {
+				kept.clear();
+				kept = null;
+			}
+		}
+
+		private synchronized IPasswordCredentials kept() {
+			return kept == null ? null : new PasswordCredentials(kept.getUserName(), kept.getSecret().clone());
 		}
 
 		@Override
@@ -670,12 +692,19 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		@Override
 		public IPasswordCredentials getCredentials() {
 			if (signedIn) {
-				// Reconnecting: nothing waits to report or clear these, so keep no copy.
+				IPasswordCredentials same = kept();
+				if (same != null) {
+					return same;
+				}
+				// The kept password was refused, or this is an offline copy's session, whose password CDO keeps.
 				EDocumentCredentialProvider.Credentials answer = provider == null ? null : provider.ask(again.get());
 				if (answer == null) {
 					return null;
 				}
 				try {
+					if (keeps) {
+						keep(answer);
+					}
 					return new PasswordCredentials(answer.getUserName(), answer.getSecret().clone());
 				} finally {
 					answer.clear();
@@ -691,7 +720,7 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		}
 	}
 
-	private static boolean isSignInFailure(Throwable e) {
+	static boolean isSignInFailure(Throwable e) {
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof SecurityException || t instanceof org.eclipse.net4j.util.security.NotAuthenticatedException
 					|| t instanceof org.eclipse.emf.cdo.common.util.NotAuthenticatedException) {

@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.emf.common.util.URI;
 import org.junit.jupiter.api.AfterEach;
@@ -119,7 +120,23 @@ class CdoConnectionTest {
 	}
 
 	@Test
-	void sh07_reconnectingSignsInAgainWithTheProviderOpenWasGiven() throws Exception {
+	void edoc602_everyDroppedConnectionIsMadeAgain() throws Exception {
+		for (int i = 1; i <= 3; i++) {
+			server.reconnect();
+			CdoDocumentEngineTest.set(doc, doc.getRoot(), Tracker.NAME, "Mine " + i);
+			doc.save(null, null);
+			assertFalse(doc.isSaveNeeded());
+			server.disconnect();
+			CdoDocumentEngineTest.set(doc, doc.getRoot(), Tracker.NAME, "Not saved");
+			assertEquals(EDocumentError.CONNECTION_LOST,
+					assertThrows(EDocumentException.class, () -> doc.save(null, null)).getError());
+		}
+		server.reconnect();
+		assertEquals("Mine 3", other.open(uri, null, null).getRoot().eGet(Tracker.NAME));
+	}
+
+	@Test
+	void sh07_reconnectingSignsInAgainWithoutAsking() throws Exception {
 		CdoTestServer secured = new CdoTestServer(Map.of("sam", "secret"), "repo");
 		try {
 			List<String> asked = new ArrayList<>();
@@ -137,8 +154,44 @@ class CdoConnectionTest {
 			mine.save(null, null);
 
 			assertFalse(mine.isSaveNeeded());
-			assertEquals(2, asked.size(), "Bindery keeps no passwords, so the provider is asked again");
+			assertEquals(1, asked.size(), "the password is kept in memory");
+		} finally {
+			secured.close();
+		}
+	}
+
+	@Test
+	void sh07_reconnectingAsksOnceTheKeptPasswordIsRefused() throws Exception {
+		CdoTestServer secured = new CdoTestServer(Map.of("sam", "secret"), "repo");
+		try {
+			List<String> asked = new ArrayList<>();
+			AtomicReference<String> password = new AtomicReference<>("secret");
+			Map<String, Object> options = Map.of(EDocument.OPTION_CREDENTIAL_PROVIDER,
+					(EDocumentCredentialProvider) request -> {
+						asked.add(request.userName());
+						return new EDocumentCredentialProvider.Credentials("sam", password.get().toCharArray());
+					});
+			EDocument mine = engine.create(secured.uri("repo/Orders.tracker"), Tracker.newTracker("Orders"), options,
+					null);
+			CdoDocumentEngineTest.set(mine, mine.getRoot(), Tracker.NAME, "Mine");
+			password.set("changed");
+			secured.changePassword("repo", "sam", "changed");
+			secured.disconnect();
+			secured.reconnect();
+
+			EDocumentException e = assertThrows(EDocumentException.class, () -> mine.save(null, null));
+			assertEquals(EDocumentError.CONNECTION_LOST, e.getError());
+			assertEquals(1, asked.size());
+			mine.save(null, null);
+
+			assertFalse(mine.isSaveNeeded());
+			assertEquals(2, asked.size());
 			assertEquals("sam", asked.get(1), "offering the user name that signed in");
+			secured.disconnect();
+			secured.reconnect();
+			CdoDocumentEngineTest.set(mine, mine.getRoot(), Tracker.NAME, "Again");
+			mine.save(null, null);
+			assertEquals(2, asked.size(), "the new password is kept too");
 		} finally {
 			secured.close();
 		}

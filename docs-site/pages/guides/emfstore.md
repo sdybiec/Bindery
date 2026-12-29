@@ -77,7 +77,7 @@ Both options work for one call, or for every call through `setCheckoutOnOpen` an
 
 ## Sign-in
 
-EMFStore's server always asks for a sign-in. The first call to a server asks the credential provider from `EDocument.OPTION_CREDENTIAL_PROVIDER`, up to three times, then fails with EDOC-501. EMFStore never keeps the password. An expired session fails the call with EDOC-503, and the next call signs in again (SH-07).
+EMFStore's server always asks for a sign-in. The first call to a server asks the credential provider from `EDocument.OPTION_CREDENTIAL_PROVIDER`, up to three times, then fails with EDOC-501. The password stays in memory only, and a session that ended is signed in again with it. If the server refuses it, the call fails with EDOC-503, and the next call asks again (SH-07).
 
 ## Sharing and conflicts
 
@@ -144,7 +144,7 @@ The editor tab shows the Pending commit, Out of date and Conflict overlays, and 
 | [EDOC-301](../reference/errors.md#edoc-301) | A local copy can't be upgraded, so EMFStore's workspace doesn't start |
 | [EDOC-404](../reference/errors.md#edoc-404) | Attachment content isn't at hand, or didn't upload |
 | [EDOC-501](../reference/errors.md#edoc-501) | The sign-in was refused or not given |
-| [EDOC-503](../reference/errors.md#edoc-503) | The session expired |
+| [EDOC-503](../reference/errors.md#edoc-503) | The session ended, and the server refused the kept password |
 | [EDOC-601](../reference/errors.md#edoc-601) | The server can't be reached |
 | [EDOC-604](../reference/errors.md#edoc-604) | The server is in maintenance, or its disk is almost full, and it takes no changes. Update still works; commit later |
 | [EDOC-702](../reference/errors.md#edoc-702) | Update or Sync found conflicts to resolve |

@@ -26,6 +26,8 @@ import org.eclipse.net4j.util.container.IManagedContainer;
 import org.eclipse.net4j.util.io.IORuntimeException;
 import org.eclipse.net4j.util.lifecycle.LifecycleException;
 import org.eclipse.net4j.util.lifecycle.LifecycleState;
+import org.eclipse.net4j.util.lifecycle.ILifecycle;
+import org.eclipse.net4j.util.lifecycle.LifecycleEventAdapter;
 import org.eclipse.net4j.util.lifecycle.LifecycleUtil;
 
 /**
@@ -52,23 +54,29 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 	}
 
 	private final Supplier<IConnector> connect;
+	private final Runnable signInRefused;
 	private volatile boolean connected = true;
+	/** The protocol of the current connection. */
+	private volatile CDOSessionProtocol current;
 
-	private CdoSession(Supplier<IConnector> connect) {
+	private CdoSession(Supplier<IConnector> connect, Runnable signInRefused) {
 		this.connect = connect;
+		this.signInRefused = signInRefused;
 		setExceptionHandler(this::handle);
 	}
 
 	/**
 	 * @param container the engine's Net4j container
 	 * @param connect   connects to the server again
+	 * @param signInRefused called when the server refused the sign-in as a session connected again
 	 * @return a configuration whose sessions are {@code CdoSession}s that reconnect with {@code connect}
 	 */
-	static CDONet4jSessionConfigurationImpl configuration(IManagedContainer container, Supplier<IConnector> connect) {
+	static CDONet4jSessionConfigurationImpl configuration(IManagedContainer container, Supplier<IConnector> connect,
+			Runnable signInRefused) {
 		return new CDONet4jSessionConfigurationImpl() {
 			@Override
 			public CdoSession createSession() {
-				CdoSession session = new CdoSession(connect);
+				CdoSession session = new CdoSession(connect, signInRefused);
 				session.setContainer(container);
 				// The configuration hands its handler to the session it configures; give it the session's own.
 				super.setExceptionHandler(session.getExceptionHandler());
@@ -91,6 +99,26 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 		// session talks to a protocol that fails every call as a lost transport, so each one reaches the handler.
 		connected = false;
 		setSessionProtocol(disconnected());
+	}
+
+	/**
+	 * Watches the connection a reconnect made. CDO's own listener stays with the first one, so without this the
+	 * session wouldn't notice when a later connection is lost, and would never connect again.
+	 */
+	@Override
+	public void setSessionProtocol(CDOSessionProtocol protocol) {
+		current = protocol;
+		if (!connected && protocol instanceof ILifecycle lifecycle && !Proxy.isProxyClass(protocol.getClass())) {
+			lifecycle.addListener(new LifecycleEventAdapter() {
+				@Override
+				protected void onDeactivated(ILifecycle lost) {
+					if (current == lost) {
+						sessionProtocolDeactivated();
+					}
+				}
+			});
+		}
+		super.setSessionProtocol(protocol);
 	}
 
 	/** @return a session protocol that answers every call that needs the server with a lost transport */
@@ -120,6 +148,9 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 		try {
 			recover();
 		} catch (RuntimeException e) {
+			if (CdoDocumentEngine.isSignInFailure(e)) {
+				signInRefused.run();
+			}
 			throw new ConnectionLostException(e);
 		}
 		connected = true;

@@ -37,6 +37,7 @@ import org.eclipse.net4j.util.container.ContainerUtil;
 import org.eclipse.net4j.util.container.IManagedContainer;
 import org.eclipse.net4j.util.lifecycle.LifecycleUtil;
 import org.eclipse.net4j.util.security.UserManager;
+import org.eclipse.net4j.util.security.UserManagerAuthenticator;
 
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.engine.cdo.CdoDocumentEngine;
@@ -134,6 +135,14 @@ final class CdoTestServer implements AutoCloseable {
 			}
 		}
 		JVMUtil.getAcceptor(container, name);
+	}
+
+	/** Gives a user another password, for the next sign-in to {@code repository}. */
+	void changePassword(String repository, String user, String password) {
+		UserManager users = (UserManager) ((UserManagerAuthenticator) ((InternalSessionManager) ((InternalRepository) CDOServerUtil
+				.getRepository(container, repository)).getSessionManager()).getAuthenticator()).getUserManager();
+		users.removeUser(user);
+		users.addUser(user, password.toCharArray());
 	}
 
 	CdoTestServer(String... repositories) {

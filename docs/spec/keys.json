@@ -1,5 +1,5 @@
 {
-  "$comment": "Examples of business keys (06-keys.md) that the Java and the TypeScript implementation are both tested on. A case may give: eKeys, annotations, project and code, by reference; policies, each reference's policy, or null; problems; roots, a document, whose references name objects by id; duplicates; and keep, which keeps one element of the document's only duplicate and gives the document after it, or is refused.",
+  "$comment": "Examples of business keys (06-keys.md) that the Java and the TypeScript implementation are both tested on. A case may give: eKeys, annotations, project and code, by reference; policies, each reference's policy, or null; problems; roots, a document, whose references name objects by id; duplicates; keep, which keeps one element of the document's only duplicate and gives the document after it, or is refused; and combine, which combines them: the differences, whose value to take for each feature, the document after it, and the duplicates that leaves, or is refused.",
   "model": {
     "Department": [
       {"name": "name", "type": "EString"},
@@ -7,6 +7,7 @@
       {"name": "visitors", "type": "Employee", "many": true},
       {"name": "head", "type": "Employee"},
       {"name": "sitter", "type": "Employee", "opposite": "desk"},
+      {"name": "office", "type": "Office"},
       {"name": "departments", "type": "Department", "many": true, "containment": true}
     ],
     "Employee": [
@@ -18,7 +19,19 @@
       {"name": "initial", "type": "EChar"},
       {"name": "nicknames", "type": "EString", "many": true},
       {"name": "mentor", "type": "Employee"},
-      {"name": "desk", "type": "Department", "opposite": "sitter"}
+      {"name": "desk", "type": "Department", "opposite": "sitter"},
+      {"name": "phone", "type": "EString", "default": "none", "unsettable": true},
+      {"name": "badge", "type": "EString", "unchangeable": true},
+      {"name": "age", "type": "EInt", "derived": true},
+      {"name": "skills", "type": "Skill", "many": true, "containment": true},
+      {"name": "home", "type": "Office", "containment": true}
+    ],
+    "Skill": [
+      {"name": "name", "type": "EString"},
+      {"name": "level", "type": "EInt"}
+    ],
+    "Office": [
+      {"name": "room", "type": "EString"}
     ]
   },
   "cases": [
@@ -660,7 +673,7 @@
         {
           "id": "root",
           "class": "Department",
-          "employees": [{"id": "a", "class": "Employee", "initial": "a"}, {"id": "b", "class": "Employee", "initial": "A"}]
+          "employees": [{"id": "a", "class": "Employee", "initial": "a"}, {"id": "b", "class": "Employee", "initial": "65"}]
         }
       ],
       "duplicates": []
@@ -911,6 +924,365 @@
         }
       ],
       "keep": {"kept": "y", "dropped": ["x"], "refused": true}
+    },
+    {
+      "name": "combining fills what the kept one lacks, joins lists, and takes over references",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "visitors": ["c", "a"],
+          "head": "a",
+          "employees": [
+            {
+              "id": "a", "class": "Employee", "first": "Ann", "last": "Lee", "number": "7", "grade": "2.5",
+              "nicknames": ["Annie", "Lee", "Nan"], "mentor": "c"
+            },
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "Lee", "grade": "2.5", "nicknames": ["Lee", "Al"]},
+            {"id": "c", "class": "Employee", "first": "Cy", "last": "Poe"}
+          ]
+        }
+      ],
+      "combine": {
+        "kept": "b",
+        "dropped": ["a"],
+        "differences": [],
+        "roots": [
+          {
+            "id": "root",
+            "class": "Department",
+            "visitors": ["c", "b"],
+            "head": "b",
+            "employees": [
+              {
+                "id": "b", "class": "Employee", "first": "Ann", "last": "Lee", "number": "7", "grade": "2.5",
+                "nicknames": ["Lee", "Al", "Annie", "Nan"], "mentor": "c"
+              },
+              {"id": "c", "class": "Employee", "first": "Cy", "last": "Poe"}
+            ]
+          }
+        ],
+        "duplicates": []
+      }
+    },
+    {
+      "name": "values that differ are the user's to choose",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Lee", "number": "7", "initial": "65", "mentor": "c"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "Lee", "number": "8", "initial": "76", "mentor": "d"},
+            {"id": "c", "class": "Employee", "first": "Cy", "last": "Poe"},
+            {"id": "d", "class": "Employee", "first": "Di", "last": "Poe"}
+          ]
+        }
+      ],
+      "combine": {
+        "kept": "b",
+        "dropped": ["a"],
+        "differences": [
+          {"feature": "number", "elements": ["b", "a"]},
+          {"feature": "initial", "elements": ["b", "a"]},
+          {"feature": "mentor", "elements": ["b", "a"]}
+        ],
+        "take": {"number": "a", "initial": "b", "mentor": "a"},
+        "roots": [
+          {
+            "id": "root",
+            "class": "Department",
+            "employees": [
+              {"id": "b", "class": "Employee", "first": "Ann", "last": "Lee", "number": "7", "initial": "76", "mentor": "c"},
+              {"id": "c", "class": "Employee", "first": "Cy", "last": "Poe"},
+              {"id": "d", "class": "Employee", "first": "Di", "last": "Poe"}
+            ]
+          }
+        ],
+        "duplicates": []
+      }
+    },
+    {
+      "name": "an unsettable feature set to its default has a value",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Lee", "phone": "555"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "Lee", "phone": "none"}
+          ]
+        }
+      ],
+      "combine": {
+        "kept": "b",
+        "dropped": ["a"],
+        "differences": [{"feature": "phone", "elements": ["b", "a"]}],
+        "take": {"phone": "b"},
+        "roots": [
+          {
+            "id": "root",
+            "class": "Department",
+            "employees": [{"id": "b", "class": "Employee", "first": "Ann", "last": "Lee", "phone": "none"}]
+          }
+        ],
+        "duplicates": []
+      }
+    },
+    {
+      "name": "a value that can't be changed is lost, and a derived one isn't mentioned",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Lee", "badge": "A1", "age": "40"},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "Lee", "badge": "B2", "age": "41"}
+          ]
+        }
+      ],
+      "combine": {
+        "kept": "b",
+        "dropped": ["a"],
+        "differences": [{"feature": "badge", "elements": ["b", "a"], "readOnly": true}],
+        "roots": [
+          {
+            "id": "root",
+            "class": "Department",
+            "employees": [{"id": "b", "class": "Employee", "first": "Ann", "last": "Lee", "badge": "B2", "age": "41"}]
+          }
+        ],
+        "duplicates": []
+      }
+    },
+    {
+      "name": "contained objects move to the kept one, and those that share a key are the next duplicate",
+      "eKeys": {"Department.employees": ["first", "last"], "Employee.skills": ["name"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {
+              "id": "a", "class": "Employee", "first": "Ann", "last": "Lee",
+              "skills": [
+                {"id": "a1", "class": "Skill", "name": "Welding", "level": "2"},
+                {"id": "a2", "class": "Skill", "name": "Latin"}
+              ]
+            },
+            {
+              "id": "b", "class": "Employee", "first": "Ann", "last": "Lee",
+              "skills": [{"id": "b1", "class": "Skill", "name": "Welding", "level": "3"}]
+            }
+          ]
+        }
+      ],
+      "combine": {
+        "kept": "b",
+        "dropped": ["a"],
+        "differences": [],
+        "roots": [
+          {
+            "id": "root",
+            "class": "Department",
+            "employees": [
+              {
+                "id": "b", "class": "Employee", "first": "Ann", "last": "Lee",
+                "skills": [
+                  {"id": "b1", "class": "Skill", "name": "Welding", "level": "3"},
+                  {"id": "a1", "class": "Skill", "name": "Welding", "level": "2"},
+                  {"id": "a2", "class": "Skill", "name": "Latin"}
+                ]
+              }
+            ]
+          }
+        ],
+        "duplicates": [{"reference": "Employee.skills", "owner": "b", "values": ["Welding"], "elements": ["b1", "a1"]}]
+      }
+    },
+    {
+      "name": "a single contained object that isn't taken goes, and references to it go to the one taken",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "office": "h2",
+          "employees": [
+            {
+              "id": "a", "class": "Employee", "first": "Ann", "last": "Lee",
+              "home": {"id": "h1", "class": "Office", "room": "1"}
+            },
+            {
+              "id": "b", "class": "Employee", "first": "Ann", "last": "Lee",
+              "home": {"id": "h2", "class": "Office", "room": "2"}
+            }
+          ]
+        }
+      ],
+      "combine": {
+        "kept": "b",
+        "dropped": ["a"],
+        "differences": [{"feature": "home", "elements": ["b", "a"]}],
+        "take": {"home": "a"},
+        "roots": [
+          {
+            "id": "root",
+            "class": "Department",
+            "office": "h1",
+            "employees": [
+              {
+                "id": "b", "class": "Employee", "first": "Ann", "last": "Lee",
+                "home": {"id": "h1", "class": "Office", "room": "1"}
+              }
+            ]
+          }
+        ],
+        "duplicates": []
+      }
+    },
+    {
+      "name": "contained objects with the same content don't differ",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "office": "h1",
+          "employees": [
+            {
+              "id": "a", "class": "Employee", "first": "Ann", "last": "Lee",
+              "home": {"id": "h1", "class": "Office", "room": "1"}
+            },
+            {
+              "id": "b", "class": "Employee", "first": "Ann", "last": "Lee",
+              "home": {"id": "h2", "class": "Office", "room": "1"}
+            }
+          ]
+        }
+      ],
+      "combine": {
+        "kept": "b",
+        "dropped": ["a"],
+        "differences": [],
+        "roots": [
+          {
+            "id": "root",
+            "class": "Department",
+            "office": "h2",
+            "employees": [
+              {
+                "id": "b", "class": "Employee", "first": "Ann", "last": "Lee",
+                "home": {"id": "h2", "class": "Office", "room": "1"}
+              }
+            ]
+          }
+        ],
+        "duplicates": []
+      }
+    },
+    {
+      "name": "several are combined into one, with a choice for each value",
+      "eKeys": {"Department.employees": ["first", "last"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "last": "Lee", "nicknames": ["Annie"]},
+            {"id": "b", "class": "Employee", "first": "Ann", "last": "Lee", "number": "1", "nicknames": ["Annie", "Nan"]},
+            {"id": "c", "class": "Employee", "first": "Ann", "last": "Lee", "number": "2"},
+            {"id": "d", "class": "Employee", "first": "Ann", "last": "Lee", "number": "1", "nicknames": ["Al"]}
+          ]
+        }
+      ],
+      "combine": {
+        "kept": "a",
+        "dropped": ["b", "c", "d"],
+        "differences": [{"feature": "number", "elements": ["b", "c"]}],
+        "take": {"number": "c"},
+        "roots": [
+          {
+            "id": "root",
+            "class": "Department",
+            "employees": [
+              {
+                "id": "a", "class": "Employee", "first": "Ann", "last": "Lee", "number": "2",
+                "nicknames": ["Annie", "Nan", "Al"]
+              }
+            ]
+          }
+        ],
+        "duplicates": []
+      }
+    },
+    {
+      "name": "references between those combined are dropped, and one to itself is kept",
+      "eKeys": {"Department.employees": ["first"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann", "mentor": "a"},
+            {"id": "b", "class": "Employee", "first": "Ann", "mentor": "a"},
+            {"id": "c", "class": "Employee", "first": "Ann", "mentor": "b"}
+          ]
+        }
+      ],
+      "combine": {
+        "kept": "b",
+        "dropped": ["a", "c"],
+        "differences": [],
+        "roots": [
+          {
+            "id": "root",
+            "class": "Department",
+            "employees": [{"id": "b", "class": "Employee", "first": "Ann", "mentor": "b"}]
+          }
+        ],
+        "duplicates": []
+      }
+    },
+    {
+      "name": "elements of a list that only refers to them can't be combined",
+      "eKeys": {"Department.visitors": ["first"]},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "visitors": ["a", "b"],
+          "employees": [
+            {"id": "a", "class": "Employee", "first": "Ann"},
+            {"id": "b", "class": "Employee", "first": "Ann"}
+          ]
+        }
+      ],
+      "combine": {"kept": "b", "dropped": ["a"], "refused": true}
+    },
+    {
+      "name": "one inside another can't take what it has",
+      "eKeys": {"Department.departments": ["name"]},
+      "annotations": {"Department.departments": {"key.scope": "document"}},
+      "roots": [
+        {
+          "id": "root",
+          "class": "Department",
+          "departments": [
+            {
+              "id": "x",
+              "class": "Department",
+              "name": "Sales",
+              "departments": [{"id": "y", "class": "Department", "name": "Sales"}]
+            }
+          ]
+        }
+      ],
+      "combine": {"kept": "y", "dropped": ["x"], "refused": true}
     }
   ]
 }

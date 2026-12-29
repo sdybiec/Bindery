@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.function.Function;
 
 import org.eclipse.emf.common.util.EList;
+import org.eclipse.emf.common.util.EMap;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAnnotation;
 import org.eclipse.emf.ecore.EAttribute;
@@ -30,17 +31,22 @@ import org.eclipse.emf.ecore.EDataType;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.InternalEObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.util.ExtendedMetaData;
+import org.eclipse.emf.ecore.util.FeatureMap;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceFactoryImpl;
 import org.junit.jupiter.api.Test;
 
 import com.humanfactor.emf.bindery.keys.EDocumentDuplicateKey;
 import com.humanfactor.emf.bindery.keys.EDocumentKeyCheck;
+import com.humanfactor.emf.bindery.keys.EDocumentKeyDifference;
 import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicies;
 import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicy;
 import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicy.Comparison;
@@ -361,6 +367,85 @@ class EDocumentKeysTest {
 	}
 
 	// ---- helpers --------------------------------------------------------------------------------------------------
+
+	@Test
+	void combiningJoinsMapsByTheirKeys() {
+		EReference contacts = reference(employee, "contacts", EcorePackage.Literals.ESTRING_TO_STRING_MAP_ENTRY, true);
+		EObject mine = employee("Ann", "Lee");
+		EObject theirs = employee("Ann", "Lee");
+		contact(mine, contacts, "home", "1");
+		contact(mine, contacts, "work", "2");
+		contact(mine, contacts, "fax", "3");
+		contact(theirs, contacts, "work", "4");
+		contact(theirs, contacts, "fax", "3");
+		EObject root = department(mine, theirs);
+		EDocumentDuplicateKey duplicate = only(check(root));
+
+		assertEquals(List.of(new EDocumentKeyDifference(contacts, "work", List.of(theirs, mine), false)),
+				duplicate.getDifferences(theirs, List.of(mine)));
+		duplicate.combine(theirs, List.of(mine), difference -> mine, List.of(root));
+
+		assertEquals(Map.of("home", "1", "work", "2", "fax", "3"), ((EMap<?, ?>) theirs.eGet(contacts)).map());
+		assertEquals(List.of(theirs), employees(root));
+	}
+
+	@Test
+	void combiningJoinsFeatureMaps() {
+		EAttribute notes = attribute(employee, "notes", EcorePackage.Literals.EFEATURE_MAP_ENTRY);
+		notes.setUpperBound(-1);
+		ExtendedMetaData.INSTANCE.setFeatureKind(notes, ExtendedMetaData.GROUP_FEATURE);
+		EAttribute text = attribute(employee, "text", EcorePackage.Literals.ESTRING);
+		EReference reports = reference(employee, "reports", employee, true);
+		for (EStructuralFeature each : List.of(text, reports)) {
+			each.setUpperBound(-1);
+			each.setDerived(true);
+			each.setTransient(true);
+			each.setVolatile(true);
+			ExtendedMetaData.INSTANCE.setGroup(each, notes);
+		}
+		EObject mine = employee("Ann", "Lee");
+		EObject theirs = employee("Ann", "Lee");
+		EObject cy = employee("Cy", "Poe");
+		((FeatureMap) mine.eGet(notes)).add(text, "same");
+		((FeatureMap) mine.eGet(notes)).add(reports, cy);
+		((FeatureMap) mine.eGet(notes)).add(text, "mine");
+		((FeatureMap) theirs.eGet(notes)).add(text, "same");
+		EObject root = department(mine, theirs);
+		EDocumentDuplicateKey duplicate = only(check(root));
+
+		assertEquals(List.of(), duplicate.getDifferences(theirs, List.of(mine)));
+		duplicate.combine(theirs, List.of(mine), difference -> null, List.of(root));
+
+		FeatureMap joined = (FeatureMap) theirs.eGet(notes);
+		assertEquals(List.of("same", cy, "mine"), joined.stream().map(FeatureMap.Entry::getValue).toList());
+		assertSame(theirs, cy.eContainer());
+	}
+
+	@Test
+	void combiningElementsOfDifferentClassesSaysWhatIsLost() {
+		EClass manager = type("Manager");
+		manager.getESuperTypes().add(employee);
+		EAttribute car = attribute(manager, "car", EcorePackage.Literals.ESTRING);
+		EObject mine = EcoreUtil.create(manager);
+		mine.eSet(first, "Ann");
+		mine.eSet(car, "blue");
+		EObject theirs = employee("Ann", null);
+		EObject root = department(mine, theirs);
+		EDocumentDuplicateKey duplicate = only(check(root));
+
+		assertEquals(List.of(new EDocumentKeyDifference(car, null, List.of(mine), true)),
+				duplicate.getDifferences(theirs, List.of(mine)));
+		duplicate.combine(theirs, List.of(mine), difference -> null, List.of(root));
+
+		assertEquals(List.of(theirs), employees(root));
+	}
+
+	private static void contact(EObject owner, EReference contacts, String key, String value) {
+		EObject entry = EcoreUtil.create(EcorePackage.Literals.ESTRING_TO_STRING_MAP_ENTRY);
+		entry.eSet(EcorePackage.Literals.ESTRING_TO_STRING_MAP_ENTRY__KEY, key);
+		entry.eSet(EcorePackage.Literals.ESTRING_TO_STRING_MAP_ENTRY__VALUE, value);
+		list(owner, contacts).add(entry);
+	}
 
 	@Test
 	void theNewOnesAreThoseThatDidNotHaveTheKeyBefore() {

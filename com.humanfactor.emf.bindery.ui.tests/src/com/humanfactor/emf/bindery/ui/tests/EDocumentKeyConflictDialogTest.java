@@ -43,6 +43,7 @@ import com.humanfactor.emf.bindery.core.EDocumentConflict;
 import com.humanfactor.emf.bindery.core.EDocumentConflicts;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentKeyConflict;
+import com.humanfactor.emf.bindery.core.EDocumentKeyConflict.Difference;
 import com.humanfactor.emf.bindery.core.EDocumentKeyConflict.Resolution;
 import com.humanfactor.emf.bindery.ui.dialogs.EDocumentDialogs;
 import com.humanfactor.emf.bindery.ui.dialogs.EDocumentKeyConflictChoices;
@@ -65,6 +66,7 @@ class EDocumentKeyConflictDialogTest {
 	EObject myOtherAda;
 	EDocumentKeyConflict eve;
 	EDocumentKeyConflict ada;
+	List<Difference> eveDiffers = new ArrayList<>();
 	List<Object> resolved = new ArrayList<>();
 	Display display;
 	Shell parent;
@@ -122,6 +124,10 @@ class EDocumentKeyConflictDialogTest {
 		assertFalse(choices.canChoose(nested, Resolution.KEEP_MINE), "mine is inside theirs");
 		assertTrue(choices.canChoose(nested, Resolution.KEEP_THEIRS));
 		assertTrue(choices.canChoose(nestedFriends, Resolution.KEEP_MINE), "taking theirs out of a list deletes nothing");
+		assertTrue(choices.canChoose(ada, Resolution.COMBINE));
+		assertTrue(choices.canChoose(rejected, Resolution.COMBINE));
+		assertFalse(choices.canChoose(nestedFriends, Resolution.COMBINE), "the list doesn't contain them");
+		assertFalse(choices.canChoose(duplicate(staff, List.of(theirEve), List.of(inner), false), Resolution.COMBINE));
 		assertFalse(choices.choose(nested, Resolution.KEEP_MINE));
 		assertFalse(choices.choose(eve, Resolution.KEEP_ALL), "it isn't listed");
 		assertEquals(Map.of(), choices.getChoices());
@@ -135,13 +141,13 @@ class EDocumentKeyConflictDialogTest {
 		assertTrue(EDocumentDialogsTest.text(shell).contains("Some elements in Orders have the same key."));
 		Table duplicates = control(shell, EDocumentKeyConflictDialog.DUPLICATES_ID, Table.class);
 		assertEquals("Eve", duplicates.getItem(0).getText(0));
-		assertTrue(duplicates.getItem(0).getText(1).endsWith(", staff"), duplicates.getItem(0).getText(1));
+		assertEquals("Person Kim, Staff", duplicates.getItem(0).getText(1), "not a Java object, without an item provider");
 		assertEquals("Undecided", duplicates.getItem(0).getText(2));
 		Table differences = control(shell, EDocumentKeyConflictDialog.DIFFERENCES_ID, Table.class);
 		assertEquals(List.of("Feature", "Mine", "Theirs"),
 				List.of(differences.getColumns()).stream().map(c -> c.getText()).toList());
 		assertEquals(1, differences.getItemCount(), "only what differs");
-		assertEquals(List.of("phone", "1", "2"), List.of(differences.getItem(0).getText(0),
+		assertEquals(List.of("Phone", "1", "2"), List.of(differences.getItem(0).getText(0),
 				differences.getItem(0).getText(1), differences.getItem(0).getText(2)));
 		assertTrue(EDocumentDialogsTest.text(shell).contains("deletes the others with everything in them"));
 		Button resolve = EDocumentDialogsTest.button(shell, "Resolve");
@@ -163,15 +169,55 @@ class EDocumentKeyConflictDialogTest {
 	}
 
 	@Test
-	void sh10_aRejectedKeyOfMineCanOnlyBeChanged() {
+	void sh10_combiningAsksWhoseValueToTake() {
+		Difference phones = new Difference(phone, null, List.of(theirEve, myEve), false);
+		eveDiffers.addAll(List.of(phones, new Difference(city, null, List.of(theirEve, myEve), true)));
+		Shell shell = open(document(List.of(), List.of(eve, ada)));
+		Table duplicates = control(shell, EDocumentKeyConflictDialog.DUPLICATES_ID, Table.class);
+		Table differences = control(shell, EDocumentKeyConflictDialog.DIFFERENCES_ID, Table.class);
+		Button resolve = EDocumentDialogsTest.button(shell, "Resolve");
+
+		EDocumentDialogsTest.press(control(shell, EDocumentKeyConflictDialog.COMBINE_ID, Button.class));
+
+		assertEquals("Values undecided", duplicates.getItem(0).getText(2));
+		assertFalse(resolve.isEnabled(), "a value is undecided");
+		assertEquals(List.of("Feature", "Take", "Mine", "Theirs"),
+				List.of(differences.getColumns()).stream().map(c -> c.getText()).toList());
+		assertEquals(List.of("Phone", "Undecided", "1", "2"), row(differences, 0));
+		assertEquals(List.of("City", "Can't be changed", "Oslo", "Oslo"), row(differences, 1));
+		select(differences, 1);
+		assertFalse(EDocumentDialogsTest.button(shell, "Take Mine").isEnabled(), "there is nothing to choose");
+		select(differences, 0);
+		assertTrue(EDocumentDialogsTest.button(shell, "Take Theirs").isEnabled());
+		EDocumentDialogsTest.press(EDocumentDialogsTest.button(shell, "Take Mine"));
+		assertEquals(List.of("Phone", "Mine", "1", "2"), row(differences, 0));
+		assertEquals("Combined", duplicates.getItem(0).getText(2));
+		assertTrue(resolve.isEnabled());
+
+		select(duplicates, 1);
+		assertEquals(0, differences.getItemCount());
+		EDocumentDialogsTest.press(control(shell, EDocumentKeyConflictDialog.COMBINE_ID, Button.class));
+		assertEquals("Combined", duplicates.getItem(1).getText(2), "they don't differ");
+		EDocumentDialogsTest.press(resolve);
+		assertEquals(List.of(Map.of(eve, Resolution.COMBINE, ada, Resolution.COMBINE),
+				Map.of(eve, Map.of(phones, myEve))), resolved);
+	}
+
+	private static List<String> row(Table table, int index) {
+		return java.util.stream.IntStream.range(0, table.getColumnCount()).mapToObj(table.getItem(index)::getText)
+				.toList();
+	}
+
+	@Test
+	void sh10_aRejectedKeyOfMineCanBeCombinedOrChanged() {
 		Shell shell = open(document(List.of(), List.of(duplicate(staff, List.of(myAda, myOtherAda), List.of(), true))));
 
 		for (String id : List.of(EDocumentKeyConflictDialog.KEEP_ALL_ID, EDocumentKeyConflictDialog.KEEP_MINE_ID,
 				EDocumentKeyConflictDialog.KEEP_THEIRS_ID)) {
 			assertFalse(control(shell, id, Button.class).isEnabled(), id);
 		}
-		assertTrue(EDocumentDialogsTest.text(shell)
-				.contains("They can't be committed with the same key. Give one another key."));
+		assertTrue(control(shell, EDocumentKeyConflictDialog.COMBINE_ID, Button.class).isEnabled());
+		assertTrue(EDocumentDialogsTest.text(shell).contains("They can't be committed with the same key. Combine makes"));
 		EDocumentDialogsTest.press(EDocumentDialogsTest.button(shell, "Cancel"));
 		assertEquals(List.of(), resolved);
 	}
@@ -301,8 +347,17 @@ class EDocumentKeyConflictDialogTest {
 			}
 
 			@Override
-			public void resolveKeys(Map<EDocumentKeyConflict, Resolution> choices) {
+			public List<Difference> getKeyDifferences(EDocumentKeyConflict conflict) {
+				return conflict == eve ? eveDiffers : List.of();
+			}
+
+			@Override
+			public void resolveKeys(Map<EDocumentKeyConflict, Resolution> choices,
+					Map<EDocumentKeyConflict, ? extends Map<Difference, EObject>> values) {
 				resolved.add(Map.copyOf(choices));
+				if (!values.isEmpty()) {
+					resolved.add(values);
+				}
 			}
 		};
 		return (EDocument) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { EDocument.class },

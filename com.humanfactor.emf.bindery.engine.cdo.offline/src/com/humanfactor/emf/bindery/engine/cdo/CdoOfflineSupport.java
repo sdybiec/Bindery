@@ -946,8 +946,14 @@ final class CdoOfflineSupport implements CdoOffline {
 		}
 
 		@Override
-		public void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices) {
-			offline.document.resolveKeys(choices);
+		public List<EDocumentKeyConflict.Difference> getKeyDifferences(EDocumentKeyConflict conflict) {
+			return offline.document.getKeyDifferences(conflict);
+		}
+
+		@Override
+		public void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices,
+				Map<EDocumentKeyConflict, ? extends Map<EDocumentKeyConflict.Difference, EObject>> values) {
+			offline.document.resolveKeys(choices, values);
 		}
 
 		private EObject object(CDOView view, CDOID id) {

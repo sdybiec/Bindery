@@ -97,6 +97,49 @@ public record EDocumentDuplicateKey(EDocumentKeyPolicy policy, EObject owner, Li
 			}
 			return;
 		}
+		replace(kept, dropped, roots);
+	}
+
+	/**
+	 * What the elements differ in, for the user to choose before {@link #combine} (06-keys.md, Combining).
+	 *
+	 * @param kept    the element to keep
+	 * @param dropped the others
+	 * @return the differences, in the order of the features; empty if {@code kept} can take all the others have
+	 */
+	public List<EDocumentKeyDifference> getDifferences(EObject kept, Collection<? extends EObject> dropped) {
+		return new KeyCombination(policy, kept, dropped).getDifferences();
+	}
+
+	/**
+	 * Makes one element of several (06-keys.md, Combining): gives {@code kept} what only the others have, then deletes
+	 * them as {@link #keep} does. Objects the others contain move to {@code kept}, with the references to them.
+	 *
+	 * @param kept    the element to keep
+	 * @param dropped the others
+	 * @param choices for each of {@link #getDifferences} that isn't read-only, the element whose value to take. For
+	 *                null, or an element that isn't one of the difference's, the first of them is taken.
+	 * @param roots   the contents of the document's resources
+	 * @throws IllegalArgumentException if the list only refers to its elements, or one of {@code dropped} contains
+	 *                                  {@code kept}, or is it; nothing is changed
+	 */
+	public void combine(EObject kept, Collection<? extends EObject> dropped,
+			Function<? super EDocumentKeyDifference, ? extends EObject> choices, Collection<? extends EObject> roots) {
+		if (!policy.reference().isContainment()) {
+			throw new IllegalArgumentException("Only the elements of a list that contains them can be combined");
+		}
+		if (dropped.contains(kept) || EcoreUtil.isAncestor(dropped, kept)) {
+			throw new IllegalArgumentException("The element to keep is in one that would be dropped");
+		}
+		new KeyCombination(policy, kept, dropped).fill(choices, roots);
+		replace(kept, dropped, roots);
+	}
+
+	/** Deletes {@code dropped} with everything in them, and points the references to them at {@code kept}. */
+	static void replace(EObject kept, Collection<? extends EObject> dropped, Collection<? extends EObject> roots) {
+		if (dropped.isEmpty()) {
+			return;
+		}
 		EcoreUtil.UsageCrossReferencer.findAll(dropped, roots).forEach((element, usages) -> {
 			for (EStructuralFeature.Setting usage : List.copyOf(usages)) {
 				if (usage.getEObject() != kept && !EcoreUtil.isAncestor(dropped, usage.getEObject())) {

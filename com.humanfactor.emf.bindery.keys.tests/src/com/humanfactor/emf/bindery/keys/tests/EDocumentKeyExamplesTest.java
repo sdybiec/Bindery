@@ -49,6 +49,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.humanfactor.emf.bindery.keys.EDocumentDuplicateKey;
 import com.humanfactor.emf.bindery.keys.EDocumentKeyCheck;
+import com.humanfactor.emf.bindery.keys.EDocumentKeyDifference;
 import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicies;
 import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicy;
 import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicy.Comparison;
@@ -71,6 +72,8 @@ class EDocumentKeyExamplesTest {
 	private static final class Company {
 
 		private final EPackage pack = EcoreFactory.eINSTANCE.createEPackage();
+		/** Made so once the document is read, which sets them. */
+		private final List<EStructuralFeature> unchangeable = new ArrayList<>();
 		private final Map<EObject, String> ids = new HashMap<>();
 		private final Map<String, EObject> objects = new HashMap<>();
 
@@ -138,6 +141,42 @@ class EDocumentKeyExamplesTest {
 				}
 				assertEquals(keep.has("refused") ? example.get("roots") : keep.get("roots"), write(roots));
 			}
+			if (example.has("combine")) {
+				assertEquals(1, duplicates.size());
+				combine(duplicates.get(0), example.getAsJsonObject("combine"), roots, example.get("roots"));
+				if (!example.getAsJsonObject("combine").has("refused")) {
+					JsonArray left = new JsonArray();
+					new EDocumentKeyCheck(policies).check(roots).forEach(duplicate -> left.add(write(duplicate)));
+					assertEquals(example.getAsJsonObject("combine").get("duplicates"), left);
+				}
+			}
+		}
+
+		private void combine(EDocumentDuplicateKey duplicate, JsonObject combine, List<EObject> roots, JsonElement before) {
+			EObject kept = objects.get(text(combine, "kept"));
+			List<EObject> dropped = combine.getAsJsonArray("dropped").asList().stream()
+					.map(id -> objects.get(id.getAsString())).toList();
+			Map<String, JsonElement> take = section(combine, "take");
+			if (combine.has("refused")) {
+				assertThrows(IllegalArgumentException.class, () -> duplicate.combine(kept, dropped, each -> null, roots));
+				assertEquals(before, write(roots));
+				return;
+			}
+			JsonArray differences = new JsonArray();
+			for (EDocumentKeyDifference difference : duplicate.getDifferences(kept, dropped)) {
+				JsonObject written = new JsonObject();
+				written.addProperty("feature", difference.feature().getName());
+				written.add("elements", names(difference.elements()));
+				if (difference.readOnly()) {
+					written.addProperty("readOnly", true);
+				}
+				differences.add(written);
+			}
+			assertEquals(combine.get("differences"), differences);
+			assertEquals(before, write(roots), "looking for differences changes nothing");
+			duplicate.combine(kept, dropped,
+					difference -> objects.get(take.get(difference.feature().getName()).getAsString()), roots);
+			assertEquals(combine.get("roots"), write(roots));
 		}
 
 		// ---- the model --------------------------------------------------------------------------------------------
@@ -156,6 +195,14 @@ class EDocumentKeyExamplesTest {
 			feature.setName(text(given, "name"));
 			feature.setEType(type);
 			feature.setUpperBound(given.has("many") ? -1 : 1);
+			feature.setUnsettable(given.has("unsettable"));
+			feature.setDerived(given.has("derived"));
+			if (given.has("default")) {
+				feature.setDefaultValueLiteral(text(given, "default"));
+			}
+			if (given.has("unchangeable")) {
+				unchangeable.add(feature);
+			}
 			return feature;
 		}
 
@@ -185,6 +232,7 @@ class EDocumentKeyExamplesTest {
 			List<Runnable> refers = new ArrayList<>();
 			List<EObject> roots = trees.asList().stream().map(tree -> read(tree.getAsJsonObject(), refers)).toList();
 			refers.forEach(Runnable::run);
+			unchangeable.forEach(feature -> feature.setChangeable(false));
 			return roots;
 		}
 
@@ -197,8 +245,15 @@ class EDocumentKeyExamplesTest {
 				if (given == null) {
 					continue;
 				}
-				if (feature instanceof EAttribute attribute) {
+				if (feature instanceof EAttribute attribute && feature.isMany()) {
+					List<Object> values = given.getAsJsonArray().asList().stream()
+							.map(value -> EcoreUtil.createFromString(attribute.getEAttributeType(), value.getAsString()))
+							.toList();
+					object.eSet(feature, values);
+				} else if (feature instanceof EAttribute attribute) {
 					object.eSet(feature, EcoreUtil.createFromString(attribute.getEAttributeType(), given.getAsString()));
+				} else if (((EReference) feature).isContainment() && !feature.isMany()) {
+					object.eSet(feature, read(given.getAsJsonObject(), refers));
 				} else if (((EReference) feature).isContainment()) {
 					given.getAsJsonArray()
 							.forEach(child -> list(object, feature).add(read(child.getAsJsonObject(), refers)));
@@ -229,8 +284,16 @@ class EDocumentKeyExamplesTest {
 		}
 
 		private JsonElement write(EObject object, EStructuralFeature feature) {
+			if (feature instanceof EAttribute attribute && feature.isMany()) {
+				JsonArray values = new JsonArray();
+				((List<?>) object.eGet(feature)).forEach(value -> values.add(write(attribute, value)));
+				return values;
+			}
 			if (feature instanceof EAttribute attribute) {
 				return write(attribute, object.eGet(feature));
+			}
+			if (!feature.isMany() && ((EReference) feature).isContainment()) {
+				return write(List.of((EObject) object.eGet(feature))).get(0);
 			}
 			if (!feature.isMany()) {
 				return new JsonPrimitive(ids.get(object.eGet(feature)));

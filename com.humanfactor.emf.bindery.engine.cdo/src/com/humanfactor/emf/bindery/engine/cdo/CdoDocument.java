@@ -1076,7 +1076,8 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	}
 
 	/** Decides duplicates (SH-10), with one command for those whose elements are not all kept. */
-	void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices) {
+	void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices,
+			Map<EDocumentKeyConflict, ? extends Map<EDocumentKeyConflict.Difference, EObject>> values) {
 		checkOpen();
 		Map<CdoKeys.Found, EDocumentKeyConflict.Resolution> chosen = new LinkedHashMap<>();
 		for (CdoKeys.Found found : keyConflicts()) {
@@ -1091,20 +1092,17 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			if (each.getValue() == EDocumentKeyConflict.Resolution.KEEP_ALL) {
 				continue;
 			}
-			if (conflict.theirs().isEmpty()) {
-				throw new IllegalArgumentException("All the elements with this key are mine");
-			}
-			boolean mine = each.getValue() == EDocumentKeyConflict.Resolution.KEEP_MINE;
-			EObject kept = (mine ? conflict.mine() : conflict.theirs()).get(0);
-			List<EObject> dropped = mine ? conflict.theirs() : conflict.mine();
-			if (conflict.reference().isContainment() && EcoreUtil.isAncestor(dropped, kept)) {
-				throw new IllegalArgumentException("The element to keep is in one that would be deleted");
-			}
+			Map<EDocumentKeyConflict.Difference, EObject> decided = values.containsKey(conflict) ? values.get(conflict)
+					: Map.of();
+			conflict.check(each.getValue(), each.getValue() == EDocumentKeyConflict.Resolution.COMBINE
+					? each.getKey().differences() : List.of(), decided);
+			EObject kept = conflict.getKept(each.getValue());
+			List<EObject> dropped = conflict.getDropped(each.getValue());
 			commands.add(() -> {
 				// Another choice may have deleted some of them, or something they were in.
 				List<EObject> left = dropped.stream().filter(e -> e.eResource() != null).toList();
 				if (kept.eResource() != null) {
-					each.getKey().duplicate().keep(kept, left, rootResource.getContents());
+					each.getKey().settle(each.getValue(), kept, left, decided, rootResource.getContents());
 				}
 			});
 		}
@@ -1122,6 +1120,11 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			}
 		});
 		changed();
+	}
+
+	List<EDocumentKeyConflict.Difference> getKeyDifferences(EDocumentKeyConflict conflict) {
+		return keyConflicts().stream().filter(found -> found.conflict().equals(conflict)).findFirst()
+				.map(CdoKeys.Found::differences).orElse(List.of());
 	}
 
 	List<EDocumentKeyConflict> getKeyConflicts() {
@@ -1647,8 +1650,14 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		}
 
 		@Override
-		public void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices) {
-			CdoDocument.this.resolveKeys(choices);
+		public List<EDocumentKeyConflict.Difference> getKeyDifferences(EDocumentKeyConflict conflict) {
+			return CdoDocument.this.getKeyDifferences(conflict);
+		}
+
+		@Override
+		public void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices,
+				Map<EDocumentKeyConflict, ? extends Map<EDocumentKeyConflict.Difference, EObject>> values) {
+			CdoDocument.this.resolveKeys(choices, values);
 		}
 
 		/**

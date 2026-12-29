@@ -3,6 +3,7 @@ package com.humanfactor.emf.bindery.engine.emfstore.tests;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -73,6 +74,9 @@ class EmfStoreKeyConflictTest {
 	private static final EReference HEAD;
 	private static final EAttribute FIRST = attribute("first");
 	private static final EAttribute LAST = attribute("last");
+	private static final EAttribute PHONE = attribute("phone");
+	private static final EAttribute SKILL = attribute("name");
+	private static final EReference SKILLS;
 
 	static {
 		EcoreFactory f = EcoreFactory.eINSTANCE;
@@ -83,7 +87,12 @@ class EmfStoreKeyConflictTest {
 		COMPANY = type("Company");
 		DEPARTMENT = type("Department");
 		PERSON = type("Person");
-		PERSON.getEStructuralFeatures().addAll(List.of(FIRST, LAST));
+		PERSON.getEStructuralFeatures().addAll(List.of(FIRST, LAST, PHONE));
+		EClass skill = type("Skill");
+		skill.getEStructuralFeatures().add(SKILL);
+		SKILLS = contents(PERSON, "skills", skill);
+		SKILLS.getEKeys().add(SKILL);
+		EcoreUtil.setAnnotation(SKILLS, EDocumentKeyPolicies.ANNOTATION, "key.onDuplicate", "conflict");
 		DEPARTMENTS = contents(COMPANY, "departments", DEPARTMENT);
 		STAFF = contents(DEPARTMENT, "staff", PERSON);
 		HEAD = EcoreFactory.eINSTANCE.createEReference();
@@ -407,7 +416,91 @@ class EmfStoreKeyConflictTest {
 		assertEquals(2, staff(theirRoot(), 0).size());
 	}
 
+	@Test
+	void sh10_combiningGivesTheirsWhatOnlyMineHasAndUndoTakesItBack() throws Exception {
+		openMine(OnDuplicate.CONFLICT);
+		addTheirs(0, skilled(person("Eve"), null, "Welding"));
+		commitTheirs();
+		add(mine, 0, skilled(person("Eve"), "1", "Latin", "Welding"));
+		EDocumentKeyConflict conflict = updateFindsOne();
+		EObject eve = conflict.mine().get(0);
+		EObject theirEve = conflict.theirs().get(0);
+		set(mine, department(mine.getRoot(), 0), HEAD, eve);
+		assertEquals(List.of(), mine.getConflicts().getKeyDifferences(conflict));
+
+		decide(conflict, Resolution.COMBINE);
+
+		assertEquals(List.of("Ann Lee", "Bob Lee", "Eve Lee"), names(mine.getRoot(), 0));
+		assertSame(theirEve, staff(mine.getRoot(), 0).get(2));
+		assertSame(theirEve, department(mine.getRoot(), 0).eGet(HEAD));
+		assertEquals("1", theirEve.eGet(PHONE));
+		assertEquals(List.of("Welding", "Latin", "Welding"), skills(theirEve));
+		EDocumentKeyConflict next = mine.getConflicts().getKeyConflicts().get(0);
+		assertSame(SKILLS, next.reference(), "what they brought together is decided next");
+		assertEquals(1, mine.getConflicts().getKeyConflicts().size());
+		assertEquals(List.of(list(theirEve, SKILLS).get(2)), next.mine());
+		mine.getEditingDomain().getCommandStack().undo();
+		assertTrue(staff(mine.getRoot(), 0).contains(eve));
+		assertEquals(List.of("Latin", "Welding"), skills(eve));
+		assertEquals(List.of("Welding"), skills(theirEve));
+		assertNull(theirEve.eGet(PHONE));
+		mine.getEditingDomain().getCommandStack().redo();
+		decide(mine.getConflicts().getKeyConflicts().get(0), Resolution.COMBINE);
+		assertBothSee(List.of("Ann Lee", "Bob Lee", "Eve Lee"));
+		assertEquals("1", staff(theirRoot(), 0).get(2).eGet(PHONE));
+		assertEquals(List.of("Welding", "Latin"), skills(staff(theirRoot(), 0).get(2)));
+	}
+
+	@Test
+	void sh10_combiningNeedsAChoiceWhereTheyDiffer() throws Exception {
+		openMine(OnDuplicate.CONFLICT);
+		addTheirs(0, skilled(person("Eve"), "2"));
+		commitTheirs();
+		add(mine, 0, skilled(person("Eve"), "1"));
+		EDocumentKeyConflict conflict = updateFindsOne();
+
+		assertThrows(IllegalArgumentException.class, () -> decide(conflict, Resolution.COMBINE));
+
+		assertEquals(4, staff(mine.getRoot(), 0).size(), "nothing was changed");
+		EDocumentKeyConflict.Difference phone = new EDocumentKeyConflict.Difference(PHONE, null,
+				List.of(conflict.theirs().get(0), conflict.mine().get(0)), false);
+		assertEquals(List.of(phone), mine.getConflicts().getKeyDifferences(conflict));
+		mine.getConflicts().resolveKeys(Map.of(conflict, Resolution.COMBINE),
+				Map.of(conflict, Map.of(phone, conflict.mine().get(0))));
+		assertBothSee(List.of("Ann Lee", "Bob Lee", "Eve Lee"));
+		assertEquals("1", staff(theirRoot(), 0).get(2).eGet(PHONE));
+	}
+
+	@Test
+	void sh10_combiningThoseThatAreAllMineKeepsTheFirst() throws Exception {
+		openMine(OnDuplicate.REJECT);
+		add(mine, 0, person("Eve"));
+		add(mine, 0, skilled(person("Eve"), "1"));
+		EObject eve = staff(mine.getRoot(), 0).get(2);
+		assertThrows(EDocumentException.class, () -> mine.commit(null, null));
+
+		decide(mine.getConflicts().getKeyConflicts().get(0), Resolution.COMBINE);
+
+		assertSame(eve, staff(mine.getRoot(), 0).get(2));
+		assertEquals("1", eve.eGet(PHONE));
+		assertBothSee(List.of("Ann Lee", "Bob Lee", "Eve Lee"));
+	}
+
 	// --- Helpers ---
+
+	private static EObject skilled(EObject person, String phone, String... skills) {
+		person.eSet(PHONE, phone);
+		for (String name : skills) {
+			EObject skill = EcoreUtil.create(SKILLS.getEReferenceType());
+			skill.eSet(SKILL, name);
+			list(person, SKILLS).add(skill);
+		}
+		return person;
+	}
+
+	private static List<Object> skills(EObject person) {
+		return list(person, SKILLS).stream().map(skill -> skill.eGet(SKILL)).toList();
+	}
 
 	private void openMine(OnDuplicate onDuplicate) throws Exception {
 		openMine(onDuplicate == null ? null : EDocumentKeySettings.onDuplicate(onDuplicate));

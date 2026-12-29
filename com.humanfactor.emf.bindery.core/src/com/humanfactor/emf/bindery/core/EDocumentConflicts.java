@@ -48,14 +48,38 @@ public interface EDocumentConflicts {
 	}
 
 	/**
-	 * Decides duplicates, each as {@code choices} says; one it doesn't name stays to be decided. The change is one
-	 * command on the document's stack, so Undo takes it back, and it stays uncommitted. It doesn't need the server.
+	 * What the elements of a duplicate differ in, for the user to choose before they are combined (06-keys.md,
+	 * Combining).
 	 *
-	 * @param choices what to do with each of {@link #getKeyConflicts}
-	 * @throws IllegalArgumentException if a choice keeps mine or theirs where all the elements are mine, or would
-	 *                                  delete an element that contains the one to keep; nothing is changed
+	 * @param conflict one of {@link #getKeyConflicts}
+	 * @return the differences, in the order of the features; empty if there are none, if the list only refers to its
+	 *         elements, or if {@code conflict} isn't listed any more
+	 */
+	default List<EDocumentKeyConflict.Difference> getKeyDifferences(EDocumentKeyConflict conflict) {
+		return List.of();
+	}
+
+	/**
+	 * Decides duplicates, as {@link #resolveKeys(Map, Map)} does. Those that differ in something that can be chosen
+	 * can't be combined this way.
 	 */
 	default void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices) {
+		resolveKeys(choices, Map.of());
+	}
+
+	/**
+	 * Decides duplicates, each as {@code choices} says; one it doesn't name stays to be decided. The change is one
+	 * command on the document's stack, so Undo takes it back, and it stays uncommitted. It doesn't need the server.
+	 * Combining can bring together elements inside those combined that share a key: they are listed next.
+	 *
+	 * @param choices what to do with each of {@link #getKeyConflicts}
+	 * @param values  for a duplicate to combine, the element whose value to take for each of its
+	 *                {@link #getKeyDifferences} that isn't read-only
+	 * @throws IllegalArgumentException if a choice can't be carried out, as {@link EDocumentKeyConflict#check} says;
+	 *                                  nothing is changed
+	 */
+	default void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices,
+			Map<EDocumentKeyConflict, ? extends Map<EDocumentKeyConflict.Difference, EObject>> values) {
 		if (!choices.isEmpty()) {
 			throw new IllegalArgumentException("There are no duplicates to decide");
 		}

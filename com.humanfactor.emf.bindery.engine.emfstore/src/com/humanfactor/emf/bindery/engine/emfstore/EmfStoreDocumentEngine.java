@@ -948,7 +948,8 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 
 	/**
 	 * @return the server, signed in: EMFStore always asks for one, so the first call to a server asks the credential
-	 *         provider, up to three times (SH-07, OFF-04). A password is never kept by EMFStore.
+	 *         provider, up to three times (SH-07, OFF-04). EMFStore's client keeps the password in memory, to sign in
+	 *         again by itself when the session ends, and never stores it.
 	 * @throws EDocumentException EDOC-501 if the sign-in was refused or not given; EDOC-601 or EDOC-603
 	 */
 	synchronized Server signIn(EmfStoreAddress address, Map<String, ?> options) throws EDocumentException {
@@ -1027,6 +1028,10 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			return d;
 		}
 		EDocumentException failure = failure(e, address, getDisplayName(address.toURI()), otherwise, permission);
+		if (failure.getError() == otherwise && isSignInLost(address)) {
+			failure = diagnostic(EDocumentError.SESSION_EXPIRED, address.toURI()).value("server", address.serverName())
+					.cause(e).toException();
+		}
 		if (failure.getError() == EDocumentError.SESSION_EXPIRED) {
 			sessionExpired(address);
 		} else if (failure.getError() == EDocumentError.ACCESS_DENIED && isGone(address)) {
@@ -1083,6 +1088,30 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		}
 		String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
 		return diagnostic(otherwise, uri, name).value("detail", detail).cause(e).toException();
+	}
+
+	/**
+	 * EMFStore's client signs in again by itself when a session ended, with the password its session keeps in memory.
+	 * If the server refuses that password, the client fails with an exception that says so only in its text. This
+	 * tells such a failure from others by asking the server for its projects, which needs nothing but a session.
+	 *
+	 * @return whether the engine's session on the server can't be used anymore
+	 */
+	private synchronized boolean isSignInLost(EmfStoreAddress address) {
+		Server server = servers.get(address.serverName());
+		if (server == null || server.session == null) {
+			return false;
+		}
+		try {
+			server.server.getRemoteProjects(server.session);
+			return false;
+		} catch (ESConnectionException unreachable) {
+			return false;
+		} catch (ESException e) {
+			return true;
+		} catch (RuntimeException cannotSay) {
+			return false;
+		}
 	}
 
 	/** @return whether the server answers that it has no such project, or none this user may read */

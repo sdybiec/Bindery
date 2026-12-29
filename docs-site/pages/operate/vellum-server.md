@@ -43,7 +43,7 @@ A project's administrators can also do it from an application
 | Server answer | Users see |
 | --- | --- |
 | Sign-in refused or not given | [EDOC-501](../reference/errors.md#edoc-501) |
-| Session no longer valid: a sign-in lasts 30 minutes | [EDOC-503](../reference/errors.md#edoc-503); the next action signs in again |
+| Session ended (after 30 minutes) and the password no longer works | [EDOC-503](../reference/errors.md#edoc-503); the next action asks again |
 | Access denied | [EDOC-502](../reference/errors.md#edoc-502), naming read or write access |
 | No answer within 30 seconds | [EDOC-603](../reference/errors.md#edoc-603) |
 | Can't connect | [EDOC-601](../reference/errors.md#edoc-601); users keep working on their local copies |

@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.common.util.URI;
@@ -231,6 +232,37 @@ class EmfStoreAdministrationTest extends AdministrationContract {
 			}
 		} finally {
 			disconnect(engine);
+		}
+	}
+
+	@Test
+	void sh07_theUserIsAskedAgainOnceTheKeptPasswordIsRefused() throws Exception {
+		String user = "forgetful";
+		ACOrgUnitId id = createUser(user);
+		AtomicInteger asked = new AtomicInteger();
+		AtomicReference<String> password = new AtomicReference<>(user);
+		EDocumentEngine mine = connect(OWNER);
+		EDocumentEngine theirs = connect(user);
+		try {
+			URI uri = create(mine);
+			mine.getAdministration().grant(uri, user, Role.READER, options(OWNER), null);
+			EmfStoreDocument document = (EmfStoreDocument) theirs.open(uri,
+					Map.of(EDocument.OPTION_CREDENTIAL_PROVIDER, (EDocumentCredentialProvider) request -> {
+						asked.incrementAndGet();
+						return new EDocumentCredentialProvider.Credentials(user, password.get().toCharArray());
+					}), null);
+			password.set("changed");
+			users().changeUser(adminSession(), id, user, "changed");
+			assertTrue(server.forgetSessions() > 0);
+
+			EDocumentException e = assertThrows(EDocumentException.class, () -> document.update(null, null));
+			assertEquals(EDocumentError.SESSION_EXPIRED, e.getError(), e.getMessage());
+			assertEquals(1, asked.get());
+			document.update(null, null);
+			assertEquals(2, asked.get());
+		} finally {
+			disconnect(mine);
+			disconnect(theirs);
 		}
 	}
 

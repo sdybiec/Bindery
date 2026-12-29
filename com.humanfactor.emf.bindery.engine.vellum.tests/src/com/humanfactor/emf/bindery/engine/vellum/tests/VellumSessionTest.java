@@ -13,7 +13,6 @@ import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumChangeNotifi
 import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumDocumentEngineTest.add;
 import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumDocumentEngineTest.bytes;
 import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumDocumentEngineTest.issue;
-import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumDocumentEngineTest.signedIn;
 import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumDocumentEngineTest.text;
 import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumDocumentEngineTest.titles;
 import static com.humanfactor.emf.bindery.engine.vellum.tests.VellumDocumentEngineTest.tracker;
@@ -68,8 +67,11 @@ class VellumSessionTest {
 	private final AtomicInteger asked = new AtomicInteger();
 	private final InMemoryPersistenceProvider store = new InMemoryPersistenceProvider();
 	private final AclAuthorizationStrategy grants = new AclAuthorizationStrategy();
-	private final SessionManager sessions = new SessionManager(
-			new InMemoryAuthenticationStrategy().addUser("admin", "admin"), SESSION, clock::get);
+	private final InMemoryAuthenticationStrategy accounts = new InMemoryAuthenticationStrategy().addUser("admin",
+			"admin");
+	/** What the user knows as the password. */
+	private volatile String password = "admin";
+	private final SessionManager sessions = new SessionManager(accounts, SESSION, clock::get);
 	private RepositoryHttpServer server;
 	private VellumDocumentEngine engine;
 	private VellumDocumentEngine other;
@@ -106,12 +108,25 @@ class VellumSessionTest {
 	private Map<String, Object> counting() {
 		return Map.of(EDocument.OPTION_CREDENTIAL_PROVIDER, (EDocumentCredentialProvider) request -> {
 			asked.incrementAndGet();
-			return new EDocumentCredentialProvider.Credentials("admin", "admin".toCharArray());
+			return new EDocumentCredentialProvider.Credentials("admin", password.toCharArray());
 		});
 	}
 
 	private void expire() {
 		clock.addAndGet(SESSION + 1);
+	}
+
+	/** The session expires, and the password the engine keeps is no longer the user's. */
+	private void expireWithNewPassword() {
+		password = "changed" + clock.get();
+		accounts.addUser("admin", password);
+		expire();
+	}
+
+	private Map<String, Object> theirSignIn() {
+		return Map.of(EDocument.OPTION_CREDENTIAL_PROVIDER,
+				(EDocumentCredentialProvider) request -> new EDocumentCredentialProvider.Credentials("admin",
+						password.toCharArray()));
 	}
 
 	private void theyCommit(VellumDocument theirs, String title) throws Exception {
@@ -124,10 +139,43 @@ class VellumSessionTest {
 	}
 
 	@Test
-	void edoc503_theNextCallAfterAnExpiredSessionSignsInAgain() throws Exception {
+	void sh07_anExpiredSessionSignsInAgainWithoutAsking() throws Exception {
+		EDocumentAttachment shot = document.getAttachments().create(bytes("pixels"), "image/png", "shot.png");
+		var issue = issue("b");
+		issue.eSet(VellumDocumentEngineTest.SCREENSHOT, shot);
+		add(document, issue);
+		expire();
+		document.commit(null, null);
+		expire();
+		assertEquals(2, document.getHistory().getCommits(null).size());
+		expire();
+		assertEquals(1, engine.getNamespace().getChildren(engine.getNamespace().getRoots().get(0)).size());
+		VellumDocument theirs = (VellumDocument) other.open(uri(), theirSignIn(), null);
+		assertEquals(List.of("a", "b"), titles(theirs));
+		expire();
+		assertEquals("pixels", text(theirs.getAttachments().read(shot)));
+		assertEquals(1, asked.get());
+	}
+
+	@Test
+	void sh07_theDocumentKeepsHearingOfVersionsAcrossAnExpiredSession() throws Exception {
+		Thread.sleep(500); // watching
+		expire();
+		int port = server.port();
+		server.stop(); // the event stream has to connect again
+		server = start(port);
+		VellumDocument theirs = (VellumDocument) other.open(uri(), theirSignIn(), null);
+		theyCommit(theirs, "b");
+
+		assertTrue(within(document::isOutOfDate));
+		assertEquals(1, asked.get());
+	}
+
+	@Test
+	void edoc503_theUserIsAskedAgainOnceTheKeptPasswordIsRefused() throws Exception {
 		add(document, issue("b"));
 		assertEquals(1, asked.get());
-		expire();
+		expireWithNewPassword();
 
 		assertEquals(EDocumentError.SESSION_EXPIRED, refused(() -> document.commit(null, null)));
 		assertTrue(document.isCommitNeeded(), "nothing is lost");
@@ -135,15 +183,15 @@ class VellumSessionTest {
 
 		assertFalse(document.isCommitNeeded());
 		assertEquals(2, asked.get());
-		assertEquals(List.of("a", "b"), titles(other.open(uri(), signedIn(), null)));
+		assertEquals(List.of("a", "b"), titles(other.open(uri(), theirSignIn(), null)));
 	}
 
 	@Test
-	void edoc503_theHistoryAndTheNamespaceSignInAgainToo() throws Exception {
-		expire();
+	void edoc503_theHistoryAndTheNamespaceAskAgainToo() throws Exception {
+		expireWithNewPassword();
 		assertEquals(EDocumentError.SESSION_EXPIRED, refused(() -> document.getHistory().getCommits(null)));
 		assertEquals(1, document.getHistory().getCommits(null).size());
-		expire();
+		expireWithNewPassword();
 		URI root = engine.getNamespace().getRoots().get(0);
 		assertEquals(EDocumentError.SESSION_EXPIRED, refused(() -> engine.getNamespace().getChildren(root)));
 		assertEquals(1, engine.getNamespace().getChildren(root).size());
@@ -158,7 +206,7 @@ class VellumSessionTest {
 		add(document, issue);
 		document.commit(null, null);
 		VellumDocument theirs = (VellumDocument) other.open(uri(), counting(), null);
-		expire();
+		expireWithNewPassword();
 
 		assertEquals(EDocumentError.SESSION_EXPIRED, refused(() -> theirs.getAttachments().read(shot)));
 		assertFalse(theirs.getAttachments().contains(shot));
@@ -169,13 +217,13 @@ class VellumSessionTest {
 	@Test
 	void spi11_theDocumentHearsOfVersionsAgainAfterItsSessionExpired() throws Exception {
 		AtomicInteger heard = VellumChangeNotificationTest.serverChanges(document);
-		VellumDocument theirs = (VellumDocument) other.open(uri(), signedIn(), null);
+		VellumDocument theirs = (VellumDocument) other.open(uri(), theirSignIn(), null);
 		theyCommit(theirs, "b");
 		assertTrue(within(document::isOutOfDate));
 		document.update(null, null);
 		assertFalse(document.isOutOfDate());
 
-		expire();
+		expireWithNewPassword();
 		int port = server.port();
 		server.stop(); // ends the event streams, which can't connect again without a session
 		server = start(port);
@@ -203,7 +251,7 @@ class VellumSessionTest {
 		try {
 			server.stop();
 			VellumDocument theirs = (VellumDocument) other.open(
-					URI.createURI("vellum://localhost:" + second.port() + "/orders/orders"), signedIn(), null);
+					URI.createURI("vellum://localhost:" + second.port() + "/orders/orders"), theirSignIn(), null);
 			theyCommit(theirs, "b");
 			assertFalse(document.isOutOfDate());
 

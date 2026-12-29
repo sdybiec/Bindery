@@ -502,6 +502,31 @@ class EmfStoreDocumentEngineTest {
 	}
 
 	@Test
+	void sh07_anEndedSessionSignsInAgainWithoutAsking() throws Exception {
+		EmfStoreDocumentEngine fresh = new EmfStoreDocumentEngine();
+		fresh.setPollInterval(Duration.ZERO);
+		try {
+			AtomicInteger asked = new AtomicInteger();
+			EDocumentCredentialProvider provider = request -> {
+				asked.incrementAndGet();
+				return new EDocumentCredentialProvider.Credentials(TestServer.SUPER_USER,
+						TestServer.SUPER_PASSWORD.toCharArray());
+			};
+			EmfStoreDocument document = (EmfStoreDocument) fresh.create(newUri("Long day"), library("Book"),
+					Map.of(EDocument.OPTION_CREDENTIAL_PROVIDER, provider), null);
+			assertTrue(server.forgetSessions() > 0);
+			document.update(null, null);
+			assertTrue(server.forgetSessions() > 0);
+			assertEquals(1, document.getHistory().getCommits(null).size());
+			assertTrue(server.forgetSessions() > 0);
+			assertTrue(fresh.getNamespace().exists(document.getURI()));
+			assertEquals(1, asked.get());
+		} finally {
+			fresh.dispose();
+		}
+	}
+
+	@Test
 	void addServerRefusesSomethingThatIsntACertificate() {
 		assertThrows(IllegalArgumentException.class,
 				() -> engine.addServer("localhost", server.port(), new ByteArrayInputStream("nonsense".getBytes())));

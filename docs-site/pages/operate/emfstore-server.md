@@ -68,7 +68,7 @@ EMFStore 1.x shipped needs a new one, because everybody has that key.
 
 EMFStore's server always asks for a sign-in. The engine asks the application's credential provider on the first call
 to a server, up to three times, and fails with [EDOC-501](../reference/errors.md#edoc-501) if the sign-in is refused
-or not given (SH-07). EMFStore never keeps the password on the client. Users and their access to projects are EMFStore's
+or not given (SH-07). The client keeps the password in memory only. Users and their access to projects are EMFStore's
 own; Bindery adds none.
 
 A new server keeps passwords in its own data, so you create users and set passwords with `user-create` and
@@ -84,7 +84,7 @@ server can lower or remove a project administrator. To keep all role changes to 
 | Server answer | Users see |
 | --- | --- |
 | Refused sign-in, or a disabled account | [EDOC-501](../reference/errors.md#edoc-501) |
-| Session timed out or unknown | [EDOC-503](../reference/errors.md#edoc-503); the next call signs in again |
+| Session ended and the password no longer works | [EDOC-503](../reference/errors.md#edoc-503); the next call asks again |
 | Access control refused the call | [EDOC-502](../reference/errors.md#edoc-502), naming read, write, administrator or server administrator access |
 | Unknown project ID | [EDOC-101](../reference/errors.md#edoc-101) |
 | No answer within 10 minutes | [EDOC-603](../reference/errors.md#edoc-603) |

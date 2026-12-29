@@ -36,6 +36,7 @@ import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.net4j.signal.SignalCounter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -307,6 +308,21 @@ class CdoUpgradingTest {
 		EDocument again = engine.open(uri, answering(Decision.CANCEL, new ArrayList<>()), null);
 		assertFalse(again.isUpgradeNeeded());
 		assertEquals(1, upgrader.upgrades);
+	}
+
+	@Test
+	void on04_theOldVersionIsFetchedInOneGo() throws Exception {
+		EDocument other = engine.open(writeOld("Small.tracker", "One"), answering(Decision.CONTINUE, new ArrayList<>()),
+				null);
+		String[] titles = java.util.stream.IntStream.range(0, 300).mapToObj(i -> "Issue " + i).toArray(String[]::new);
+		URI uri = writeOld("Large.tracker", titles);
+		SignalCounter requests = CdoLoadingTest.countOn(other);
+
+		EDocument doc = engine.open(uri, answering(Decision.CONTINUE, new ArrayList<>()), null);
+
+		assertEquals(List.of(titles), V2.summaries(doc.getRoot()));
+		int count = CdoLoadingTest.count(requests);
+		assertTrue(count > 0 && count <= 20, "The upgrade asked the server " + count + " times");
 	}
 
 	@Test

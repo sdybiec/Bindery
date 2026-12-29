@@ -313,7 +313,7 @@ An online sharable engine assumes a reliable connection to its server and gives 
 | ON-01 | Groups each user's edits into a transaction that commits or rolls back as one unit. |
 | ON-02 | Refuses commits that conflict with changes already committed, and reports locks other users hold. |
 | ON-03 | Pushes each committed change to every connected client in near real time. |
-| ON-04 | Loads objects from the server only when they are needed, so large models need no partitioning. |
+| ON-04 | Loads objects from the server only when they are needed, so large models need no partitioning. A model whose classes can't be loaded piecemeal is fetched whole, in one go. |
 | ON-05 | Runs queries on the server, loading only the elements they match. |
 | ON-06 | Lists each document's past commits and opens it as of any of them, read-only, and works on branches: opening a document on one, creating, switching and merging them. |
 | ON-07 | Implements Open and Close by opening and closing server sessions and views. |
@@ -329,7 +329,14 @@ ON-05 and ON-06 were withdrawn until an application needed them, and are reinsta
 
 **URIs (SPI-02).** A CDO document's URI is `cdo://<server>/<repository>/<path>`: the server's host, and port if not the default, then the repository name and the resource's path in the repository's resource tree, each segment percent-encoded. The namespace (SPI-01, SH-04) is that tree: CDO folders are folders, and CDO resources are documents. Its roots are the repositories, `cdo://<server>/<repository>`, that the application names with `CdoDocumentEngine.addRepository` or that a document was created or opened in. The namespace's calls take no options, so a server that asks for a sign-in is answered by the credential provider that New or Open was last given. The display name is the resource's name.
 
-**Sessions and transactions (ON-01, ON-07).** The engine keeps one session per server, repository and user, opened by the first document that needs it and closed with the last. Each open document has its own transaction, so its edits commit or roll back as one unit. Objects load from the server as they are reached (ON-04), so a large CDO document needs no partitioning.
+**Sessions and transactions (ON-01, ON-07).** The engine keeps one session per server, repository and user, opened by the first document that needs it and closed with the last. Each open document has its own transaction, so its edits commit or roll back as one unit.
+
+**Loading (ON-04).** How much of a document Open loads depends on its model's classes:
+
+- *Classes made for CDO,* generated with CDO's settings in the GenModel or dynamic, without Java classes: objects load from the server as they are reached, so a large document needs no partitioning. An element of a list that isn't loaded yet is fetched together with up to 999 after it, so reading a long list takes few requests.
+- *Plain EMF classes,* which most generated models have: CDO loads every element of the document with its root, however little of it is shown, so the document has to fit in memory. Left to itself, CDO asks for them one at a time. The engine therefore fetches the whole document in one go first, on Open, for a past commit (ON-06) and offline. It goes by the class of the document's root.
+
+Upgrading (SPI-05) reads every element whatever the classes, so the engine fetches the whole document for it too. A switch to another branch (ON-06) fetches what differs there in one go.
 
 | Action | CDO |
 | --- | --- |

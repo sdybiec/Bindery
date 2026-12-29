@@ -1,11 +1,11 @@
 # Large models
 
-Each engine handles models too large to load comfortably in its own way. On XMI you partition the document with Tessera and can cap how much of it stays in memory (FS-03). CDO loads objects from the server as they are reached. EMFStore and Bindery's Vellum engine load the whole model. This page covers what you set up and what your code has to respect on each.
+Each engine handles models too large to load comfortably in its own way. On XMI you partition the document with Tessera and can cap how much of it stays in memory (FS-03). CDO loads objects from the server as they are reached if the model's classes were made for it. EMFStore and Bindery's Vellum engine load the whole model. This page covers what you set up and what your code has to respect on each.
 
 | Engine | Strategy | What you do |
 | --- | --- | --- |
 | XMI | Tessera partitions, with an optional eviction budget | Register partition boundaries; set `OPTION_EVICTION_BUDGET` if memory must be capped |
-| CDO | Objects load from the server as they are reached (ON-04); server queries load only what they match (ON-05) | Nothing: no partitioning needed |
+| CDO | With classes made for CDO, objects load from the server as they are reached; with plain EMF classes, Open fetches the whole document in one go (ON-04). See [Models on CDO](#models-on-cdo-on-04) | Generate the model for CDO if a document doesn't fit in memory |
 | EMFStore | The whole project in memory; Update and Checkout fetch large change sets in pages | Keep projects within memory, or move them to Vellum or CDO |
 | Vellum | Bindery's engine loads the whole model; Vellum's own large-model mechanism is defined in the [Vellum repository](https://github.com/sdybiec/Vellum) (OFF-07) | Nothing in Bindery today |
 
@@ -77,6 +77,14 @@ A document that can unload parts of its model implements the core interface `EDo
 | `onUnloaded(executor, refresh)` | Refresh once after parts are unloaded, on your UI thread; close the returned `AutoCloseable` to stop |
 
 A held partition counts against the budget, so leave room for at least two partitions beyond those selected and shown. A generated editor does all of this through `EDocumentEditorSupport.manage(viewer)` and sets its options in its generated `documentOptions()` method, which you change by hand (`@generated NOT`) to set the budget. See [Generated editors](generated-editors.md).
+
+## Models on CDO (ON-04)
+
+CDO can load a document piece by piece only if its objects are CDO's own. A model has such objects if it is dynamic, without Java classes, or if its classes were generated with CDO's settings in the GenModel: **Root Extends Interface** `org.eclipse.emf.cdo.CDOObject`, **Root Extends Class** `org.eclipse.emf.internal.cdo.CDOObjectImpl` and **Feature Delegation** `Reflective`. Reading a long list then fetches up to 1,000 elements at a time, and server queries (ON-05) load only what they match.
+
+The classes that EMF generates by default are plain EMF ones. CDO stores them too, but loads the whole document as soon as its root is reached. The engine fetches it from the server in one go, so opening is quick, but the document has to fit in memory.
+
+What your application does with the model counts as well: an adapter that attaches to every element, such as an `EContentAdapter`, reaches all of them.
 
 ## In the browser
 

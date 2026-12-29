@@ -76,6 +76,7 @@ import org.eclipse.emf.cdo.common.lock.CDOLockOwner;
 import org.eclipse.emf.cdo.common.lock.CDOLockState;
 import org.eclipse.emf.cdo.eresource.CDOResource;
 import org.eclipse.emf.cdo.eresource.CDOResourceNode;
+import org.eclipse.emf.cdo.eresource.EresourcePackage;
 import org.eclipse.emf.cdo.net4j.CDONet4jSession;
 import org.eclipse.emf.cdo.session.CDOSessionInvalidationEvent;
 import org.eclipse.emf.cdo.session.remote.CDORemoteSession;
@@ -94,6 +95,7 @@ import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
 import org.eclipse.emf.common.util.Monitor;
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
@@ -175,6 +177,8 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	private final History history = new History();
 	private final Branches branches = new Branches();
 	private final Queries queries = new Queries();
+	/** How many elements of a list the view fetches at once (ON-04). */
+	private static final int PREFETCHED = 1000;
 	private final CdoKeys keys;
 	/** Whether an action found duplicates to decide (SH-10), until a commit or Rollback. */
 	private volatile boolean keysToDecide;
@@ -321,6 +325,9 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			if (resource.getContents().isEmpty()) {
 				throw engine.diagnostic(EDocumentError.MISSING_ROOT, uri).toException();
 			}
+			if (loadsWhole(resource)) {
+				resource.cdoPrefetch(CDORevision.DEPTH_INFINITE);
+			}
 			rootResource = resource;
 		} catch (RuntimeException e) {
 			throw engine.failure(e, uri, address.server());
@@ -330,6 +337,20 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		upgradeIfOlder(monitor);
 		keys.report(getRoot().eResource());
 		open = true;
+	}
+
+	/**
+	 * Whether CDO loads every element of the document with its root (02-engines.md, CDO engine, Loading, ON-04). It
+	 * does if the root's class is a plain EMF one: CDO wraps its objects, and filling an object's containment features
+	 * loads each element in them, one request each unless their revisions were fetched before.
+	 */
+	private static boolean loadsWhole(CDOResource resource) {
+		Object root = resource.cdoRevision().data().get(EresourcePackage.Literals.CDO_RESOURCE__CONTENTS, 0);
+		if (!(root instanceof CDOID id)) {
+			return false;
+		}
+		EClass rootClass = ((InternalCDOView) resource.cdoView()).getRevision(id, true).getEClass();
+		return !(EcoreUtil.create(rootClass) instanceof CDOObject);
 	}
 
 	// --- Upgrading (SPI-05) ---
@@ -360,6 +381,11 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		}
 		if (!readOnly) {
 			EDocumentWarningHandler.confirm(options, upgradeNeededWarning(upgrade).build());
+		}
+		try {
+			rootResource.cdoPrefetch(CDORevision.DEPTH_INFINITE); // the copy to upgrade reads every element
+		} catch (RuntimeException e) {
+			throw engine.failure(e, uri, address.server());
 		}
 		Resource upgraded = upgradedCopy(upgrade, monitor);
 		if (readOnly) {
@@ -926,6 +952,8 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	 * 04-icons.md), and elements other users deleted notify their adapters (ON-03).
 	 */
 	private void configureView() {
+		// ON-04: an element of a list that isn't loaded yet is fetched with those after it, which are likely next.
+		view.options().setRevisionPrefetchingPolicy(CDOUtil.createRevisionPrefetchingPolicy(PREFETCHED));
 		view.options().setLockNotificationEnabled(true);
 		view.options().setDetachmentNotificationEnabled(true);
 		if (view instanceof CDOTransaction transaction) {

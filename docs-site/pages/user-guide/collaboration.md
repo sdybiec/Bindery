@@ -54,7 +54,7 @@ More: [Vellum](../guides/vellum.md); [Sharing and conflicts](../guides/sharing-a
 
 ### Online CDO: live repository work
 
-Open a CDO resource in a server transaction. Each open document has its own transaction, and objects load on demand. Other users' commits reach connected open documents. In the showcase, Save On... to `cdo://localhost:47802/library/classics-cdo` uses the embedded CDO repository (no demo sign-in).
+Open a CDO resource in a server transaction. Each open document has its own transaction, and objects load on demand, or all at once for a model with plain EMF classes. Other users' commits reach connected open documents. In the showcase, Save On... to `cdo://localhost:47802/library/classics-cdo` uses the embedded CDO repository (no demo sign-in).
 
 - **Commit / Save:** Both commit to the server. An optimistic conflict (EDOC-701) refuses the commit but keeps changes open; resolve where offered, or refresh and reapply.
 - **Rollback:** Discards the entire uncommitted transaction after confirmation. The editor cannot undo it.

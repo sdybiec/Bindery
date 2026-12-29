@@ -218,12 +218,14 @@ public class EDocumentKeyConflictDialog extends Dialog {
 		note.setText(note(conflict));
 		List<EObject> elements = new ArrayList<>(conflict.mine());
 		elements.addAll(conflict.theirs());
+		boolean combining = choices.getChoice(conflict) == Resolution.COMBINE;
+		differences.getColumn(0).setWidth(combining ? 120 : 160); // so that Mine and Theirs both show beside Take
 		for (EObject element : elements) {
 			TableColumn column = new TableColumn(differences, SWT.NONE);
 			column.setText(whose(conflict, element));
-			column.setWidth(160);
+			column.setWidth(combining ? 90 : 160);
 		}
-		if (choices.getChoice(conflict) == Resolution.COMBINE) {
+		if (combining) {
 			showCombined(conflict, elements);
 			note.getParent().layout(true, true);
 			return;
@@ -245,7 +247,7 @@ public class EDocumentKeyConflictDialog extends Dialog {
 	private void showCombined(EDocumentKeyConflict conflict, List<EObject> elements) {
 		TableColumn take = new TableColumn(differences, SWT.NONE, 1); // before the values, which may need scrolling
 		take.setText("Take");
-		take.setWidth(160);
+		take.setWidth(120);
 		for (Difference difference : choices.getDifferences(conflict)) {
 			TableItem item = new TableItem(differences, SWT.NONE);
 			item.setData(difference);

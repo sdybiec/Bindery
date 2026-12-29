@@ -141,13 +141,13 @@ class EDocumentKeyConflictDialogTest {
 		assertTrue(EDocumentDialogsTest.text(shell).contains("Some elements in Orders have the same key."));
 		Table duplicates = control(shell, EDocumentKeyConflictDialog.DUPLICATES_ID, Table.class);
 		assertEquals("Eve", duplicates.getItem(0).getText(0));
-		assertTrue(duplicates.getItem(0).getText(1).endsWith(", staff"), duplicates.getItem(0).getText(1));
+		assertEquals("Person Kim, Staff", duplicates.getItem(0).getText(1), "not a Java object, without an item provider");
 		assertEquals("Undecided", duplicates.getItem(0).getText(2));
 		Table differences = control(shell, EDocumentKeyConflictDialog.DIFFERENCES_ID, Table.class);
 		assertEquals(List.of("Feature", "Mine", "Theirs"),
 				List.of(differences.getColumns()).stream().map(c -> c.getText()).toList());
 		assertEquals(1, differences.getItemCount(), "only what differs");
-		assertEquals(List.of("phone", "1", "2"), List.of(differences.getItem(0).getText(0),
+		assertEquals(List.of("Phone", "1", "2"), List.of(differences.getItem(0).getText(0),
 				differences.getItem(0).getText(1), differences.getItem(0).getText(2)));
 		assertTrue(EDocumentDialogsTest.text(shell).contains("deletes the others with everything in them"));
 		Button resolve = EDocumentDialogsTest.button(shell, "Resolve");
@@ -183,14 +183,14 @@ class EDocumentKeyConflictDialogTest {
 		assertFalse(resolve.isEnabled(), "a value is undecided");
 		assertEquals(List.of("Feature", "Take", "Mine", "Theirs"),
 				List.of(differences.getColumns()).stream().map(c -> c.getText()).toList());
-		assertEquals(List.of("phone", "Undecided", "1", "2"), row(differences, 0));
-		assertEquals(List.of("city", "Can't be changed", "Oslo", "Oslo"), row(differences, 1));
+		assertEquals(List.of("Phone", "Undecided", "1", "2"), row(differences, 0));
+		assertEquals(List.of("City", "Can't be changed", "Oslo", "Oslo"), row(differences, 1));
 		select(differences, 1);
 		assertFalse(EDocumentDialogsTest.button(shell, "Take Mine").isEnabled(), "there is nothing to choose");
 		select(differences, 0);
 		assertTrue(EDocumentDialogsTest.button(shell, "Take Theirs").isEnabled());
 		EDocumentDialogsTest.press(EDocumentDialogsTest.button(shell, "Take Mine"));
-		assertEquals(List.of("phone", "Mine", "1", "2"), row(differences, 0));
+		assertEquals(List.of("Phone", "Mine", "1", "2"), row(differences, 0));
 		assertEquals("Combined", duplicates.getItem(0).getText(2));
 		assertTrue(resolve.isEnabled());
 

@@ -13,10 +13,10 @@ Neither package is published to npm. Depend on them by path, as the browser show
 
 ```json
 "dependencies": {
-  "@emf-sapwood/core": "0.5.1",
-  "@emf-sapwood/edit": "0.5.1",
-  "@emf-sapwood/storage": "0.5.1",
-  "@emf-sapwood/xmi": "0.5.1",
+  "@emf-sapwood/core": "0.5.2",
+  "@emf-sapwood/edit": "0.5.2",
+  "@emf-sapwood/storage": "0.5.2",
+  "@emf-sapwood/xmi": "0.5.2",
   "@humanfactor/bindery-web": "file:../../web"
 }
 ```

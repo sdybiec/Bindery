@@ -9,8 +9,10 @@
 // The browser's XMI engine (05-browser.md). Run with: npm --prefix web test.
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
-import { URI } from "@emf-sapwood/core";
-import { SetCommand } from "@emf-sapwood/edit";
+import {
+  create, EcorePackage, type EClass, type EList, type EObject, type EPackage, type EStructuralFeature, type FeatureMap, URI,
+} from "@emf-sapwood/core";
+import { AddCommand, SetCommand } from "@emf-sapwood/edit";
 import { type EDocument, EDocumentEngines, EDocumentException, XmiDocumentEngine } from "../src/index.ts";
 import { COVER_DIGEST, fixture, library, list, memoryWith, registerLibrary, stored, text } from "./fixtures.ts";
 
@@ -62,6 +64,39 @@ test("WEB-05 edits go through the command stack: unsaved changes appear, and Und
   assert.equal(document.isSaveNeeded, false);
   assert.equal(document.root.eGet("name"), "Interop");
   assert.deepEqual(heard, [true, false]);
+});
+
+test("WEB-05 Undo and Redo work for a list that a feature map keeps", async () => {
+  const make = (type: string, features: Record<string, unknown>): EObject => {
+    const made = create(EcorePackage.getEClassifier(type) as EClass);
+    Object.entries(features).forEach(([name, value]) => made.eSet(name, value));
+    return made;
+  };
+  const add = (owner: EObject, name: string, ...elements: EObject[]) => (owner.eGet(name) as EList<EObject>).addAll(elements);
+  const extended = (feature: EObject, details: Record<string, string>) => {
+    const annotation = make("EAnnotation", { source: "http:///org/eclipse/emf/ecore/util/ExtendedMetaData" });
+    add(annotation, "details", ...Object.entries(details).map(([key, value]) => make("EStringToStringMapEntry", { key, value })));
+    add(feature, "eAnnotations", annotation);
+  };
+  const stock = make("EClass", { name: "Stock" }) as EClass;
+  const item = make("EClass", { name: "Item" }) as EClass;
+  const all = make("EAttribute", { name: "all", eType: EcorePackage.getEClassifier("EFeatureMapEntry"), upperBound: -1 });
+  extended(all, { kind: "group", name: "all" });
+  const books = make("EReference", { name: "books", eType: item, containment: true, upperBound: -1, derived: true, transient: true, volatile: true });
+  extended(books, { kind: "element", group: "#all" });
+  add(stock, "eStructuralFeatures", all, books);
+  const pack = make("EPackage", { name: "stock", nsPrefix: "stock", nsURI: "http://bindery.test/stock" }) as EPackage;
+  add(pack, "eClassifiers", stock, item);
+
+  const { engines } = await setUp({});
+  const document = await engines.create("mem:/Stock.xmi", create(stock));
+  const counts = () => [[...document.root.eGet("books") as EList<EObject>].length, [...document.root.eGet("all") as FeatureMap].length];
+  document.commandStack.execute(new AddCommand(document.editingDomain, document.root, books as EStructuralFeature, [create(item)]));
+  assert.deepEqual(counts(), [1, 1]);
+  document.commandStack.undo();
+  assert.deepEqual(counts(), [0, 0]);
+  document.commandStack.redo();
+  assert.deepEqual(counts(), [1, 1]);
 });
 
 test("WEB-01 Save writes the change, and a new set of engines reads it", async () => {

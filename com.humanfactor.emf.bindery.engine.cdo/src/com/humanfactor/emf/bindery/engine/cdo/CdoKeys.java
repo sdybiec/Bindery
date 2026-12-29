@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Function;
@@ -45,8 +46,10 @@ import org.eclipse.emf.ecore.xmi.XMIException;
 import org.eclipse.emf.spi.cdo.InternalCDOObject;
 
 import com.humanfactor.emf.bindery.core.EDocumentKeyConflict;
+import com.humanfactor.emf.bindery.core.EDocumentKeyConflict.Resolution;
 import com.humanfactor.emf.bindery.keys.EDocumentDuplicateKey;
 import com.humanfactor.emf.bindery.keys.EDocumentKeyCheck;
+import com.humanfactor.emf.bindery.keys.EDocumentKeyDifference;
 import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicies;
 import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicy;
 import com.humanfactor.emf.bindery.keys.EDocumentKeyPolicy.OnDuplicate;
@@ -61,6 +64,33 @@ final class CdoKeys {
 
 	/** A duplicate to decide, as callers see it and as the check found it. */
 	record Found(EDocumentKeyConflict conflict, EDocumentDuplicateKey duplicate) {
+
+		/** What the user has to choose, or loses, when the elements are combined. */
+		List<EDocumentKeyConflict.Difference> differences() {
+			if (!conflict.reference().isContainment()) {
+				return List.of();
+			}
+			return duplicate.getDifferences(conflict.getKept(Resolution.COMBINE), conflict.getDropped(Resolution.COMBINE))
+					.stream().map(Found::difference).toList();
+		}
+
+		/** Keeps one of the elements, or combines them into it. */
+		void settle(Resolution resolution, EObject kept, List<EObject> dropped,
+				Map<EDocumentKeyConflict.Difference, EObject> values, List<? extends EObject> roots) {
+			if (resolution != Resolution.COMBINE) {
+				duplicate.keep(kept, dropped, roots);
+				return;
+			}
+			// Another choice of the same command may have changed what they differ in, so by the feature.
+			duplicate.combine(kept, dropped, now -> values.entrySet().stream()
+					.filter(each -> each.getKey().feature() == now.feature()
+							&& Objects.equals(each.getKey().key(), now.key()))
+					.map(Map.Entry::getValue).findFirst().orElse(null), roots);
+		}
+
+		private static EDocumentKeyConflict.Difference difference(EDocumentKeyDifference each) {
+			return new EDocumentKeyConflict.Difference(each.feature(), each.key(), each.elements(), each.readOnly());
+		}
 	}
 
 	/** Elements the user chose to keep though they share a key, by ID. */

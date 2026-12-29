@@ -36,19 +36,21 @@ import org.eclipse.swt.widgets.TableItem;
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentConflicts;
 import com.humanfactor.emf.bindery.core.EDocumentKeyConflict;
+import com.humanfactor.emf.bindery.core.EDocumentKeyConflict.Difference;
 import com.humanfactor.emf.bindery.core.EDocumentKeyConflict.Resolution;
 
 /**
  * Duplicate Keys (SH-10, 01-base-spi.md, Deciding duplicate keys): lists the keys that several of a document's elements
- * share, with what differs between those elements, and lets the user keep all of them, mine or theirs. Nothing is chosen
- * to begin with. Resolve applies the choices made through {@link EDocumentConflicts#resolveKeys} and leaves the other
+ * share, with what differs between those elements, and lets the user keep all of them, mine or theirs, or combine them.
+ * Nothing is chosen to begin with, and combining asks whose value to take where they differ. Resolve applies the choices made through {@link EDocumentConflicts#resolveKeys} and leaves the other
  * duplicates to be decided; Cancel changes nothing.
  */
 public class EDocumentKeyConflictDialog extends Dialog {
 
 	/** {@link EDocumentLocationDialog#CONTROL_ID}s of the dialog's controls. */
 	public static final String DUPLICATES_ID = "duplicates", DIFFERENCES_ID = "differences", NOTE_ID = "note",
-			KEEP_ALL_ID = "keepAll", KEEP_MINE_ID = "keepMine", KEEP_THEIRS_ID = "keepTheirs";
+			KEEP_ALL_ID = "keepAll", KEEP_MINE_ID = "keepMine", KEEP_THEIRS_ID = "keepTheirs", COMBINE_ID = "combine",
+			TAKE_ID = "take";
 
 	private final EDocument document;
 	private final EDocumentKeyConflictChoices choices;
@@ -59,13 +61,17 @@ public class EDocumentKeyConflictDialog extends Dialog {
 	private Button keepAll;
 	private Button keepMine;
 	private Button keepTheirs;
+	private Button combine;
+	/** While a duplicate is to be combined, a button for each of its elements that takes that one's value. */
+	private Composite takes;
 
 	/** A dialog naming elements as the installed EMF item providers label them. */
 	public EDocumentKeyConflictDialog(Shell parent, EDocument document) {
 		super(parent);
 		this.document = document;
 		EDocumentConflicts conflicts = document.getConflicts();
-		this.choices = new EDocumentKeyConflictChoices(conflicts == null ? List.of() : conflicts.getKeyConflicts());
+		this.choices = conflicts == null ? new EDocumentKeyConflictChoices(List.of())
+				: new EDocumentKeyConflictChoices(conflicts.getKeyConflicts(), conflicts::getKeyDifferences);
 		setShellStyle(getShellStyle() | SWT.RESIZE);
 	}
 
@@ -112,13 +118,18 @@ public class EDocumentKeyConflictDialog extends Dialog {
 		keepAll = button(buttons, KEEP_ALL_ID, "Keep All", Resolution.KEEP_ALL);
 		keepMine = button(buttons, KEEP_MINE_ID, "Keep Mine", Resolution.KEEP_MINE);
 		keepTheirs = button(buttons, KEEP_THEIRS_ID, "Keep Theirs", Resolution.KEEP_THEIRS);
+		combine = button(buttons, COMBINE_ID, "Combine", Resolution.COMBINE);
 
 		note = new Label(area, SWT.WRAP);
 		note.setData(EDocumentLocationDialog.CONTROL_ID, NOTE_ID);
 		GridDataFactory.fillDefaults().span(2, 1).hint(480, SWT.DEFAULT).applyTo(note);
 
 		differences = EDocumentConflictDialog.table(area, DIFFERENCES_ID, "Feature");
-		GridDataFactory.fillDefaults().span(2, 1).grab(true, true).hint(480, 120).applyTo(differences);
+		GridDataFactory.fillDefaults().grab(true, true).hint(420, 120).applyTo(differences);
+		takes = new Composite(area, SWT.NONE);
+		GridLayoutFactory.fillDefaults().applyTo(takes);
+		GridDataFactory.fillDefaults().align(SWT.FILL, SWT.BEGINNING).applyTo(takes);
+		differences.addListener(SWT.Selection, e -> enableTakes());
 
 		duplicates.addListener(SWT.Selection, e -> showSelected());
 		if (duplicates.getItemCount() > 0) {
@@ -136,7 +147,7 @@ public class EDocumentKeyConflictDialog extends Dialog {
 
 	@Override
 	protected void okPressed() {
-		document.getConflicts().resolveKeys(choices.getChoices());
+		document.getConflicts().resolveKeys(choices.getChoices(), choices.getValues());
 		super.okPressed();
 	}
 
@@ -167,16 +178,22 @@ public class EDocumentKeyConflictDialog extends Dialog {
 	}
 
 	private void refresh() {
+		showChoices();
+		showSelected();
+	}
+
+	private void showChoices() {
 		for (TableItem item : duplicates.getItems()) {
-			Resolution choice = choices.getChoice((EDocumentKeyConflict) item.getData());
+			EDocumentKeyConflict conflict = (EDocumentKeyConflict) item.getData();
+			Resolution choice = choices.getChoice(conflict);
 			item.setText(2, choice == null ? "Undecided" : switch (choice) {
 			case KEEP_ALL -> "All";
 			case KEEP_MINE -> "Mine";
 			case KEEP_THEIRS -> "Theirs";
+			case COMBINE -> choices.isIncomplete(conflict) ? "Values undecided" : "Combined";
 			});
 		}
-		getButton(IDialogConstants.OK_ID).setEnabled(!choices.getChoices().isEmpty());
-		showSelected();
+		getButton(IDialogConstants.OK_ID).setEnabled(choices.canResolve());
 	}
 
 	/** Shows what the selected duplicate's elements differ in, and what each choice would do. */
@@ -185,9 +202,13 @@ public class EDocumentKeyConflictDialog extends Dialog {
 		enable(keepAll, selected, Resolution.KEEP_ALL);
 		enable(keepMine, selected, Resolution.KEEP_MINE);
 		enable(keepTheirs, selected, Resolution.KEEP_THEIRS);
+		enable(combine, selected, Resolution.COMBINE);
 		differences.removeAll();
 		while (differences.getColumnCount() > 1) {
 			differences.getColumn(1).dispose();
+		}
+		for (Control each : takes.getChildren()) {
+			each.dispose();
 		}
 		if (selected.size() != 1) {
 			note.setText("");
@@ -199,8 +220,13 @@ public class EDocumentKeyConflictDialog extends Dialog {
 		elements.addAll(conflict.theirs());
 		for (EObject element : elements) {
 			TableColumn column = new TableColumn(differences, SWT.NONE);
-			column.setText(conflict.mine().contains(element) ? "Mine" : "Theirs");
+			column.setText(whose(conflict, element));
 			column.setWidth(160);
+		}
+		if (choices.getChoice(conflict) == Resolution.COMBINE) {
+			showCombined(conflict, elements);
+			note.getParent().layout(true, true);
+			return;
 		}
 		for (EStructuralFeature feature : differing(elements)) {
 			TableItem item = new TableItem(differences, SWT.NONE);
@@ -215,6 +241,74 @@ public class EDocumentKeyConflictDialog extends Dialog {
 		note.getParent().layout(true, true);
 	}
 
+	/** Shows the values to choose, or that are lost, when {@code conflict} is combined, with whose is taken. */
+	private void showCombined(EDocumentKeyConflict conflict, List<EObject> elements) {
+		TableColumn take = new TableColumn(differences, SWT.NONE, 1); // before the values, which may need scrolling
+		take.setText("Take");
+		take.setWidth(160);
+		for (Difference difference : choices.getDifferences(conflict)) {
+			TableItem item = new TableItem(differences, SWT.NONE);
+			item.setData(difference);
+			String name = texts.name(difference.elements().get(0), difference.feature());
+			item.setText(0, difference.key() == null ? name : name + " " + texts.text(difference.key()));
+			for (EObject element : difference.elements()) {
+				item.setText(elements.indexOf(element) + 2, texts.text(value(element, difference)));
+			}
+			showTaken(item, conflict);
+		}
+		List<EObject> combined = new ArrayList<>(conflict.getDropped(Resolution.COMBINE));
+		combined.add(conflict.getKept(Resolution.COMBINE));
+		for (EObject element : elements) {
+			if (combined.contains(element) && choices.getDifferences(conflict).stream()
+					.anyMatch(difference -> !difference.readOnly() && difference.elements().contains(element))) {
+				EDocumentConflictDialog.button(takes, TAKE_ID, "Take " + whose(conflict, element), () -> {
+					for (TableItem item : differences.getSelection()) {
+						choices.take(conflict, (Difference) item.getData(), element);
+						showTaken(item, conflict);
+					}
+					showChoices();
+				}).setData(element);
+			}
+		}
+		if (differences.getItemCount() > 0) {
+			differences.select(0);
+		}
+		enableTakes();
+	}
+
+	private void showTaken(TableItem item, EDocumentKeyConflict conflict) {
+		Difference difference = (Difference) item.getData();
+		EObject taken = choices.getValue(conflict, difference);
+		item.setText(1, difference.readOnly() ? "Can't be changed" : taken == null ? "Undecided" : whose(conflict, taken));
+	}
+
+	private void enableTakes() {
+		for (Control each : takes.getChildren()) {
+			each.setEnabled(List.of(differences.getSelection()).stream().map(item -> (Difference) item.getData())
+					.anyMatch(difference -> !difference.readOnly() && difference.elements().contains(each.getData())));
+		}
+	}
+
+	/** Mine or Theirs, with a number where there are several. */
+	private static String whose(EDocumentKeyConflict conflict, EObject element) {
+		boolean mine = conflict.mine().contains(element);
+		List<EObject> all = mine ? conflict.mine() : conflict.theirs();
+		return (mine ? "Mine" : "Theirs") + (all.size() > 1 ? " " + (all.indexOf(element) + 1) : "");
+	}
+
+	private static Object value(EObject element, Difference difference) {
+		if (!element.eClass().getEAllStructuralFeatures().contains(difference.feature())) {
+			return null;
+		}
+		Object value = element.eGet(difference.feature());
+		if (difference.key() == null) {
+			return value;
+		}
+		EStructuralFeature key = ((EReference) difference.feature()).getEReferenceType().getEStructuralFeature("key");
+		return cast(value).stream().filter(entry -> difference.key().equals(entry.eGet(key))).findFirst()
+				.map(entry -> entry.eGet(entry.eClass().getEStructuralFeature("value"))).orElse(null);
+	}
+
 	private void enable(Button button, List<EDocumentKeyConflict> selected, Resolution resolution) {
 		button.setEnabled(!selected.isEmpty() && selected.stream().allMatch(c -> choices.canChoose(c, resolution)));
 	}
@@ -223,11 +317,12 @@ public class EDocumentKeyConflictDialog extends Dialog {
 		StringJoiner text = new StringJoiner(" ");
 		boolean mine = choices.canChoose(conflict, Resolution.KEEP_MINE);
 		boolean theirs = choices.canChoose(conflict, Resolution.KEEP_THEIRS);
+		boolean combined = choices.canChoose(conflict, Resolution.COMBINE);
 		if (conflict.theirs().isEmpty()) {
 			text.add("All of them are yours.");
 		}
 		if (conflict.rejected()) {
-			text.add("They can't be committed with the same key." + (mine || theirs ? "" : " Give one another key."));
+			text.add("They can't be committed with the same key." + (mine || theirs || combined ? "" : " Give one another key."));
 		}
 		if (mine || theirs) {
 			String kept = mine && theirs ? "Keep Mine or Keep Theirs" : mine ? "Keep Mine" : "Keep Theirs";
@@ -235,6 +330,12 @@ public class EDocumentKeyConflictDialog extends Dialog {
 					? kept + " deletes the others with everything in them, and references to them go to the one kept."
 							+ " References from documents that aren't open break."
 					: kept + " takes the others out of this list. They stay in the document.");
+		}
+		if (combined) {
+			text.add(conflict.theirs().isEmpty()
+					? "Combine makes one of them: the first takes what only the others have, and they are deleted."
+					: "Combine makes one of them: theirs takes what only yours has, and yours is deleted.");
+			text.add("Where they differ, you choose whose value to take.");
 		}
 		if (mine && conflict.mine().size() > 1) {
 			text.add("Keep Mine leaves several of yours with the key.");

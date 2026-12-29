@@ -12,6 +12,7 @@ package com.humanfactor.emf.bindery.engine.cdo.tests;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -98,6 +99,8 @@ class CdoKeysTest {
 		final EClass department = type("Department");
 		final EClass person = type("Person");
 		final EAttribute name = EcoreFactory.eINSTANCE.createEAttribute();
+		final EAttribute phone = EcoreFactory.eINSTANCE.createEAttribute();
+		final EReference pets = list(person, "pets", person, true);
 		final EReference departments = list(company, "departments", department, true);
 		final EReference staff = list(department, "staff", person, true);
 		final EReference team = list(department, "team", person, false);
@@ -110,6 +113,9 @@ class CdoKeysTest {
 			name.setName("name");
 			name.setEType(EcorePackage.Literals.ESTRING);
 			person.getEStructuralFeatures().add(name);
+			phone.setName("phone");
+			phone.setEType(EcorePackage.Literals.ESTRING);
+			person.getEStructuralFeatures().add(phone);
 			head.setUpperBound(1);
 			staff.getEKeys().add(name);
 		}
@@ -285,6 +291,69 @@ class CdoKeysTest {
 		assertEquals(List.of(), conflict.theirs());
 		assertThrows(IllegalArgumentException.class,
 				() -> mine.getConflicts().resolveKeys(Map.of(conflict, Resolution.KEEP_THEIRS)));
+	}
+
+	@Test
+	void sh10_combiningGivesTheirsWhatOnlyMineHasAndUndoTakesItBack() throws Exception {
+		start(true, policy(model.staff, "conflict"));
+		EcoreUtil.setAnnotation(model.pets, EDocumentKeyPolicies.ANNOTATION, "key", "name");
+		EcoreUtil.setAnnotation(model.pets, EDocumentKeyPolicies.ANNOTATION, "key.onDuplicate", "conflict");
+		open();
+		list(staff(theirs, 0).get(1), model.pets).add(person("Rex"));
+		theirs.save(null, null);
+		assertTrue(CDOUtil.getCDOObject(mine.getRoot()).cdoView().waitForUpdate(
+				CDOServerUtil.getRepository(container, "repo").getLastCommitTimeStamp(), 10_000));
+		EObject ann = staff(mine, 0).get(0);
+		EObject bob = staff(mine, 0).get(1);
+		ann.eSet(model.name, "Bob");
+		ann.eSet(model.phone, "1");
+		list(ann, model.pets).addAll(List.of(person("Tom"), person("Rex")));
+		department(mine, 1).eSet(model.head, ann);
+		refused(mine);
+		assertEquals(List.of(), mine.getConflicts().getKeyDifferences(only(mine)));
+
+		mine.getConflicts().resolveKeys(Map.of(only(mine), Resolution.COMBINE));
+
+		assertEquals(List.of(bob), staff(mine, 0));
+		assertEquals("1", bob.eGet(model.phone));
+		assertSame(bob, department(mine, 1).eGet(model.head));
+		assertEquals(List.of("Rex", "Tom", "Rex"), pets(bob));
+		assertSame(model.pets, only(mine).reference(), "what they brought together is decided next");
+		assertEquals(List.of(list(bob, model.pets).get(2)), only(mine).mine());
+		mine.getEditingDomain().getCommandStack().undo();
+		assertEquals(List.of(ann, bob), staff(mine, 0));
+		assertEquals(List.of("Tom", "Rex"), pets(ann));
+		assertNull(bob.eGet(model.phone));
+		mine.getEditingDomain().getCommandStack().redo();
+		mine.getConflicts().resolveKeys(Map.of(only(mine), Resolution.COMBINE));
+		mine.save(null, null);
+		EObject stored = staff(engine().open(uri(), null, null), 0).get(0);
+		assertEquals("1", stored.eGet(model.phone));
+		assertEquals(List.of("Rex", "Tom"), pets(stored));
+	}
+
+	@Test
+	void sh10_combiningNeedsAChoiceWhereTheyDiffer() throws Exception {
+		start(false, policy(model.staff, "conflict"));
+		open();
+		rename(mine, 0, 0, "Bob");
+		staff(mine, 0).get(0).eSet(model.phone, "1");
+		staff(mine, 0).get(1).eSet(model.phone, "2");
+		refused(mine);
+		EDocumentKeyConflict conflict = only(mine);
+
+		assertThrows(IllegalArgumentException.class,
+				() -> mine.getConflicts().resolveKeys(Map.of(conflict, Resolution.COMBINE)));
+
+		assertEquals(List.of("Bob", "Bob"), names(mine, 0), "nothing was changed");
+		EDocumentKeyConflict.Difference phone = new EDocumentKeyConflict.Difference(model.phone, null,
+				List.of(conflict.theirs().get(0), conflict.mine().get(0)), false);
+		assertEquals(List.of(phone), mine.getConflicts().getKeyDifferences(conflict));
+		mine.getConflicts().resolveKeys(Map.of(conflict, Resolution.COMBINE),
+				Map.of(conflict, Map.of(phone, conflict.mine().get(0))));
+		mine.save(null, null);
+		assertEquals(List.of("Bob"), stored(0));
+		assertEquals("1", staff(mine, 0).get(0).eGet(model.phone));
 	}
 
 	@Test
@@ -592,7 +661,8 @@ class CdoKeysTest {
 		assertEquals(EDocumentError.DUPLICATE_KEY, e.getError());
 		assertEquals(List.of(staff(offline, 0).get(0)), only(offline).mine());
 		assertEquals(List.of("Ann", "Bob"), stored(0));
-		offline.getConflicts().resolveKeys(Map.of(only(offline), Resolution.KEEP_THEIRS));
+		assertEquals(List.of(), offline.getConflicts().getKeyDifferences(only(offline)));
+		offline.getConflicts().resolveKeys(Map.of(only(offline), Resolution.COMBINE));
 		offline.commit(null, null);
 		assertEquals(List.of("Bob"), stored(0));
 	}
@@ -726,6 +796,10 @@ class CdoKeysTest {
 
 	private List<EObject> staff(EDocument document, int department) {
 		return list(department(document, department), model.staff);
+	}
+
+	private List<Object> pets(EObject person) {
+		return list(person, model.pets).stream().map(pet -> pet.eGet(model.name)).toList();
 	}
 
 	private List<EObject> team(EDocument document, int department) {

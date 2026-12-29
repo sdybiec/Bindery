@@ -33,7 +33,8 @@ interface Case {
   duplicates?: { reference: string; owner: string | null; values: (string | null)[]; elements: string[] }[];
   keep?: { kept: string; dropped: string[]; roots?: Tree[]; refused?: boolean };
 }
-interface FeatureSpec { name: string; type: string; many?: boolean; containment?: boolean; opposite?: string }
+interface FeatureSpec { name: string; type: string; many?: boolean; containment?: boolean; opposite?: string;
+  default?: string; unsettable?: boolean; unchangeable?: boolean; derived?: boolean }
 
 const spec: { model: Record<string, FeatureSpec[]>; cases: Case[] } =
   JSON.parse(readFileSync(new URL("../../docs/spec/keys.json", import.meta.url), "utf8"));
@@ -57,11 +58,12 @@ class Company {
     const model = Object.entries(spec.model);
     model.forEach(([name]) => add(this.pack, "eClassifiers", make("EClass", { name })));
     for (const [name, features] of model) {
-      for (const { name: feature, type, many, containment } of features) {
+      for (const { name: feature, type, many, containment, default: value, unsettable, derived } of features) {
         const reference = type in spec.model;
         add(this.type(name), "eStructuralFeatures", make(reference ? "EReference" : "EAttribute", {
           name: feature, eType: reference ? this.type(type) : EcorePackage.getEClassifier(type), upperBound: many ? -1 : 1,
-          ...(containment ? { containment } : {}),
+          ...(containment ? { containment } : {}), ...(unsettable ? { unsettable } : {}), ...(derived ? { derived } : {}),
+          ...(value === undefined ? {} : { defaultValueLiteral: value }),
         }));
       }
     }
@@ -117,8 +119,13 @@ class Company {
         if (given === undefined) {
           continue;
         }
-        if (!feature.isReference) {
+        if (!feature.isReference && feature.many) {
+          (object.eGet(feature) as EList<unknown>).addAll(
+            (given as string[]).map((value) => (feature as EAttribute).eAttributeType!.createFromString(value)));
+        } else if (!feature.isReference) {
           object.eSet(feature, (feature as EAttribute).eAttributeType!.createFromString(given as string));
+        } else if ((feature as EReference).containment && !feature.many) {
+          object.eSet(feature, read(given as Tree));
         } else if ((feature as EReference).containment) {
           add(object, feature.name!, ...(given as Tree[]).map(read));
         } else if (feature.many) {
@@ -142,7 +149,10 @@ class Company {
       for (const feature of object.eClass().eAllStructuralFeatures) {
         if (object.eIsSet(feature)) {
           const value = object.eGet(feature);
-          tree[feature.name!] = !feature.isReference ? this.text(feature as EAttribute, value)
+          tree[feature.name!] = !feature.isReference && feature.many
+            ? [...value as EList<unknown>].map((each) => this.text(feature as EAttribute, each))
+            : !feature.isReference ? this.text(feature as EAttribute, value)
+            : (feature as EReference).containment && !feature.many ? this.write([value as EObject])[0]
             : (feature as EReference).containment ? this.write([...value as EList<EObject>])
             : feature.many ? [...value as EList<EObject>].map(id) : id(value as EObject);
         }

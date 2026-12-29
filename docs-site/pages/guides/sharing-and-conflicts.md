@@ -197,13 +197,25 @@ for (EDocumentKeyConflict duplicate : conflicts.getKeyConflicts()) {
 ```
 
 - `KEEP_ALL` keeps every element with the key. `KEEP_MINE` and `KEEP_THEIRS` delete the others, with everything in them, and point references to them at the one kept. Ask the user: equal keys don't prove that two elements are the same thing.
+- `COMBINE` makes one of them. Theirs takes what only mine has: values it lacks, list elements, and the objects mine contains. Mine is then deleted. Where both have a value and they differ, the user has to say whose to take ([every rule](../../../docs/spec/06-keys.md#combining)):
+
+    ```java
+    Map<EDocumentKeyConflict.Difference, EObject> values = new HashMap<>();
+    for (EDocumentKeyConflict.Difference difference : conflicts.getKeyDifferences(duplicate)) {
+        if (!difference.readOnly()) {
+            values.put(difference, chosen(difference)); // one of difference.elements(): ask the user
+        }
+    }
+    conflicts.resolveKeys(Map.of(duplicate, EDocumentKeyConflict.Resolution.COMBINE), Map.of(duplicate, values));
+    ```
+
 - Deciding is a command, so Undo takes it back, and the result stays uncommitted.
-- `theirs()` is empty when all the elements are mine. Then only `KEEP_ALL` or another key settles it.
+- `theirs()` is empty when all the elements are mine. Then `KEEP_ALL`, `COMBINE`, which keeps the first, or another key settles it.
 - Vellum, EMFStore and CDO check keys, and so does [Vellum in the browser](../browser/vellum.md#elements-with-the-same-key). On CDO, a [check in the server](../operate/cdo-server.md#business-keys) also refuses duplicates under `reject` when two users commit at the same moment.
 - Duplicates that were committed already never stop a Commit, so adding a policy locks nobody out.
 - To make a policy stricter for one application, give New and Open `EDocumentKeyPolicies.OPTION_KEY_SETTINGS`.
 
-In an Eclipse application you rarely call `resolveKeys` yourself: `EDocumentDialogs.showError(shell, failure, document)` offers Resolve..., which opens Duplicate Keys. It shows what the elements differ in, and lets the user keep all of them, mine or theirs. [06-keys.md](../../../docs/spec/06-keys.md) has every setting.
+In an Eclipse application you rarely call `resolveKeys` yourself: `EDocumentDialogs.showError(shell, failure, document)` offers Resolve..., which opens Duplicate Keys. It shows what the elements differ in, and lets the user keep all of them, mine or theirs, or combine them. [06-keys.md](../../../docs/spec/06-keys.md) has every setting.
 
 ## Out of date
 

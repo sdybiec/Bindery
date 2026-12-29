@@ -127,22 +127,43 @@ Requirement: *SH-10: Finds elements that share a business key after a merge, and
 public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAttribute> keys,
         List<Object> values, List<EObject> mine, List<EObject> theirs, boolean rejected) {
 
-    public enum Resolution { KEEP_ALL, KEEP_MINE, KEEP_THEIRS }
+    public enum Resolution { KEEP_ALL, KEEP_MINE, KEEP_THEIRS, COMBINE }
+
+    /** A feature the elements to combine have different values of. */
+    public record Difference(EStructuralFeature feature, Object key, List<EObject> elements, boolean readOnly) {}
 }
 ```
 
-`owner` is null when the scope is `document`. `rejected` says that the policy is `reject`, so a dialog can tell the user that keeping all isn't enough. `EDocumentConflicts.getKeyConflicts()` lists them and `resolveKeys(choices)` decides them.
+`owner` is null when the scope is `document`. `rejected` says that the policy is `reject`, so a dialog can tell the user that keeping all isn't enough. `EDocumentConflicts.getKeyConflicts()` lists them and `resolveKeys(choices)` decides them. To combine elements that differ, `getKeyDifferences(conflict)` says in what, and `resolveKeys(choices, values)` takes the element whose value to take for each.
 
 | Choice | What it does |
 | --- | --- |
 | Keep all | Keeps every element. Under `reject`, one of them must be given a different key before the commit. |
 | Keep mine | Deletes theirs, and points references to it at mine |
 | Keep theirs | Deletes mine, and points references to it at theirs |
+| Combine | Gives theirs what only mine has, then does as Keep theirs |
 
-- **Combine, later.** A fourth choice would keep theirs, fill its unset features from mine, add mine's list elements, and show features set differently like any conflict (SH-09).
 - **Never automatic.** Equal keys don't prove that two elements are the same thing. Two employees can both be named Ann Lee.
 - **The survivor keeps its ID,** so its history and references from other documents still work. The other element's ID is gone, and references to it from documents that aren't open break. The dialog says so.
 - **After a decision,** the changes stay uncommitted, as with SH-09. Unlike there, it is a command, so Undo takes it back.
+
+### Combining
+
+Theirs is kept, with its ID. When all the elements are mine, the first of them in the list is kept. The others of mine are combined into it: the kept one takes what only they have, references to them go to it, and they are deleted.
+
+- **Single values.** A feature that is set on only one of them keeps that value, without asking. Whether it is set is EMF's `eIsSet`: a value equal to the default is unset, unless the feature is unsettable and was set.
+- **Values that differ** are the user's to choose. Each is a `Difference` with one element for each different value, the kept one first. Attributes are compared by value, references by their target, and contained objects by their content. Nothing is chosen in advance: `resolveKeys` throws `IllegalArgumentException`, and changes nothing, while one is undecided.
+- **Lists** are joined. The kept one's elements come first, then those only the others have, in their order. A value that both lists have isn't added again; one that a list has twice stays twice. Nothing is asked.
+- **Contained objects** move to the kept one, with their IDs and the references to them. When two of them share a key and their list has a policy that says `conflict` or `reject`, they are a duplicate of their own, which `getKeyConflicts()` lists next.
+- **A single contained object** that isn't taken is deleted, and references to it go to the one taken.
+- **Maps** are joined by key. Two entries with one key and different values are a `Difference`, whose `key` says which.
+- **Feature maps** are joined as lists are, entry by entry.
+- **The keys** are the kept one's.
+- **What can't be changed** stays as the kept one has it: a stored feature that isn't changeable, an ID attribute, and a feature its class doesn't have. If another element's value is lost that way, it is a `Difference` with `readOnly`, so that the user sees it. There is nothing to choose.
+- **Derived and transient features** are left out, because they are computed again or aren't stored.
+- **References between the elements** say nothing once they are one, so they are dropped. An element's reference to itself becomes the kept one's to itself.
+- **Only a list that contains its elements** can have them combined. In one that only refers to them, combining would delete an element from another list. Combining is also refused where the kept one is inside one that would be deleted.
+- **It is one command,** with the other choices of the same `resolveKeys`, so Undo takes it all back.
 
 **Errors.** After Update, duplicates under `conflict` or `reject` count toward EDOC-702, Merge needed. A commit refused by the policy has a code of its own:
 
@@ -155,7 +176,7 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 - **Validation.** EMF reports every `eKeys` duplicate as an error, even when the policy says `warn` or `allow`. An application that shows the policy's result should show it in place of EMF's, not beside it. Vernacular's validation does this for every reference that has a key policy.
 - **Earlier warnings.** A form or new-object wizard can check a key as it is typed, before there is a conflict to resolve.
 - **Editing the policy.** The annotation is part of the metamodel, so Vernacular's validation rules editor is a natural place for it.
-- **The browser.** `web/` has the same policy and check in TypeScript ([05-browser.md](05-browser.md), Business keys), and `web-vellum/` the conflicts. [keys.json](keys.json) holds one set of examples, each a model's settings and a document with the expected policies, problems, duplicates, and document after keeping one. The Java and the TypeScript tests both run all of it, so a new rule gets its example there.
+- **The browser.** `web/` has the same policy and check in TypeScript ([05-browser.md](05-browser.md), Business keys), and `web-vellum/` the conflicts. [keys.json](keys.json) holds one set of examples, each a model's settings and a document with the expected policies, problems, duplicates, and document after keeping one or combining them. The Java and the TypeScript tests both run all of it, so a new rule gets its example there.
 
 ## Costs
 
@@ -171,14 +192,17 @@ public record EDocumentKeyConflict(EReference reference, EObject owner, List<EAt
 4. Bindery gets the policy and the check, then `EDocumentKeyConflict`, with SH-10 and EDOC-708, on the Vellum engine, and the dialog that decides them; then the EMFStore engine. *Done.*
 5. Check keys on CDO, on the client and in the repository. *Done.*
 6. Vernacular on the desktop: validation by the key policy, checks in forms and wizards, key conflicts in the conflict dialog, and the policy in the workbench.
-7. The browser packages: the policy and the check, then the conflicts on the Vellum engine. *Done.* Then Vernacular in the browser. Reading and writing files whose references use keys needs step 1 on npm; the rest doesn't.
+7. The browser packages: the policy and the check, then the conflicts on the Vellum engine. *Done.* Then Vernacular in the browser. Combine is still to come there. Reading and writing files whose references use keys needs step 1 on npm; the rest doesn't.
 
 ## Decisions
 
 1. **A duplicate is a warning** unless the model or the project says otherwise. Existing models declare `eKeys` without expecting it to stop anyone.
 2. **A project may loosen the metamodel's rule** as well as tighten it, for a team that uses a model it doesn't own.
 3. **The annotation is the one Vellum already reads,** `http://humanfactor.com/emf/conflict`, so there is only one to learn.
-4. **Combine comes later.** Keep mine and Keep theirs cover the simple cases, and Combine needs the conflict dialog again for each value that differs.
+4. **Combine came later** than the other three, because it needs a choice for each value that differs. Three points were settled for it:
+   - A value counts as missing when EMF says it isn't set.
+   - A value that can't be changed stays as it is, and the user is shown what is lost.
+   - Elements of a list that only refers to them can't be combined.
 5. **Keyed paths are written as EMF writes them,** so desktop and browser files stay the same. They break when a key changes; a document whose elements have IDs avoids them.
 
 ## To settle while building

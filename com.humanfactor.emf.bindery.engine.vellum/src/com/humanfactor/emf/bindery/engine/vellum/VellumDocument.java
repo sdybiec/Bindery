@@ -1281,7 +1281,14 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 		}
 
 		@Override
-		public void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices) {
+		public List<EDocumentKeyConflict.Difference> getKeyDifferences(EDocumentKeyConflict conflict) {
+			return keyConflicts().stream().filter(found -> found.conflict().equals(conflict)).findFirst()
+					.map(VellumKeys.Found::differences).orElse(List.of());
+		}
+
+		@Override
+		public void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices,
+				Map<EDocumentKeyConflict, ? extends Map<EDocumentKeyConflict.Difference, EObject>> values) {
 			Map<VellumKeys.Found, EDocumentKeyConflict.Resolution> chosen = new LinkedHashMap<>();
 			for (VellumKeys.Found found : keyConflicts()) {
 				EDocumentKeyConflict.Resolution choice = choices.get(found.conflict());
@@ -1295,20 +1302,17 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 				if (each.getValue() == EDocumentKeyConflict.Resolution.KEEP_ALL) {
 					continue;
 				}
-				if (conflict.theirs().isEmpty()) {
-					throw new IllegalArgumentException("All the elements with this key are mine");
-				}
-				boolean mine = each.getValue() == EDocumentKeyConflict.Resolution.KEEP_MINE;
-				EObject kept = (mine ? conflict.mine() : conflict.theirs()).get(0);
-				List<EObject> dropped = mine ? conflict.theirs() : conflict.mine();
-				if (conflict.reference().isContainment() && EcoreUtil.isAncestor(dropped, kept)) {
-					throw new IllegalArgumentException("The element to keep is in one that would be deleted");
-				}
+				Map<EDocumentKeyConflict.Difference, EObject> decided = values.containsKey(conflict) ? values.get(conflict)
+						: Map.of();
+				conflict.check(each.getValue(), each.getValue() == EDocumentKeyConflict.Resolution.COMBINE
+						? each.getKey().differences() : List.of(), decided);
+				EObject kept = conflict.getKept(each.getValue());
+				List<EObject> dropped = conflict.getDropped(each.getValue());
 				changes.add(() -> {
 					// Another choice may have deleted some of them, or something they were in.
 					List<EObject> left = dropped.stream().filter(e -> e.eResource() == handle.resource()).toList();
 					if (kept.eResource() == handle.resource()) {
-						each.getKey().duplicate().keep(kept, left, handle.resource().getContents());
+						each.getKey().settle(each.getValue(), kept, left, decided, handle.resource().getContents());
 					}
 				});
 			}

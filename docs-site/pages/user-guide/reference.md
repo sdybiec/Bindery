@@ -30,7 +30,7 @@ More: the specification's [icon set](../../../docs/spec/04-icons.md); [Errors an
 | --- | --- |
 | **101 / 102 / 104** | Missing document, invalid URI or unsupported scheme. Check the address, then confirm its engine is installed and configured. |
 | **103 / 105** | Existing target: use a new name or explicitly replace. Already open: Open gives you the open document and its editor; New or Save On... to an open address fails, so close that document or choose another address. |
-| **106 / 107** | CDO branch not found, or a branch of that name exists. Choose another branch or name. |
+| **106 / 107** | Branch not found, or a branch of that name exists. Choose another branch or name. |
 | **108 / 109** | No local copy: check it out while connected. CDO offline unavailable: ask the administrator for the required setup, or open online. |
 | **110 / 111** | Deleting a stored document: confirm that it goes for everyone. Not deleted: the server refused; on CDO, first remove the references other documents have to it. |
 | **201–204 / 206** | Install the metamodel, review the upgrade, diagnose the migration failure, or update the application for a newer model. For 206, open your copy read-only and use Save As... to keep the changes. |

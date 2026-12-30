@@ -309,4 +309,37 @@ class VellumChangeNotificationTest {
 		assertTrue(within(sentinel::isOutOfDate), "the version was announced");
 		assertEquals(0, heard.get(), "but not to the closed document");
 	}
+
+	@Test
+	void on06_onlyCommitsToTheBranchItIsOnMakeADocumentOutOfDate() throws Exception {
+		VellumDocument mine = (VellumDocument) engine.create(uri(), tracker("Orders", "One"), signedIn(), null);
+		mine.getBranches().createBranch("draft", null, null);
+		mine.getBranches().switchTo("draft", null);
+		AtomicInteger heard = serverChanges(mine);
+		VellumDocument theirs = (VellumDocument) other.open(uri(), signedIn(), null);
+		VellumDocumentEngine third = new VellumDocumentEngine(() -> engines, VellumDocumentEngine.HTTP,
+				() -> dir.resolve("third"));
+		try {
+			VellumDocument sentinel = (VellumDocument) third.open(uri(), signedIn(), null);
+			add(theirs, issue("Trunk"));
+			theirs.commit(null, null);
+			assertTrue(within(sentinel::isOutOfDate), "trunk's version was announced");
+			Thread.sleep(200); // the server sends it to each client in turn
+			assertFalse(mine.isOutOfDate());
+		} finally {
+			third.dispose();
+		}
+		theirs.getBranches().switchTo("draft", null);
+		add(theirs, issue("Draft"));
+		theirs.commit(null, null);
+
+		assertTrue(within(mine::isOutOfDate));
+		assertHeard(1, heard, "of the draft's version");
+		mine.update(null, null);
+		assertFalse(mine.isOutOfDate());
+		assertEquals(List.of("One", "Draft"), titles(mine));
+
+		mine.getBranches().switchTo("trunk", null);
+		assertEquals(List.of("One", "Trunk"), titles(mine), "a copy without changes is brought up to date, as on Open");
+	}
 }

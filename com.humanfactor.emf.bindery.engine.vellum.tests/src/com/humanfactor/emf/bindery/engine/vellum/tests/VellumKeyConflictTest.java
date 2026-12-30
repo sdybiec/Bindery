@@ -174,6 +174,40 @@ class VellumKeyConflictTest {
 	}
 
 	@Test
+	void on06_aBranchMergeAsksAboutTheKeysBothBranchesGave() throws Exception {
+		theirs.getBranches().createBranch("draft", null, null);
+		theirs.getBranches().switchTo("draft", null);
+		EObject drafts = person("Eve");
+		drafts.eSet(PHONE, "555");
+		add(theirs, 0, drafts);
+		commit(theirs);
+		openMine(OnDuplicate.CONFLICT);
+		EObject eve = person("Eve");
+		add(mine, 0, eve);
+		commit(mine); // committed on trunk already, and still mine
+
+		assertEquals(EDocumentError.MERGE_NEEDED,
+				error(assertThrows(EDocumentException.class, () -> mine.getBranches().merge("draft", null))));
+		EDocumentKeyConflict conflict = mine.getConflicts().getKeyConflicts().get(0);
+		assertEquals(List.of(eve), conflict.mine());
+		assertEquals(1, conflict.theirs().size(), "the draft's, though it isn't committed on trunk");
+		assertEquals(EDocumentError.DUPLICATE_KEY,
+				error(assertThrows(EDocumentException.class, () -> commit(mine))));
+
+		mine.close(EDocument.UnsavedChanges.SAVE, null, null);
+		openMine(OnDuplicate.CONFLICT);
+		assertThrows(EDocumentException.class, () -> commit(mine));
+		conflict = mine.getConflicts().getKeyConflicts().get(0);
+		assertEquals(1, conflict.mine().size());
+		assertEquals("555", conflict.theirs().get(0).eGet(PHONE), "after a Close and an Open too");
+		decide(conflict, Resolution.KEEP_MINE);
+		commit(mine);
+		assertEquals(3, staff(mine, 0).size());
+		assertNull(staff(mine, 0).get(2).eGet(PHONE), "mine stayed");
+		assertTrue(mine.getHistory().getCommits(null).get(0).isMerge());
+	}
+
+	@Test
 	void sh10_theRenamedPersonIsMineWhicheverComesFirst() throws Exception {
 		openMine(OnDuplicate.CONFLICT);
 		set(theirs, staff(theirs, 0).get(0), FIRST, "Eve");

@@ -84,7 +84,7 @@ The local workspace is in the engine bundle's data area by default, one folder p
 - **Different history.** A local copy opened offline is checked against the server's history by the first Commit, Update or Sync. A copy from another history fails with EDOC-705, sends nothing and keeps its changes. With the server reachable, Open checks first: if the copy has saved changes that weren't committed, Open itself fails with EDOC-705 and leaves the copy as it was. To get at those changes, open the document without a connection to the server and use Save On.... Checkout replaces the copy, after asking.
 - **Deleted project.** If the project was deleted from the server, a local copy with saved changes that weren't committed still opens, and Save On... keeps them elsewhere. Commit, Update and Sync fail with EDOC-101 and send nothing. Without such changes, Open fails with EDOC-101.
 
-Vellum doesn't offer element locks, branches or server queries through Bindery: `getLocks`, `getBranches` and `getQueries` return null. The server keeps every version, which `getHistory` offers (see History below); a shared document reports `EDocumentFeature.VERSION_HISTORY` in `getFeatures()`, so Save On... to another engine asks before leaving that history behind (EDOC-801).
+Vellum doesn't offer element locks or server queries through Bindery: `getLocks` and `getQueries` return null. It has branches (see Branches below). The server keeps every version, which `getHistory` offers (see History below); a shared document reports `EDocumentFeature.VERSION_HISTORY` in `getFeatures()`, so Save On... to another engine asks before leaving that history behind (EDOC-801).
 
 ## History
 
@@ -110,7 +110,7 @@ if (history != null) {
 }
 ```
 
-The history follows `trunk`, the branch every project Bindery creates is on.
+The history follows the branch the document is on. A commit that merged another branch says so: `EDocumentCommit.isMerge()`.
 
 ### Versions from before a migration
 
@@ -119,6 +119,30 @@ After an operator migrates a project to a newer version of its metamodel, the ve
 - A failed upgrade fails `open` with [EDOC-203](../reference/errors.md#edoc-203), a version newer than your upgraders know with [EDOC-204](../reference/errors.md#edoc-204), and cancelling the upgrade's progress with EDOC-202.
 - With no upgrader for that version, the version opens as stored if its metamodel is installed, and fails with [EDOC-201](../reference/errors.md#edoc-201) if not.
 - A version the server recorded no metamodel for is read with the document's own, unless the project was migrated since; then `open` fails with [EDOC-301](../reference/errors.md#edoc-301). That happens only for a project migrated on a server older than Vellum 1.3.0: later ones record the metamodel they migrate from.
+
+## Branches
+
+A project's branches (ON-06) let people work apart and merge later. Every project starts with `trunk`. `getBranches()` returns an `EDocumentBranches`, or null for a document that isn't shared, and `EDocument.OPTION_BRANCH` opens a project on another branch.
+
+<!-- source: com.humanfactor.emf.bindery.engine.vellum.tests/src/com/humanfactor/emf/bindery/engine/vellum/tests/VellumBranchesTest.java#vellum-branches -->
+```java
+EDocumentBranches branches = vellumDocument.getBranches();
+if (branches != null) {
+    branches.switchTo(branches.createBranch("draft", null, monitor), monitor);
+    edit(vellumDocument); // and commit, any number of times
+    vellumDocument.commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Draft"), monitor);
+
+    branches.switchTo("trunk", monitor);
+    branches.merge("draft", monitor); // fails with EDOC-702 if there are conflicts to resolve
+    vellumDocument.commit(Map.of(EDocument.OPTION_COMMIT_COMMENT, "Merge the draft"), monitor);
+}
+```
+
+- **Each branch has its own local copy**, with its own uncommitted changes. `switchTo` saves the document and leaves its changes on the branch they were made on, so you needn't ask the user about them (`isKeptPerBranch()` is true). A branch the document has been on opens without the server.
+- **A new branch** starts at the version the local copy is based on, or at a past commit you pass. Uncommitted changes aren't in it.
+- **A merge** brings in what the other branch did since the two last met, as uncommitted changes. If both changed the same value, nothing is merged and `merge` fails with EDOC-702; show the conflicts as you do for Update, and `resolve` merges. Duplicate keys are asked about in the same way.
+- **Commit the merge**, even if it changed nothing: the commit records it, so that the next merge brings only what is newer. Until then, merging a third branch fails with EDOC-709.
+- **After a switch** the document has another root resource, as after Save As..., so set your viewers' input again when listeners hear `updated`.
 
 ## Attachments
 
@@ -156,6 +180,8 @@ The editor tab shows the Vellum engine icon with the Pending commit, Conflict an
 | --- | --- |
 | [EDOC-101](../reference/errors.md#edoc-101) | No such project on the server, or a model segment that isn't the project ID |
 | [EDOC-102](../reference/errors.md#edoc-102) | Save As... to another server's URI |
+| [EDOC-106](../reference/errors.md#edoc-106) | A branch the project doesn't have |
+| [EDOC-107](../reference/errors.md#edoc-107) | Creating a branch whose name is taken |
 | [EDOC-108](../reference/errors.md#edoc-108) | Open with checking out on Open off, and no local copy |
 | [EDOC-201](../reference/errors.md#edoc-201) | The project's metamodel isn't installed |
 | [EDOC-206](../reference/errors.md#edoc-206) | The project was upgraded on the server, and the local copy's uncommitted changes can't be carried across |
@@ -165,11 +191,12 @@ The editor tab shows the Vellum engine icon with the Pending commit, Conflict an
 | [EDOC-601](../reference/errors.md#edoc-601) | The server can't be reached |
 | [EDOC-603](../reference/errors.md#edoc-603) | The server didn't answer in time |
 | [EDOC-604](../reference/errors.md#edoc-604) | The project is closed for maintenance, such as an upgrade. Update still works; commit later |
-| [EDOC-702](../reference/errors.md#edoc-702) | Update or Sync found conflicts to resolve |
+| [EDOC-702](../reference/errors.md#edoc-702) | Update, Sync or a branch merge found conflicts to resolve |
 | [EDOC-703](../reference/errors.md#edoc-703) | Commit from a copy behind the server |
 | [EDOC-705](../reference/errors.md#edoc-705) | The local copy isn't a copy of what the server holds |
 | [EDOC-706](../reference/errors.md#edoc-706) | Commit, Update or Sync of a document that isn't shared yet |
 | [EDOC-708](../reference/errors.md#edoc-708) | Commit or Sync would send a duplicate key that the key policy doesn't let through |
+| [EDOC-709](../reference/errors.md#edoc-709) | Merging a third branch before the last merge is committed |
 | [EDOC-804](../reference/errors.md#edoc-804) | The document links to documents outside its project, and nothing said to leave the links out |
 
 ## See also

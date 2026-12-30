@@ -73,6 +73,7 @@ import com.humanfactor.emf.repository.merge.AbortOnHardConflictPolicy;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.security.AccessDeniedException;
 import com.humanfactor.emf.repository.security.AuthenticationException;
+import com.humanfactor.emf.repository.transport.VersionSummary;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.upgrade.MigrationCancelledException;
@@ -285,7 +286,8 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	 * already there (EDOC-103).
 	 *
 	 * @throws EDocumentException EDOC-102 if {@code uri} is not a Vellum document address; EDOC-101 if its model
-	 *                            segment isn't the project ID; EDOC-103 if replacing was cancelled; EDOC-501,
+	 *                            segment isn't the project ID; EDOC-106 if {@link EDocument#OPTION_BRANCH} names
+	 *                            another branch than the first, the only one a new project has; EDOC-103 if replacing was cancelled; EDOC-501,
 	 *                            EDOC-502, EDOC-601 or EDOC-603 if the server can't be used; EDOC-401 otherwise
 	 */
 	@Override
@@ -294,10 +296,13 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		if (root == null) {
 			throw new IllegalArgumentException("A new document needs a root element");
 		}
-		VellumAddress address = checkAddress(uri);
+		VellumAddress address = checkAddress(uri, options);
 		VellumDocument open = openDocuments.get(address.toURI());
 		if (open != null) {
 			throw new IllegalStateException("The document is open: " + address.toURI());
+		}
+		if (!address.isDefaultBranch()) {
+			throw branchNotFound(address).toException(); // a new project has only the branch it starts with
 		}
 		EObject stored = new EDocumentLinks(getEngines(), EDocumentLinks.SINGLE_DOCUMENT, root, options)
 				.copy(diagnostic(EDocumentError.LINKED_DOCUMENTS, uri)).root();
@@ -327,7 +332,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 					// The project is gone from the server, but its local copy holds changes the server never got.
 					EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
 				}
-				handle = server.workspace(metamodel.getNsURI()).share(address.project(), seed(root), metamodel,
+				handle = server.workspace(address, metamodel.getNsURI()).share(address.project(), seed(root), metamodel,
 						"Created by Bindery");
 			}
 		} catch (EDocumentException e) {
@@ -362,7 +367,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		EPackage metamodel = root.eClass().getEPackage();
 		EmfWorkspaceProject handle;
 		try {
-			handle = server(address, options).workspace(metamodel.getNsURI()).createLocal(address.project(), seed(root),
+			handle = server(address, options).workspace(address, metamodel.getNsURI()).createLocal(address.project(), seed(root),
 					metamodel);
 		} catch (RuntimeException e) {
 			throw failure(e, address, EDocumentError.SAVE_FAILED, "write");
@@ -398,8 +403,12 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	 * <p>
 	 * When checking out on Open is off ({@link #OPTION_CHECKOUT_ON_OPEN}), a model with no local copy fails with
 	 * EDOC-108; {@link #checkout} checks it out.
+	 * <p>
+	 * {@link EDocument#OPTION_BRANCH} opens the project on another branch than its first (ON-06), which has a local copy
+	 * of its own.
 	 *
-	 * @throws EDocumentException EDOC-102 or EDOC-101 for an address the engine can't open; EDOC-108 if there is no
+	 * @throws EDocumentException EDOC-102 or EDOC-101 for an address the engine can't open; EDOC-106 if the project has
+	 *                            no such branch; EDOC-108 if there is no
 	 *                            local copy and checking out on Open is off; EDOC-101 if the server has no such
 	 *                            project; EDOC-201 if its metamodel isn't installed; EDOC-302 if it has no root
 	 *                            element; EDOC-501, EDOC-502, EDOC-601 or EDOC-603 if the server can't be used and
@@ -410,11 +419,20 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	 */
 	@Override
 	public synchronized EDocument open(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
-		VellumAddress address = checkAddress(uri);
+		VellumAddress address = checkAddress(uri, options);
 		VellumDocument open = openDocuments.get(address.toURI());
 		if (open != null) {
 			return open;
 		}
+		VellumDocument document = load(address, options, monitor);
+		opened(document);
+		return document;
+	}
+
+	/** Open without registering the document, for Open and for switching to another branch (ON-06). */
+	synchronized VellumDocument load(VellumAddress address, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
+		URI uri = address.toURI();
 		boolean readOnly = options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
 		Optional<VellumWorkspace.Kept> kept;
 		try {
@@ -463,7 +481,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			}
 			EmfWorkspaceProject handle;
 			try {
-				Resumed resumed = server.workspace(nsURI).resume(address.project(), metamodel, kept.get().copy());
+				Resumed resumed = server.workspace(address, nsURI).resume(address.project(), metamodel, kept.get().copy());
 				handle = resumed.project();
 				if (!resumed.fromTheKeptCopy() && workspace().hasUncommitted(address)) {
 					// Vellum checked the project out instead. Showing that would hide the copy's saved changes, and
@@ -477,13 +495,13 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 				}
 				// The project was deleted from the server, but the copy holds changes it never got: show them.
 				try {
-					handle = server.workspace(nsURI).openKept(address.project(), metamodel, kept.get().copy());
+					handle = server.workspace(address, nsURI).openKept(address.project(), metamodel, kept.get().copy());
 				} catch (RuntimeException unusable) {
 					throw diagnostic(EDocumentError.UNREADABLE, uri).value("detail", String.valueOf(unusable.getMessage()))
 							.cause(unusable).toException();
 				}
 			}
-			return opened(address, handle, nsURI, options, readOnly || upgrade != null, false, upgrade, monitor);
+			return document(address, handle, nsURI, options, readOnly || upgrade != null, false, upgrade, monitor);
 		}
 		if (!flag(options, OPTION_CHECKOUT_ON_OPEN, checkoutOnOpen)) {
 			throw diagnostic(EDocumentError.NO_LOCAL_COPY, uri).value("server", address.server()).toException();
@@ -504,7 +522,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		}
 		String now;
 		try {
-			now = signIn(address, options).client.metamodelOf(address.project());
+			now = metamodelOf(signIn(address, options), address);
 		} catch (EDocumentException e) {
 			if (e.getError() != EDocumentError.SERVER_UNREACHABLE && e.getError() != EDocumentError.TIMED_OUT) {
 				throw e; // as Open fails when it signs in to resume the copy
@@ -545,7 +563,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		}
 		EPackage from = sourcePackage(upgrade, address);
 		EPackage to = metamodel(now, address);
-		CarriedAcross carried = signIn(address, options).workspace(now).carryAcrossUpgrade(address.project(), from, to,
+		CarriedAcross carried = signIn(address, options).workspace(address, now).carryAcrossUpgrade(address.project(), from, to,
 				kept.copy(), state -> upgraded(state, upgrade, from, to, address, monitor),
 				new AbortOnHardConflictPolicy());
 		if (!carried.withoutEffect().isEmpty()) {
@@ -554,7 +572,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			throw new NotCarriedException("it has no place for your changes to " + lost
 					+ (lost == 1 ? " element" : " elements"));
 		}
-		return opened(address, carried.project(), now, options, false, true);
+		return document(address, carried.project(), now, options, false, true);
 	}
 
 	/** {@code state} upgraded as the server's {@code CambiumMigrationStrategy} does it, so that the two agree. */
@@ -648,7 +666,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 	 */
 	public synchronized EDocument checkout(URI uri, Map<String, ?> options, Monitor monitor)
 			throws EDocumentException {
-		VellumAddress address = checkAddress(uri);
+		VellumAddress address = checkAddress(uri, options);
 		if (openDocuments.containsKey(address.toURI())) {
 			throw new IllegalStateException("The document is open: " + address.toURI());
 		}
@@ -656,7 +674,9 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			EDocumentWarningHandler.confirm(options, diagnostic(EDocumentError.ALREADY_EXISTS, uri).build());
 		}
 		boolean readOnly = options != null && Boolean.TRUE.equals(options.get(EDocument.OPTION_READ_ONLY));
-		return checkOut(address, options, readOnly, monitor);
+		VellumDocument document = checkOut(address, options, readOnly, monitor);
+		opened(document);
+		return document;
 	}
 
 	private VellumDocument checkOut(VellumAddress address, Map<String, ?> options, boolean readOnly, Monitor monitor)
@@ -668,7 +688,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			if (!server.client.listProjects().contains(address.project())) {
 				throw diagnostic(EDocumentError.NOT_FOUND, uri).toException();
 			}
-			nsURI = server.client.metamodelOf(address.project());
+			nsURI = metamodelOf(server, address);
 		} catch (EDocumentException e) {
 			throw e;
 		} catch (RuntimeException e) {
@@ -682,21 +702,34 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		EPackage metamodel = upgrade == null ? metamodel(nsURI, address) : sourcePackage(upgrade, address);
 		EmfWorkspaceProject handle;
 		try {
-			handle = server.workspace(nsURI).checkout(address.project(), metamodel);
+			handle = server.workspace(address, nsURI).checkout(address.project(), metamodel);
 		} catch (RuntimeException e) {
 			throw failure(e, address, EDocumentError.UNREADABLE, "read");
 		}
 		// An upgraded copy is read-only and keeps no local copy: the stored version is the server's to migrate.
 		boolean shown = readOnly || upgrade != null;
-		return opened(address, handle, nsURI, options, shown, !shown, upgrade, monitor);
+		return document(address, handle, nsURI, options, shown, !shown, upgrade, monitor);
 	}
 
-	private VellumDocument opened(VellumAddress address, EmfWorkspaceProject handle, String nsURI,
+	/** @return the metamodel of {@code address}'s branch as it is on the server, or null if it records none */
+	private static String metamodelOf(Server server, VellumAddress address) {
+		if (!address.isDefaultBranch()) {
+			// An operator can migrate one branch, and a branch may start before the project was migrated.
+			List<VersionSummary> versions = server.client.history(address.project(), address.branch());
+			String metamodel = versions.isEmpty() ? null : versions.get(versions.size() - 1).metamodel();
+			if (metamodel != null) {
+				return metamodel;
+			}
+		}
+		return server.client.metamodelOf(address.project());
+	}
+
+	private VellumDocument document(VellumAddress address, EmfWorkspaceProject handle, String nsURI,
 			Map<String, ?> options, boolean readOnly, boolean keep) throws EDocumentException {
-		return opened(address, handle, nsURI, options, readOnly, keep, null, null);
+		return document(address, handle, nsURI, options, readOnly, keep, null, null);
 	}
 
-	private VellumDocument opened(VellumAddress address, EmfWorkspaceProject handle, String nsURI,
+	private VellumDocument document(VellumAddress address, EmfWorkspaceProject handle, String nsURI,
 			Map<String, ?> options, boolean readOnly, boolean keep, XmiUpgrading.Upgrade upgrade, Monitor monitor)
 			throws EDocumentException {
 		VellumDocument document = new VellumDocument(this, address, handle, nsURI, options, readOnly);
@@ -714,7 +747,6 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			document.dispose();
 			throw e;
 		}
-		opened(document);
 		return document;
 	}
 
@@ -901,6 +933,17 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		return address;
 	}
 
+	/** @return the address {@code uri} names, on the branch {@link EDocument#OPTION_BRANCH} names (ON-06) */
+	private VellumAddress checkAddress(URI uri, Map<String, ?> options) throws EDocumentException {
+		VellumAddress address = checkAddress(uri);
+		Object branch = options == null ? null : options.get(EDocument.OPTION_BRANCH);
+		return branch instanceof String name && !name.isEmpty() ? address.onBranch(name) : address;
+	}
+
+	EDocumentDiagnostic.Builder branchNotFound(VellumAddress address) {
+		return diagnostic(EDocumentError.BRANCH_NOT_FOUND, address.toURI()).value("branch", address.branch());
+	}
+
 	EDocumentDiagnostic.Builder diagnostic(EDocumentError error, URI uri) {
 		return EDocumentDiagnostic.of(error).document(uri, getDisplayName(uri)).engine(ID);
 	}
@@ -988,7 +1031,7 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 
 	/** Replaces an existing project's content with a copy of {@code root}, committed as its next version. */
 	private EmfWorkspaceProject replace(Server server, VellumAddress address, EObject root, EPackage metamodel) {
-		EmfWorkspaceProject handle = server.workspace(metamodel.getNsURI()).checkout(address.project(), metamodel);
+		EmfWorkspaceProject handle = server.workspace(address, metamodel.getNsURI()).checkout(address.project(), metamodel);
 		try {
 			handle.edit(resource -> {
 				resource.getContents().clear();
@@ -1017,18 +1060,18 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		}
 
 		/**
-		 * @return an EMF workspace on this server that declares {@code nsURI} as the metamodel: a share records it
+		 * @return an EMF workspace on this server and {@code address}'s branch that declares {@code nsURI} as the metamodel: a share records it
 		 *         with the project, and every commit carries it, so the server refuses a commit from another
 		 *         metamodel (02-engines.md, Vellum engine, Metamodel)
 		 */
-		EmfWorkspace workspace(String nsURI) {
+		EmfWorkspace workspace(VellumAddress address, String nsURI) {
 			// Vellum records the client ID as each version's author; Bindery's is the user name it signed in with,
 			// which the history then shows as the commit's user (ON-06).
 			String user;
 			synchronized (VellumDocumentEngine.this) {
 				user = lastUsers.get(name);
 			}
-			ServerConnection connection = ServerConnection.http(client);
+			ServerConnection connection = ServerConnection.http(client).onBranch(address.branch());
 			EmfWorkspace workspace = user == null ? EmfWorkspace.of(connection)
 					: EmfWorkspace.of(connection, user, Clock.systemUTC());
 			// The key policy says what a duplicate key means (SH-10), and VellumKeys checks it after the merge: Vellum
@@ -1130,6 +1173,9 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		if (isMissing(e, address)) {
 			return diagnostic(EDocumentError.NOT_FOUND, uri).cause(e).toException();
 		}
+		if (isBranchMissing(e, address)) {
+			return branchNotFound(address).cause(e).toException();
+		}
 		return otherFailure(e, address, otherwise);
 	}
 
@@ -1188,6 +1234,23 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof IllegalArgumentException) {
 				return isGone(address);
+			}
+		}
+		return false;
+	}
+
+	/** @return whether {@code e} may say that the project has no such branch, and it hasn't (ON-06) */
+	private boolean isBranchMissing(Throwable e, VellumAddress address) {
+		if (address.isDefaultBranch() || !address.isProject()) {
+			return false;
+		}
+		for (Throwable t = e; t != null; t = t.getCause()) {
+			if (t instanceof IllegalArgumentException) {
+				try {
+					return !server(address, null).client.branches(address.project()).contains(address.branch());
+				} catch (RuntimeException cannotSay) {
+					return false;
+				}
 			}
 		}
 		return false;

@@ -19,13 +19,25 @@ import java.util.Objects;
  * @param time    when it was committed
  * @param user    the user ID that committed it, or "" if it had none
  * @param comment its comment ({@link EDocument#OPTION_COMMIT_COMMENT}), or "" if it had none
+ * @param mergedFrom identifies the state of another branch that the commit merged ({@link EDocumentBranches#merge}), as
+ *                {@code id} identifies a commit, or null if it merged none
  */
-public record EDocumentCommit(String id, Instant time, String user, String comment) {
+public record EDocumentCommit(String id, Instant time, String user, String comment, String mergedFrom) {
 
 	public EDocumentCommit {
 		Objects.requireNonNull(id, "id");
 		Objects.requireNonNull(time, "time");
 		user = user == null ? "" : user;
 		comment = comment == null ? "" : comment;
+	}
+
+	/** A commit that merged nothing. */
+	public EDocumentCommit(String id, Instant time, String user, String comment) {
+		this(id, time, user, comment, null);
+	}
+
+	/** @return whether the commit merged another branch */
+	public boolean isMerge() {
+		return mergedFrom != null;
 	}
 }

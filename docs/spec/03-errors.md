@@ -23,8 +23,8 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-103 | Already exists | Warning | All | A document already exists at {uri}. | Replace it, or choose another name |
 | EDOC-104 | No engine for scheme | Error | All | No persistence engine is configured for {scheme} addresses. | Install or configure the engine |
 | EDOC-105 | Already open | Info | All | {uri} is already open. | Switch to the open editor |
-| EDOC-106 | Branch not found | Error | CDO | Branch {branch} of {uri} was not found. | Choose another branch |
-| EDOC-107 | Branch exists | Error | CDO | {uri} already has a branch named {branch}. | Choose another name |
+| EDOC-106 | Branch not found | Error | Vellum, CDO | Branch {branch} of {uri} was not found. | Choose another branch |
+| EDOC-107 | Branch exists | Error | Vellum, CDO | {uri} already has a branch named {branch}. | Choose another name |
 | EDOC-108 | No local copy | Error | Offline | There's no local copy of {uri}. | Check it out from {server} |
 | EDOC-109 | Offline unavailable | Error | CDO | {uri} can't be opened offline. | Open it online, or ask {server}'s administrator to set it up for offline work |
 | EDOC-110 | Delete document | Warning | Shared | {uri} will be deleted from {server} for everyone. This can't be undone. | Delete it, or cancel |
@@ -97,6 +97,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-706 | Not shared | Error | Offline | {uri} isn't on {server} yet. Nothing was sent. | Share it, then commit |
 | EDOC-707 | Busy | Error | Offline | {uri} is being synced by another user. Your changes were not sent. | Retry |
 | EDOC-708 | Duplicate key | Error | Shared | {uri} has {count} {count:element/elements} with a key already in use. Nothing was sent. | Change the key, or choose which to keep, then commit |
+| EDOC-709 | Merge not committed | Error | Vellum | {uri} has changes merged from another branch that aren't committed yet. Nothing was merged. | Commit them, then merge |
 
 ## Moving between engines (8xx)
 

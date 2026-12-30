@@ -499,6 +499,36 @@ class VellumUpgradingTest {
 		return doc;
 	}
 
+	@Test
+	void edoc202_aBranchStillAtTheOlderVersionOpensUpgradedButTheDocumentDoesNotSwitchToIt() throws Exception {
+		URI uri = uri(project);
+		EDocument old = writer.create(uri, tracker("Orders", "a"), signedIn(), null);
+		old.getBranches().createBranch("draft", null, null);
+		old.getBranches().switchTo("draft", null);
+		set(old, issues(old.getRoot()).get(0), TITLE, "drafted");
+		((VellumDocument) old).commit(null, null);
+		old.close(UnsavedChanges.DISCARD, null, null);
+		migrate(uri); // trunk only
+		EDocument doc = engine.open(uri, signedIn(Decision.CONTINUE, new ArrayList<>()), null);
+		assertFalse(doc.isReadOnly());
+
+		EDocumentException e = assertThrows(EDocumentException.class, () -> doc.getBranches().switchTo("draft", null));
+		assertEquals(EDocumentError.UPGRADE_NEEDED, e.getError());
+		assertEquals("trunk", doc.getBranches().getBranch());
+		assertEquals(NEW, doc.getContentType());
+		e = assertThrows(EDocumentException.class, () -> doc.getBranches().merge("draft", null));
+		assertEquals(EDocumentError.UNREADABLE, e.getError());
+		assertEquals(List.of("a"), V2.summaries(doc.getRoot()));
+		doc.close(UnsavedChanges.DISCARD, null, null);
+
+		Map<String, Object> onDraft = new HashMap<>(signedIn(Decision.CONTINUE, new ArrayList<>()));
+		onDraft.put(EDocument.OPTION_BRANCH, "draft");
+		EDocument draft = engine.open(uri, onDraft, null);
+		assertTrue(draft.isUpgradeNeeded(), "SPI-05: shown upgraded, read-only");
+		assertTrue(draft.isReadOnly());
+		assertEquals(List.of("drafted"), V2.summaries(draft.getRoot()));
+	}
+
 	static EDocumentCommit commented(EDocumentHistory history, String comment) throws EDocumentException {
 		return history.getCommits(null).stream().filter(c -> c.comment().equals(comment)).findFirst().orElseThrow();
 	}

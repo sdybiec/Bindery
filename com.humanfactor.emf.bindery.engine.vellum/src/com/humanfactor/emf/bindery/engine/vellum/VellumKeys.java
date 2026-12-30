@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EObject;
@@ -38,6 +39,7 @@ import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.model.ModelElementId;
 import com.humanfactor.emf.repository.model.Project;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
+import com.humanfactor.emf.repository.operation.FeatureTouch;
 
 /**
  * The duplicates a document's user has to decide before a Commit (SH-10; 02-engines.md, Vellum engine, Business
@@ -82,6 +84,8 @@ final class VellumKeys {
 
 	private final EDocumentKeyPolicies policies;
 	private final Set<Kept> kept = new HashSet<>();
+	/** What the merge of another branch that waits to be committed wrote (ON-06), as {@link #addBrought} names it. */
+	private Set<String> brought = Set.of();
 	/** The mistakes in the key policies, once looked for. */
 	private List<Resource.Diagnostic> mistakes;
 
@@ -113,9 +117,40 @@ final class VellumKeys {
 		kept.add(new Kept(found.conflict().reference(), ids(found.duplicate(), resource)));
 	}
 
-	/** Forgets what the user chose to keep: it was committed, or the document shows another project. */
+	/** Forgets what the user chose to keep and what was merged: it was committed, or another project is shown. */
 	void forget() {
 		kept.clear();
+		brought = Set.of();
+	}
+
+	/**
+	 * Remembers what a merge of another branch wrote, so that it is theirs in a duplicate though it isn't committed on
+	 * this branch yet.
+	 */
+	void setBrought(Set<String> brought) {
+		this.brought = brought;
+	}
+
+	/**
+	 * Adds what {@code operations}, of a merge, wrote to that of an earlier merge that waits to be committed too.
+	 *
+	 * @return all of it: the ID of each element and the feature written, or that it was written whole
+	 */
+	Set<String> addBrought(List<AbstractOperation> operations) {
+		Set<String> written = new TreeSet<>(brought);
+		for (AbstractOperation operation : operations) {
+			for (FeatureTouch touch : operation.involvedFeatures()) {
+				written.add(touch.element().value() + (touch.isWholeElement() ? "" : " " + touch.feature()));
+			}
+		}
+		brought = written;
+		return written;
+	}
+
+	private boolean isBrought(EObject element, List<EAttribute> keys, XMIResource resource) {
+		String id = resource.getID(element);
+		return brought.contains(id)
+				|| keys.stream().anyMatch(key -> brought.contains(id + " " + key.getName()));
 	}
 
 	/** The duplicates to decide in the model as it is now. */
@@ -152,11 +187,12 @@ final class VellumKeys {
 		});
 	}
 
-	/** The duplicate as a conflict, or null if it was committed as one already. */
-	private static EDocumentKeyConflict conflict(EDocumentDuplicateKey duplicate, Project now, Project committed,
+	/** The duplicate as a conflict, or null if it was committed as one already, on this branch or the one merged. */
+	private EDocumentKeyConflict conflict(EDocumentDuplicateKey duplicate, Project now, Project committed,
 			XMIResource resource) {
 		List<EObject> mine = new ArrayList<>();
 		List<EObject> theirs = new ArrayList<>();
+		List<EObject> merged = new ArrayList<>(); // of another branch, whose merge isn't committed yet
 		List<Object> first = null;
 		boolean sameBefore = true;
 		for (EObject element : duplicate.elements()) {
@@ -164,11 +200,22 @@ final class VellumKeys {
 			List<Object> after = key(duplicate, element, now, resource);
 			boolean had = before != null && after != null && duplicate.policy().isSameKey(before, after);
 			(had ? theirs : mine).add(element);
+			if (!had && isBrought(element, duplicate.policy().keys(), resource)) {
+				merged.add(element);
+			}
 			first = first == null ? before : first;
 			sameBefore &= before != null && duplicate.policy().isSameKey(first, before);
 		}
 		if (mine.isEmpty() || sameBefore) {
 			return null;
+		}
+		if (!merged.isEmpty()) {
+			mine = new ArrayList<>(duplicate.elements()); // committed on this branch or not
+			mine.removeAll(merged);
+			theirs = merged;
+			if (mine.isEmpty()) {
+				return null;
+			}
 		}
 		return new EDocumentKeyConflict(duplicate.policy().reference(), duplicate.owner(), duplicate.policy().keys(),
 				duplicate.values(), mine, theirs, duplicate.policy().onDuplicate() == OnDuplicate.REJECT);

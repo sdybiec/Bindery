@@ -11,6 +11,8 @@ package com.humanfactor.emf.bindery.engine.vellum;
 
 import org.eclipse.emf.common.util.URI;
 
+import com.humanfactor.emf.repository.version.Branch;
+
 /**
  * A Vellum address (02-engines.md, Vellum engine, URIs): {@code vellum://<server>} for a server, a root of the
  * namespace, or {@code vellum://<server>/<project>/<model>} for a document. For now a document is a whole project
@@ -19,8 +21,9 @@ import org.eclipse.emf.common.util.URI;
  * @param server  the URI's authority: a host and an optional port
  * @param project the project ID, or {@code null} for a server
  * @param model   the model segment, or {@code null} for a server
+ * @param branch  the branch of the project (ON-06), which the URI doesn't name
  */
-record VellumAddress(String server, String project, String model) {
+record VellumAddress(String server, String project, String model, String branch) {
 
 	/** The Vellum URI scheme. */
 	static final String SCHEME = "vellum";
@@ -28,7 +31,21 @@ record VellumAddress(String server, String project, String model) {
 	/** The port a server listens on when its address names none (02-engines.md, Vellum engine, URIs). */
 	static final int DEFAULT_PORT = 8080;
 
-	/** @return the address {@code uri} names, or {@code null} if it is not a Vellum address */
+	VellumAddress(String server, String project, String model) {
+		this(server, project, model, Branch.DEFAULT);
+	}
+
+	/** @return this document on {@code other} */
+	VellumAddress onBranch(String other) {
+		return new VellumAddress(server, project, model, other);
+	}
+
+	/** @return whether this is the branch every project starts with */
+	boolean isDefaultBranch() {
+		return Branch.DEFAULT.equals(branch);
+	}
+
+	/** @return the address {@code uri} names, on the default branch, or {@code null} if it is not a Vellum address */
 	static VellumAddress parse(URI uri) {
 		if (uri == null || !SCHEME.equalsIgnoreCase(uri.scheme()) || !uri.isHierarchical() || uri.authority() == null
 				|| uri.authority().isEmpty() || uri.query() != null || uri.fragment() != null) {

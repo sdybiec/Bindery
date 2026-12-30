@@ -2011,8 +2011,9 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	}
 
 	private static EDocumentCommit commit(CDOCommitInfo info) {
+		CDOBranchPoint merged = info.getMergeSource();
 		return new EDocumentCommit(commitId(info), Instant.ofEpochMilli(info.getTimeStamp()), info.getUserID(),
-				info.getComment());
+				info.getComment(), merged == null ? null : merged.getBranch().getID() + ":" + merged.getTimeStamp());
 	}
 
 	/** The document's past commits, from CDO's commit infos and audit views (ON-06). */

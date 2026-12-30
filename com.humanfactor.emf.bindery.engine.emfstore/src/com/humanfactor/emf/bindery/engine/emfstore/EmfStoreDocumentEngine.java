@@ -59,6 +59,7 @@ import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.core.EDocumentAttachments;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
+import com.humanfactor.emf.bindery.core.EDocumentLinks;
 import com.humanfactor.emf.bindery.core.EDocumentNamespace;
 import com.humanfactor.emf.bindery.core.EDocumentReplicas;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
@@ -427,7 +428,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		if (address == null || address.kind() != EmfStoreAddress.Kind.NEW) {
 			throw diagnostic(EDocumentError.INVALID_URI, uri).value("engine", getName()).toException();
 		}
-		EmfStoreDocument document = createProject(address, EcoreUtil.copy(root), options,
+		EmfStoreDocument document = createProject(address, storable(uri, root, options), options,
 				options != null && options.get(EDocumentAttachments.OPTION_CONTENT_SOURCE) instanceof EDocumentAttachments s
 						? s
 						: null,
@@ -436,6 +437,16 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			opened(document);
 		}
 		return document;
+	}
+
+	/**
+	 * @return a copy of {@code root} without links to other documents, if there are any and the user agrees (DIR-05)
+	 * @throws EDocumentException EDOC-804 if the user doesn't
+	 */
+	EObject storable(URI uri, EObject root, Map<String, ?> options) throws EDocumentException {
+		EObject copy = new EDocumentLinks(getEngines(), EDocumentLinks.SINGLE_DOCUMENT, root, options)
+				.copy(diagnostic(EDocumentError.LINKED_DOCUMENTS, uri)).root();
+		return copy == root ? EcoreUtil.copy(root) : copy;
 	}
 
 	/** Creates and, unless sharing on New is off, shares a project holding {@code root}; not registered as open. */

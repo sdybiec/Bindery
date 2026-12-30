@@ -48,6 +48,7 @@ import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
+import com.humanfactor.emf.bindery.core.EDocumentLinks;
 import com.humanfactor.emf.bindery.core.EDocumentNamespace;
 import com.humanfactor.emf.bindery.core.EDocumentReplicas;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
@@ -298,9 +299,11 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 		if (open != null) {
 			throw new IllegalStateException("The document is open: " + address.toURI());
 		}
+		EObject stored = new EDocumentLinks(getEngines(), EDocumentLinks.SINGLE_DOCUMENT, root, options)
+				.copy(diagnostic(EDocumentError.LINKED_DOCUMENTS, uri)).root();
 		VellumDocument document = flag(options, OPTION_SHARE_ON_NEW, shareOnNew)
-				? publish(address, root, options, monitor)
-				: createLocal(address, root, options);
+				? publish(address, stored, options, monitor)
+				: createLocal(address, stored, options);
 		opened(document);
 		return document;
 	}

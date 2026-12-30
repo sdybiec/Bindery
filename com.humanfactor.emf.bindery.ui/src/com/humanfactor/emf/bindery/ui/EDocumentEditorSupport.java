@@ -59,6 +59,7 @@ import com.humanfactor.emf.bindery.core.EDocumentCommandStack.ExecutionListener;
 import com.humanfactor.emf.bindery.core.EDocumentCommandStack.SaveNeededListener;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.core.EDocumentException;
+import com.humanfactor.emf.bindery.core.EDocumentLinkHandler;
 import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.EDocumentUnloading;
 import com.humanfactor.emf.bindery.ui.EDocumentCloseConfirmer.Answer;
@@ -213,6 +214,7 @@ public class EDocumentEditorSupport {
 			options.putAll(documentOptions);
 		}
 		options.put(EDocument.OPTION_WARNING_HANDLER, EDocumentDialogs.warningHandler(shell));
+		options.put(EDocumentLinkHandler.OPTION_LINK_HANDLER, EDocumentDialogs.linkHandler(shell));
 		options.put(EDocument.OPTION_CREDENTIAL_PROVIDER, EDocumentDialogs.credentialProvider(shell));
 		if (adapterFactories != null) {
 			options.put(EDocument.OPTION_ADAPTER_FACTORY_PROVIDER, adapterFactories);

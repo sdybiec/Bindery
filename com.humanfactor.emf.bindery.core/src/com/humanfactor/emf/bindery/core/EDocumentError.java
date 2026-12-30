@@ -121,7 +121,9 @@ public enum EDocumentError {
 	/** EDOC-801 Feature not carried (Moving between engines): {target} can't keep the {feature} of {uri}. */
 	FEATURE_NOT_CARRIED(801, Severity.WARNING, "Feature not carried", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-802 Move failed (Moving between engines): {uri} could not be moved to {target}: {detail}. */
-	MOVE_FAILED(802, Severity.ERROR, "Move failed", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false);
+	MOVE_FAILED(802, Severity.ERROR, "Move failed", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
+	/** EDOC-804 Linked documents (Moving between engines): {uri} links to {count} {count:document/documents} outside {target}. */
+	LINKED_DOCUMENTS(804, Severity.WARNING, "Linked documents", new String[] { "vellum", "emfstore", "cdo" }, false);
 
 	/** How an error affects the action that raised it (03-errors.md, Rules for every error). */
 	public enum Severity {

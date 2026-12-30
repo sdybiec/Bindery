@@ -103,8 +103,11 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | --- | --- | --- | --- | --- | --- |
 | EDOC-801 | Feature not carried | Warning | All | {target} can't keep the {feature} of {uri}. | Continue without it, or cancel |
 | EDOC-802 | Move failed | Error | All | {uri} could not be moved to {target}: {detail}. | Retry; the original is unchanged |
+| EDOC-804 | Linked documents | Warning | Shared | {uri} links to {count} {count:document/documents} outside {target}. | Add them, save without the links, or cancel |
 
 Save On... (SPI-09) asks EDOC-801 for each feature the document holds that its copy leaves behind. So far that is the version history of a shared Vellum or EMFStore document and of a CDO document, which stays with the original whichever engine the copy goes to: "XMI can't keep the version history of Orders."
+
+EDOC-804 (DIR-05) is asked by every action that stores a document on a shared engine, not only by Save On.... `{target}` is the CDO repository's name, or "its project" on Vellum and EMFStore. An `EDocumentLinkHandler` can answer it with more than Continue or Cancel (02-engines.md, Linked documents).
 
 ## Retired codes
 

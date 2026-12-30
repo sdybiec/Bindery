@@ -231,7 +231,7 @@ EDOC-803 is retired and is not reused. A folder that isn't empty, or a move out 
 
 **EMFStore,** in the fork:
 
-1. **Upgrade documents in folders** (SPI-05). The migrator upgrades only a project's top elements, and a filed document is inside an `Element`. The server then refuses the whole migration, so no project on it is upgraded. This has to be released before Bindery files a document.
+1. **Upgrade documents in folders** (SPI-05). Released in 2.11.2, which Bindery uses. Up to 2.11.1 the migrator upgraded only a project's top elements, and a filed document is inside an `Element`. The server then refused the whole migration, so no project on it was upgraded. A server with filed documents therefore needs 2.11.2 or later.
 2. **A public way to send or drop some of the changes.** The prototype replaced the list of changes through internal classes.
 3. Rename clashes after `update()` as well as `sync()`. After an update, two folders or documents can have the same name until the next sync.
 
@@ -250,7 +250,7 @@ Bindery adds the bundle `org.eclipse.emf.emfstore.client.directory`.
    - **EMFStore** compares the whole model with the server's checksum after a commit, so the other documents' unsaved changes have to be undone and applied again around it. Elements that were added and not saved are different objects afterward. Editors and undo histories that hold them have to be told, or EMFStore changed so that it isn't needed.
    - **On both,** a change that links to an element another document added and hasn't saved can't be sent alone. Vellum refuses it, and EMFStore's checksum check fails. See Still to decide.
 2. **Several metamodels don't work on Vellum yet.** Sharing fails when the project's metamodel doesn't lead to the other. From reading: the server records one metamodel for a project, and elements carry only a simple class name. Upgrading one of several couldn't be tried.
-3. **EMFStore's folders work, but not across an upgrade.** Filed documents keep their element IDs and links, one user's move merges with another's edit, and two metamodels in one project work. A server with one filed document of an older metamodel can't be upgraded at all (What Vellum and EMFStore need). How history shows a filed document wasn't tried.
+3. **EMFStore's folders work, across an upgrade only since 2.11.2.** Filed documents keep their element IDs and links, one user's move merges with another's edit, and two metamodels in one project work. Up to EMFStore 2.11.1, a server with one filed document of an older metamodel can't be upgraded at all; 2.11.2 fixes that (What Vellum and EMFStore need). How history shows a filed document wasn't tried.
 4. **CDO keeps no file addresses.** Two documents that link to each other, copied together, link to each other inside the repository, and another user can follow both links. This was the copying only, not the offer.
 5. **Loading the whole project is affordable for medium models.** Best of three or four checkouts from a server on the same machine, with small elements:
 
@@ -285,7 +285,7 @@ One abstract test class holds the rules, and each engine adds a small subclass. 
 1. Agree this page.
 2. Run the prototypes, and correct this page where they disagree with it. Done.
 3. Build the offer (DIR-05) for CDO, where folders already work. In the same step Vellum and EMFStore stop losing or breaking links silently: until they have folders, they ask EDOC-804 without Add Documents. Done.
-4. Fix upgrading of filed documents in the EMFStore fork and release it, then build folders, documents and the offer on EMFStore.
+4. Build folders, documents and the offer on EMFStore. Upgrading filed documents, which had to come first, is in the fork's 2.11.2.
 5. Make Vellum's changes and release them, then build the same on Vellum.
 6. Add folder operations (DIR-06) and the grouped commit and conflict dialogs.
 7. Bring the browser packages in line.

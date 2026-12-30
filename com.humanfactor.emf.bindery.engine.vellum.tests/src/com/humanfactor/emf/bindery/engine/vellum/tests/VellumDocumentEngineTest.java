@@ -904,6 +904,29 @@ class VellumDocumentEngineTest {
 		assertEquals(List.of("Two"), titles(mine));
 	}
 
+	@Test
+	void sh09_anElementDeletedWhileTheConflictsWereDecidedComesBackWithMine() throws Exception {
+		EDocument mine = engine.create(uri(), tracker("Orders", "One", "Two"), signedIn(), null);
+		EDocument theirs = other.open(uri(), signedIn(), null);
+		set(theirs, theirs.getRoot(), NAME, "Theirs");
+		((VellumDocument) theirs).commit(null, null);
+		set(mine, mine.getRoot(), NAME, "Mine");
+		set(mine, issues(mine.getRoot()).get(0), TITLE, "One, retitled");
+		assertThrows(EDocumentException.class, () -> ((VellumDocument) mine).update(null, null));
+		assertEquals(1, mine.getConflicts().getConflicts().size(), "the issue is in no conflict yet");
+		execute(theirs, org.eclipse.emf.edit.command.RemoveCommand.create(theirs.getEditingDomain(), theirs.getRoot(),
+				ISSUES, issues(theirs.getRoot()).get(0)));
+		((VellumDocument) theirs).commit(null, null);
+
+		mine.getConflicts().resolve(Map.of(mine.getRoot(), EDocumentConflict.Resolution.KEEP_THEIRS), null);
+
+		assertEquals("Theirs", name(mine));
+		assertEquals(List.of("One, retitled", "Two"), titles(mine));
+		((VellumDocument) mine).commit(null, null);
+		((VellumDocument) theirs).update(null, null);
+		assertEquals(List.of("One, retitled", "Two"), titles(theirs));
+	}
+
 	// --- Save As... and Save On... (SPI-03, SPI-09) ---
 
 	@Test

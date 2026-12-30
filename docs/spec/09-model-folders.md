@@ -57,7 +57,7 @@ Read in Vellum's `main` after 1.9.0, the EMFStore fork after 2.11.1 and CDO 4.28
 | Tree | The repository's resource tree | `DirectoryFacade` | `ProjectDirectories`, in the optional feature EMFStore Project Folders |
 | How a document is held | A resource | A `Model` node that refers to the root element | An `Element` that contains the root element |
 | Versioned and merged | Yes | Yes, like the rest of the project | Yes, like the rest of the project |
-| Two users make the same name | Not checked | The tree offers a new name when it finds a clash. What a merge does wasn't found | `sync()` renames one to `name (2)`; `update()` doesn't, so Bindery shows one of them as `name (2)` until then |
+| Two users make the same name | Not checked | The tree offers a new name when it finds a clash. What a merge does wasn't found | `sync()` renames one to `name (2)`. Since 2.13.0 `update()` renames the user's own if it isn't committed yet |
 | Bindery uses it | Yes | No. The client Bindery uses, `EmfWorkspace`, opens a project as one model and doesn't open one with folders | Yes |
 
 ### What happens to links today
@@ -235,7 +235,7 @@ EDOC-803 is retired and is not reused. A folder that isn't empty, or a move out 
 1. **Upgrade documents in folders** (SPI-05). Released in 2.11.2. Up to 2.11.1 the migrator upgraded only a project's top elements, and a filed document is inside an `Element`. The server then refused the whole migration, so no project on it was upgraded. A server with filed documents therefore needs 2.11.2 or later.
 2. **A public way to send or drop some of the changes:** `commitOperations` and `undoOperations`, in 2.12.0. The prototype replaced the list of changes through internal classes.
 3. **Links to files.** EMFStore moved a linked element's whole model into the project, even out of a file open in another editor. 2.12.0 can leave it where it is.
-4. Rename clashes after `update()` as well as `sync()`. Not done: Bindery shows different names meanwhile.
+4. Rename clashes after `update()` as well as `sync()`. Released in 2.13.0, for an entry the user hasn't committed yet. Two committed entries of one name keep it until the next `sync()`, and Bindery shows different names meanwhile.
 
 Bindery uses the bundle `org.eclipse.emf.emfstore.client.directory`.
 

@@ -34,6 +34,7 @@ import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.util.EcoreUtil;
@@ -78,6 +79,7 @@ class EmfStoreConflictsAndAttachmentsTest {
 	private static final EReference ISSUES;
 	private static final EAttribute TITLE;
 	private static final EAttribute SCREENSHOT;
+	private static final EReference BLOCKER;
 
 	static {
 		EcoreFactory f = EcoreFactory.eINSTANCE;
@@ -99,7 +101,10 @@ class EmfStoreConflictsAndAttachmentsTest {
 		TRACKER.getEStructuralFeatures().addAll(List.of(NAME, ISSUES));
 		TITLE = attribute("title", EcorePackage.Literals.ESTRING);
 		SCREENSHOT = attribute("screenshot", BinderyTypes.ATTACHMENT);
-		ISSUE.getEStructuralFeatures().addAll(List.of(TITLE, SCREENSHOT));
+		BLOCKER = f.createEReference();
+		BLOCKER.setName("blocker");
+		BLOCKER.setEType(ISSUE);
+		ISSUE.getEStructuralFeatures().addAll(List.of(TITLE, SCREENSHOT, BLOCKER));
 		EPackage.Registry.INSTANCE.put(NS_URI, PACKAGE);
 	}
 
@@ -155,6 +160,31 @@ class EmfStoreConflictsAndAttachmentsTest {
 		assertEquals(java.util.Set.of(), conflict.linked());
 		assertEquals(EDocumentObjectState.CONFLICT, mine.getObjectState(issue(mine, 0)));
 		assertEquals("Mine", issue(mine, 0).eGet(TITLE), "listing conflicts changes nothing");
+	}
+
+	@Test
+	void sh09_theirReferenceIsMyElementOrOneOnlyTheServerHas() throws Exception {
+		EmfStoreDocument mine = create("References", "One", "Two", "Three");
+		ESLocalProject theirs = otherCopy(mine);
+		commitTheirs(theirs, () -> {
+			issue(theirs, 0).eSet(BLOCKER, issue(theirs, 2));
+			EObject added = EcoreUtil.create(ISSUE);
+			added.eSet(TITLE, "Added by them");
+			@SuppressWarnings("unchecked")
+			List<EObject> issues = (List<EObject>) theirs.getModelElements().get(0).eGet(ISSUES);
+			issues.add(added);
+			issue(theirs, 1).eSet(BLOCKER, added);
+		});
+		set(mine, issue(mine, 0), BLOCKER, issue(mine, 1));
+		set(mine, issue(mine, 1), BLOCKER, issue(mine, 0));
+		assertThrows(EDocumentException.class, () -> mine.update(options, null));
+
+		Map<EObject, EDocumentConflict> conflicts = new HashMap<>();
+		mine.getConflicts().getConflicts().forEach(conflict -> conflicts.put(conflict.element(), conflict));
+		assertEquals(List.of(new EDocumentConflict.FeatureConflict(BLOCKER, issue(mine, 1), issue(mine, 2))),
+				conflicts.get(issue(mine, 0)).features());
+		EObject added = (EObject) conflicts.get(issue(mine, 1)).features().get(0).theirs();
+		assertEquals("Added by them", added.eGet(TITLE));
 	}
 
 	@Test
@@ -380,7 +410,7 @@ class EmfStoreConflictsAndAttachmentsTest {
 				tracker(name, titles), options, null);
 	}
 
-	private static void set(EDocument document, EObject owner, EAttribute feature, Object value) {
+	private static void set(EDocument document, EObject owner, EStructuralFeature feature, Object value) {
 		document.getEditingDomain().getCommandStack()
 				.execute(SetCommand.create(document.getEditingDomain(), owner, feature, value));
 	}

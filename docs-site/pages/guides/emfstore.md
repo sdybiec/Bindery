@@ -153,6 +153,7 @@ The editor tab shows the Pending commit, Out of date and Conflict overlays, and 
 | [EDOC-707](../reference/errors.md#edoc-707) | Another user was syncing the whole time Sync or Commit could wait |
 | [EDOC-706](../reference/errors.md#edoc-706) | Commit, Update or Sync of a document that isn't shared yet |
 | [EDOC-708](../reference/errors.md#edoc-708) | Commit or Sync would send a duplicate key that the key policy doesn't let through |
+| [EDOC-804](../reference/errors.md#edoc-804) | The document links to documents outside its project, and nothing said to leave the links out |
 
 ## See also
 

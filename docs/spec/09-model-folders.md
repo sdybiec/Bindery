@@ -1,6 +1,6 @@
 # Folders of documents
 
-**Status: agreed, not built.** "What the prototypes found" and "Decisions", near the end, record what was tested and decided in December 2026. It proposes six requirements, DIR-01 to DIR-06, one error code and an API. None of them enters [01-base-spi.md](01-base-spi.md), [02-engines.md](02-engines.md), [03-errors.md](03-errors.md) or `errors.json` until the step that builds it. "Still to decide", at the end, has what the prototypes left open.
+**Status: agreed; step 3 of 7 is built.** The offer to add linked documents (DIR-05) works on CDO, and Vellum and EMFStore ask before leaving links out: see [02-engines.md](02-engines.md), Linked documents. The rest isn't built. "What the prototypes found" and "Decisions", near the end, record what was tested and decided in December 2026. It proposes six requirements, DIR-01 to DIR-06, one error code and an API. None of the others enters [01-base-spi.md](01-base-spi.md), [02-engines.md](02-engines.md), [03-errors.md](03-errors.md) or `errors.json` until the step that builds it. "Still to decide", at the end, has what the prototypes left open.
 
 A user who browses a CDO repository sees folders and documents. On Vellum and EMFStore the same user sees a flat list of projects, each opened as one document. Both engines can hold a tree of folders and models inside a project, and Bindery doesn't use it. Documents that link to each other also lose something when they are saved to a shared engine, whichever it is.
 
@@ -70,7 +70,7 @@ Tested in December 2026, creating a document whose element links to an element i
 | EMFStore | The same | Works, after another checkout too |
 | Vellum | Lost: the feature is empty afterward | Works if the project's metamodel refers to the other model's. If it doesn't, sharing the project fails |
 
-None of the three says anything. So the offer in DIR-05 belongs on all of them, not only on Vellum and EMFStore.
+None of the three said anything until step 3 was built. So the offer in DIR-05 belongs on all of them, not only on Vellum and EMFStore.
 
 ## Addresses (DIR-01)
 
@@ -149,7 +149,7 @@ This is how CDO's offline mode works now, extended to Vellum and EMFStore:
 **Rules for adding:**
 
 - **All or nothing.** If one document can't be stored, none is, and the action fails with that document's error.
-- **Where they go.** Documents keep their places relative to each other: `../shared/Products.library` beside a document in `/sales` goes to `/shared/Products`. One that would fall outside the project goes to the same folder as the main document. If a name is taken, the copy is called `Products (2)`.
+- **Where they go.** Documents keep their places relative to each other: `../shared/Products.library` beside a document in `/sales` goes to `/shared/Products`. One that would fall outside the project goes to the same folder as the main document. If a name is taken, the copy is called `Products (2)`. The file extension is dropped, unless the main document's own name ends with the same one.
 - **The originals stay** as they were, and links between them still work. The copies are separate documents from then on. The question says so.
 - **A listed document that can't be read,** such as a missing file or one with an unknown metamodel, is shown with the reason. Add Documents then adds the rest, and the links to that one are removed.
 - **Unsaved changes.** If a linked document is open, its copy has what is on screen, as Save On... does.
@@ -204,11 +204,13 @@ public interface EDocumentLinkHandler {
     Decision handle(EDocumentDiagnostic question, List<LinkedDocument> documents);
 
     /** A linked document, where its copy would go, and why it can't be added, or null if it can. */
-    record LinkedDocument(URI source, URI target, String problem) {}
+    record LinkedDocument(URI source, URI target, String problem) {
+        boolean canBeAdded();
+    }
 }
 ```
 
-The offer is written once, in the core, for all three engines. An engine only stores several documents in one step.
+The offer is written once, in the core (`EDocumentLinks`), for all three engines. An engine only says what its project holds and stores several documents in one step. `EDocumentEngine` also gained `getStoredAttachments(uri)` and `getDocumentUri(uri)`, with defaults, so that a file can be copied with its content and a partition recognized as part of its document.
 
 ## Errors
 
@@ -282,7 +284,7 @@ One abstract test class holds the rules, and each engine adds a small subclass. 
 
 1. Agree this page.
 2. Run the prototypes, and correct this page where they disagree with it. Done.
-3. Build the offer (DIR-05) for CDO, where folders already work. In the same step Vellum and EMFStore stop losing or breaking links silently: until they have folders, they ask EDOC-804 without Add Documents.
+3. Build the offer (DIR-05) for CDO, where folders already work. In the same step Vellum and EMFStore stop losing or breaking links silently: until they have folders, they ask EDOC-804 without Add Documents. Done.
 4. Fix upgrading of filed documents in the EMFStore fork and release it, then build folders, documents and the offer on EMFStore.
 5. Make Vellum's changes and release them, then build the same on Vellum.
 6. Add folder operations (DIR-06) and the grouped commit and conflict dialogs.

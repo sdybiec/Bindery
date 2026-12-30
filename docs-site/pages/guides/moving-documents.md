@@ -18,8 +18,9 @@ Every engine's `saveOn` hands the work to `EDocumentEngines.saveOn(source, targe
 
 1. Finds the target engine by the URI's scheme. No engine for it fails with [EDOC-104](../reference/errors.md#edoc-104); an engine that doesn't accept the URI fails with [EDOC-102](../reference/errors.md#edoc-102).
 2. Asks the warning handler about each feature the copy leaves behind ([EDOC-801](../reference/errors.md#edoc-801), below).
-3. Copies the root element and calls the target engine's New with it, passing your options plus `EDocumentAttachments.OPTION_CONTENT_SOURCE` set to the original's attachments, so the target stores the content of every attachment value (FS-04, SH-05).
-4. Closes the original, discarding its changes, which the target now has. The original's stored document is left as it was.
+3. Asks about links to other documents, if the target is a shared engine ([EDOC-804](../reference/errors.md#edoc-804), below).
+4. Copies the root element and calls the target engine's New with it, passing your options plus `EDocumentAttachments.OPTION_CONTENT_SOURCE` set to the original's attachments, so the target stores the content of every attachment value (FS-04, SH-05).
+5. Closes the original, discarding its changes, which the target now has. The original's stored document is left as it was.
 
 What happens to the original:
 
@@ -50,6 +51,30 @@ EDocument copy = onCdo.saveOn(target, Map.of(EDocument.OPTION_WARNING_HANDLER, a
 ```
 
 `EDocumentWarningHandler.CONTINUE_ALL` answers Continue to every warning, for batch jobs that have already decided. In an Eclipse application, the warning dialog names the button that goes on.
+
+## Links to other documents (EDOC-804)
+
+If the document links to elements of other documents, such as an order that refers to a product in another file, those links would break on a server that doesn't hold the other documents. So storing it on CDO, Vellum or EMFStore asks first, with [EDOC-804](../reference/errors.md#edoc-804): "Orders links to 2 documents outside shop." New, Save As... and Share ask too, and so does a Save, Commit or Sync after you add such a link (DIR-05).
+
+| Answer | What happens |
+| --- | --- |
+| Add Documents (`ADD`), CDO only | Copies of the linked documents are stored in the same commit, with their attachments, and the links lead to the copies. The originals stay as they were. |
+| Save Without Links (`LEAVE_OUT`) | The document is stored without those links |
+| Cancel (`CANCEL`) | The action fails with EDOC-804, and nothing is stored |
+
+In Eclipse a dialog lists the documents. In your own code, pass an `EDocumentLinkHandler`:
+
+```java
+EDocumentLinkHandler addAll = (question, documents) ->
+        documents.stream().allMatch(EDocumentLinkHandler.LinkedDocument::canBeAdded)
+                ? EDocumentLinkHandler.Decision.ADD
+                : EDocumentLinkHandler.Decision.CANCEL;
+options.put(EDocumentLinkHandler.OPTION_LINK_HANDLER, addAll);
+```
+
+Without a link handler, the warning handler is asked, and Continue leaves the links out. **A script with neither stops with EDOC-804** where it used to lose or break the links without saying so.
+
+Copies keep their places relative to the document: `../shared/Products.library` goes to `/shared/Products` beside `/sales/Orders`, or to `Products (2)` if that name is taken. A document that can't be added, such as a missing file or a partitioned document that isn't open, is listed with the reason, and links to it are left out.
 
 ## When Save On... fails (EDOC-802)
 

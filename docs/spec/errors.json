@@ -939,6 +939,26 @@
       ],
       "recovery": "Retry; the original is unchanged",
       "retryable": false
+    },
+    {
+      "code": "EDOC-804",
+      "constant": "LINKED_DOCUMENTS",
+      "name": "Linked documents",
+      "category": "Moving between engines",
+      "severity": "warning",
+      "engines": [
+        "vellum",
+        "emfstore",
+        "cdo"
+      ],
+      "message": "{uri} links to {count} {count:document/documents} outside {target}.",
+      "placeholders": [
+        "count",
+        "target",
+        "uri"
+      ],
+      "recovery": "Add them, save without the links, or cancel",
+      "retryable": false
     }
   ]
 }

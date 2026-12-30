@@ -28,6 +28,7 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.URIConverter;
 
 import com.humanfactor.emf.bindery.core.EDocument;
+import com.humanfactor.emf.bindery.core.EDocumentAttachments;
 import com.humanfactor.emf.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
@@ -135,6 +136,24 @@ public class XmiDocumentEngine implements EDocumentEngine {
 	@Override
 	public EDocumentNamespace getNamespace() {
 		return namespace;
+	}
+
+	/** The descriptor, for a file in a partition folder (FS-03). */
+	@Override
+	public URI getDocumentUri(URI uri) {
+		for (int i = uri.segmentCount() - 2; i >= 0; i--) {
+			String folder = URI.decode(uri.segment(i));
+			if (PartitionDescriptor.isPartitionFolderName(folder)) {
+				String name = folder.substring(0, folder.lastIndexOf(PartitionDescriptor.FOLDER_SUFFIX));
+				return uri.trimSegments(uri.segmentCount() - i).appendSegment(URI.encodeSegment(name, false));
+			}
+		}
+		return uri;
+	}
+
+	@Override
+	public EDocumentAttachments getStoredAttachments(URI uri) {
+		return canHandle(uri) ? new XmiStoredAttachments(this, uri) : null;
 	}
 
 	/**

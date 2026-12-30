@@ -48,6 +48,23 @@ public interface EDocumentEngine {
 		return null;
 	}
 
+	/**
+	 * @return the attachment content stored with the document at {@code uri} (FS-04), without opening it, for copying
+	 *         the document (DIR-05); or null if this engine doesn't offer it
+	 */
+	default EDocumentAttachments getStoredAttachments(URI uri) {
+		return null;
+	}
+
+	/**
+	 * @param uri the address of a resource
+	 * @return the address of the document it belongs to: another one if the engine stores a document in several
+	 *         resources and {@code uri} is a part, otherwise {@code uri}
+	 */
+	default URI getDocumentUri(URI uri) {
+		return uri;
+	}
+
 	/** @return the name of the document at {@code uri} for messages and titles */
 	default String getDisplayName(URI uri) {
 		return EDocumentNames.displayName(uri);

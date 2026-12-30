@@ -10,11 +10,17 @@
 package com.humanfactor.emf.bindery.engine.cdo;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.eclipse.emf.cdo.CDOObject;
+import org.eclipse.emf.cdo.CDOObjectReference;
 import org.eclipse.emf.cdo.common.id.CDOID;
 import org.eclipse.emf.cdo.common.lock.CDOLockState;
 import org.eclipse.emf.cdo.common.security.NoPermissionException;
@@ -45,6 +51,9 @@ import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
  * Administration). It always works on the server, whatever {@link CdoDocumentEngine#OPTION_OFFLINE} says.
  */
 final class CdoAdministration implements EDocumentAdministration {
+
+	/** How many documents that refer to a deleted one EDOC-111 names. */
+	private static final int MAX_REFERRERS = 5;
 
 	private final CdoDocumentEngine engine;
 
@@ -108,7 +117,7 @@ final class CdoAdministration implements EDocumentAdministration {
 			resource.delete(null);
 			transaction.commit();
 		} catch (CommitException | IOException | RuntimeException e) {
-			throw notDeleted(e, address);
+			throw notDeleted(e, session, address);
 		} finally {
 			if (transaction != null) {
 				transaction.close(); // drops the deletion if it wasn't committed
@@ -139,7 +148,7 @@ final class CdoAdministration implements EDocumentAdministration {
 		}
 	}
 
-	private EDocumentException notDeleted(Exception e, CdoAddress address) {
+	private EDocumentException notDeleted(Exception e, CDONet4jSession session, CdoAddress address) {
 		URI uri = address.toURI();
 		for (Throwable t = e; t != null; t = t.getCause()) {
 			if (t instanceof NoPermissionException) {
@@ -156,7 +165,7 @@ final class CdoAdministration implements EDocumentAdministration {
 			// Refused by a repository that ensures referential integrity, or by CDO's client for a two-way reference.
 			if (t instanceof ReferentialIntegrityException || t instanceof DanglingReferenceException) {
 				return engine.diagnostic(EDocumentError.NOT_DELETED, uri)
-						.value("detail", "other documents refer to its elements").cause(e).toException();
+						.value("detail", referrers(session, address)).cause(e).toException();
 			}
 		}
 		EDocumentException failure = engine.failure(e, uri, address.server());
@@ -165,6 +174,46 @@ final class CdoAdministration implements EDocumentAdministration {
 		}
 		String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
 		return engine.diagnostic(EDocumentError.NOT_DELETED, uri).value("detail", detail).cause(e).toException();
+	}
+
+	/** @return EDOC-111's detail: which documents refer to elements of the one at {@code address} */
+	private String referrers(CDONet4jSession session, CdoAddress address) {
+		Set<String> names = new TreeSet<>();
+		CDOView view = null;
+		try {
+			view = session.openView(); // not the transaction, where the elements are gone
+			CDOResource resource = resource(view, address);
+			Set<CDOObject> elements = new HashSet<>();
+			for (Iterator<EObject> all = resource.getAllContents(); all.hasNext();) {
+				elements.add(CDOUtil.getCDOObject(all.next()));
+			}
+			for (CDOObjectReference reference : view.queryXRefs(elements)) {
+				CDOObject source = reference.getSourceObject();
+				if (source != null && CDOUtil.getEObject(source).eResource() instanceof CDOResource document
+						&& document != resource) {
+					names.add(document.getPath().substring(1));
+				}
+			}
+		} catch (EDocumentException | RuntimeException e) {
+			names.clear(); // the search failed: say what is known
+		} finally {
+			if (view != null) {
+				view.close();
+			}
+		}
+		if (names.isEmpty()) {
+			return "other documents refer to its elements";
+		}
+		List<String> shown = new ArrayList<>(names);
+		if (shown.size() > MAX_REFERRERS) {
+			shown = new ArrayList<>(shown.subList(0, MAX_REFERRERS));
+			shown.add((names.size() - MAX_REFERRERS) + " more");
+		}
+		if (shown.size() == 1) {
+			return shown.get(0) + " refers to its elements";
+		}
+		return String.join(", ", shown.subList(0, shown.size() - 1)) + " and " + shown.get(shown.size() - 1)
+				+ " refer to its elements";
 	}
 
 	/** @throws EDocumentException EDOC-101 if the repository has nothing at {@code address}; EDOC-102 for a folder */

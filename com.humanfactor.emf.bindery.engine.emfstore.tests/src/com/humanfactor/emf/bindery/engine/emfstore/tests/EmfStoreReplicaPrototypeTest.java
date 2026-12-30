@@ -17,9 +17,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 
+import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
+import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
@@ -38,9 +40,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import com.humanfactor.emf.bindery.core.EDocument;
-import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
-import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
 
 /** What EMFStore's replica does with a reference to another document (08-replicas.md, What the prototypes found). */
 class EmfStoreReplicaPrototypeTest {
@@ -101,20 +100,19 @@ class EmfStoreReplicaPrototypeTest {
 		EObject root = node("here");
 		EObject proxy = EcoreUtil.create(node);
 		((InternalEObject) proxy).eSetProxyURI(file.appendFragment("/"));
+
 		root.eSet(other, proxy);
 
+		// Bindery doesn't store such a link (DIR-05), but projects made before that, or by other clients, have them.
 		TestServer server = TestServer.start();
-		EmfStoreDocumentEngine engine = new EmfStoreDocumentEngine();
-		Map<String, Object> options = Map.of(EDocument.OPTION_CREDENTIAL_PROVIDER,
-				(EDocumentCredentialProvider) request -> new EDocumentCredentialProvider.Credentials(
-						TestServer.SUPER_USER, TestServer.SUPER_PASSWORD.toCharArray()));
+		ESLocalProject project = ESWorkspaceProviderImpl.getInstance().getWorkspace().createLocalProject("Links");
 		try {
-			EDocument document = engine.create(server.uri().appendSegment("new").appendSegment("Links"), root, options,
-					null);
+			project.getModelElements().add(root);
+			project.shareProject(server.superUser(), new NullProgressMonitor());
 			if (restored) {
 				Files.delete(path);
 			}
-			try (ESReplica replica = server.server().openReplica(document.getURI().segment(0), TestServer.SUPER_USER,
+			try (ESReplica replica = server.server().openReplica(project.getGlobalProjectId().getId(), TestServer.SUPER_USER,
 					TestServer.SUPER_PASSWORD, new ESReplicaOptions(), null)) {
 				target.save(null);
 				return replica.read(model -> {
@@ -125,7 +123,7 @@ class EmfStoreReplicaPrototypeTest {
 				});
 			}
 		} finally {
-			engine.dispose();
+			project.delete(new NullProgressMonitor());
 		}
 	}
 

@@ -75,6 +75,7 @@ The warnings engines ask:
 | [EDOC-303 Unresolved references](../reference/errors.md#edoc-303) | Open | Open with the references unresolved |
 | [EDOC-403 Changed elsewhere](../reference/errors.md#edoc-403) | Save on XMI | Overwrite the changes made on disk |
 | [EDOC-801 Feature not carried](../reference/errors.md#edoc-801) | Save On... | Copy without the feature, such as the version history |
+| [EDOC-804 Linked documents](../reference/errors.md#edoc-804) | Actions that store a document on CDO, Vellum or EMFStore | Leave out the links to documents outside the project. A [link handler](../guides/moving-documents.md#links-to-other-documents-edoc-804) can also add those documents, on CDO |
 
 [EDOC-702 Merge needed](../reference/errors.md#edoc-702) is a warning in the catalog, but no handler answers it: an Update or Sync that conflicts stops, leaves the local copy as it was, and lists the conflicts for the user to resolve ([Sharing and conflicts](../guides/sharing-and-conflicts.md)).
 

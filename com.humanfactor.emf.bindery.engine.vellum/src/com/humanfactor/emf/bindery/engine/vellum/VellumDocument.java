@@ -58,6 +58,7 @@ import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentHistory;
+import com.humanfactor.emf.bindery.core.EDocumentLinks;
 import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.EDocumentListeners;
 import com.humanfactor.emf.bindery.core.EDocumentKeyConflict;
@@ -376,6 +377,7 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 		if (handle.isShared()) {
 			return;
 		}
+		leaveOutLinks(options);
 		keep();
 		connect(options);
 		boolean exists;
@@ -419,6 +421,7 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 	@Override
 	public void save(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
+		leaveOutLinks(options);
 		keep();
 		listeners.fire(l -> l.saved(this));
 	}
@@ -529,6 +532,7 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 	public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		checkShared();
+		leaveOutLinks(options);
 		checkKeys();
 		keep();
 		connect(options);
@@ -639,6 +643,7 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		checkShared();
+		leaveOutLinks(options);
 		checkKeys();
 		keep();
 		connect(options);
@@ -901,6 +906,16 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 
 	VellumAttachments attachments() {
 		return attachments;
+	}
+
+	/**
+	 * Asks about links to other documents, which a project here can't hold yet, and takes them out (DIR-05).
+	 *
+	 * @throws EDocumentException EDOC-804 if the user doesn't agree
+	 */
+	private void leaveOutLinks(Map<String, ?> options) throws EDocumentException {
+		EDocumentLinks.leaveOut(engine.getEngines(), this, Set.of(), options,
+				engine.diagnostic(EDocumentError.LINKED_DOCUMENTS, getURI()));
 	}
 
 	/** Marks the document as showing a past version (ON-06): read-only, and Update leaves it where it is. */

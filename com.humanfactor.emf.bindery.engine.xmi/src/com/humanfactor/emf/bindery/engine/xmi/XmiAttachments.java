@@ -285,7 +285,7 @@ final class XmiAttachments extends EDocumentAttachments {
 		return null;
 	}
 
-	private static boolean hasSize(Path file, EDocumentAttachment value) {
+	static boolean hasSize(Path file, EDocumentAttachment value) {
 		try {
 			return file != null && Files.isRegularFile(file) && Files.size(file) == value.getSize();
 		} catch (IOException e) {

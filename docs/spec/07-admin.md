@@ -126,7 +126,7 @@ There is no size: neither Vellum nor CDO keeps one, and measuring means reading 
 **CDO.**
 
 - Attachment content stays in the repository's `.bindery` folder, because other documents may use it.
-- A repository can be set up to refuse deleting something that others still refer to (`ensureReferentialIntegrity`). That refusal is EDOC-111. CDO also refuses, in any repository, if the reference is two-way ([open-questions.md](open-questions.md)). In other repositories, one-way references from other documents break. CDO shows each as a stale reference when it is followed, and opening the document reports nothing.
+- A repository can be set up to refuse deleting something that others still refer to (`ensureReferentialIntegrity`). That refusal is EDOC-111. CDO also refuses, in any repository, if the reference is two-way. The detail names the documents that hold the references. In other repositories, one-way references from other documents break. CDO shows each as a stale reference when it is followed, and opening the document reports nothing.
 
 ## Access (ADM-03)
 

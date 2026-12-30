@@ -121,7 +121,7 @@ This is how CDO's offline mode works now, extended to Vellum and EMFStore:
 ## Links (DIR-03)
 
 - **Inside a project,** a link is stored by the element's ID. It survives renaming and moving either document.
-- **Deleting a document that others link to** fails with EDOC-111 on every engine, naming the documents that hold the links (decision 4). Today only CDO does this, only for two-way links, and without naming them; one-way links break. On CDO, finding one-way links means searching the repository, so what that costs has to be measured.
+- **Deleting a document that others link to** fails with EDOC-111 on every engine, naming the documents that hold the links (decision 4). Today only CDO does this, and only for two-way links, unless the repository keeps references whole; other one-way links break. On CDO, finding one-way links means searching the repository, so what that costs has to be measured.
 - **Between projects or servers,** links aren't supported on any shared engine. DIR-05 asks about them.
 - **On XMI,** links are file addresses, as now.
 

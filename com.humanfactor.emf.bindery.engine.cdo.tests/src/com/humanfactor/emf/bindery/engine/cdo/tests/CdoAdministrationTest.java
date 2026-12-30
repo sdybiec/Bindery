@@ -224,6 +224,33 @@ class CdoAdministrationTest extends AdministrationContract {
 		}
 	}
 
+	@Test
+	void edoc111_namesAtMostFiveOfTheDocumentsThatRefer() throws Exception {
+		CdoDocumentEngine engine = CdoTestServer.engine(new EDocumentEngines());
+		try {
+			EDocument target = engine.create(newUri(), tracker("To"), options(OWNER), null);
+			CDOID id = CDOUtil.getCDOObject(first(target)).cdoID();
+			target.close(UnsavedChanges.DISCARD, null, null);
+			for (int i = 1; i <= 7; i++) {
+				EDocument referrer = engine.create(server.uri("repo/docs/Referrer" + i), tracker("From"), options(OWNER), null);
+				EObject one = first(referrer);
+				referrer.getEditingDomain().getCommandStack().execute(AddCommand.create(referrer.getEditingDomain(), one,
+						one.eClass().getEStructuralFeature("blocks"),
+						CDOUtil.getEObject(CDOUtil.getCDOObject(one).cdoView().getObject(id))));
+				referrer.save(null, null);
+				referrer.close(UnsavedChanges.DISCARD, null, null);
+			}
+
+			EDocumentException e = assertThrows(EDocumentException.class,
+					() -> engine.getAdministration().delete(target.getURI(), confirming(OWNER), null));
+
+			assertTrue(e.getMessage().endsWith("could not be deleted: docs/Referrer1, docs/Referrer2, docs/Referrer3, "
+					+ "docs/Referrer4, docs/Referrer5 and 2 more refer to its elements."), e.getMessage());
+		} finally {
+			engine.dispose();
+		}
+	}
+
 	/** Creates two documents, the first issue of the first referring to that of the second, and closes them. */
 	private URI[] refer(CdoDocumentEngine engine, EObject from, EObject to, String reference) throws Exception {
 		EDocument target = engine.create(newUri(), to, options(OWNER), null);
@@ -244,13 +271,15 @@ class CdoAdministrationTest extends AdministrationContract {
 	private void refusedAsReferredTo(EObject from, EObject to, String reference) throws Exception {
 		CdoDocumentEngine engine = CdoTestServer.engine(new EDocumentEngines());
 		try {
-			URI target = refer(engine, from, to, reference)[1];
+			URI[] both = refer(engine, from, to, reference);
+			URI target = both[1];
 
 			EDocumentException e = assertThrows(EDocumentException.class,
 					() -> engine.getAdministration().delete(target, confirming(OWNER), null));
 
 			assertEquals(EDocumentError.NOT_DELETED, e.getError(), e.getMessage());
-			assertTrue(e.getMessage().endsWith("could not be deleted: other documents refer to its elements."),
+			assertTrue(e.getMessage().endsWith("could not be deleted: docs/" + both[0].lastSegment()
+					+ " refers to its elements."),
 					e.getMessage());
 			assertEquals(1, issues(engine.open(target, options(OWNER), null).getRoot()).size(), "it's whole");
 		} finally {

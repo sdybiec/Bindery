@@ -100,7 +100,7 @@ if (administration != null) { // null on XMI
 - On Vellum and EMFStore only an administrator of the project may delete it; on CDO, anyone who may write it. Others get [EDOC-502](../reference/errors.md#edoc-502).
 - Your own local copy goes too, unless it has uncommitted changes. Then it stays, and still opens.
 - Other users' local copies stay. Their next Commit, Update or Sync fails with [EDOC-101](../reference/errors.md#edoc-101), and Save On... keeps their work elsewhere. An open online CDO document is emptied at once, and its uncommitted changes are lost.
-- On CDO, a lock another user holds in the document fails with [EDOC-704](../reference/errors.md#edoc-704), and references from other documents can stop the deletion ([EDOC-111](../reference/errors.md#edoc-111)).
+- On CDO, a lock another user holds in the document fails with [EDOC-704](../reference/errors.md#edoc-704), and references from other documents can stop the deletion ([EDOC-111](../reference/errors.md#edoc-111)); the message names those documents.
 
 Both calls need the server, and fail with [EDOC-601](../reference/errors.md#edoc-601) without it.
 

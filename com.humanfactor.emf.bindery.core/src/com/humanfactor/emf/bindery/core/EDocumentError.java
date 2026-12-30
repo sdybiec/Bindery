@@ -33,9 +33,9 @@ public enum EDocumentError {
 	/** EDOC-105 Already open (Location and identity): {uri} is already open. */
 	ALREADY_OPEN(105, Severity.INFO, "Already open", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-106 Branch not found (Location and identity): Branch {branch} of {uri} was not found. */
-	BRANCH_NOT_FOUND(106, Severity.ERROR, "Branch not found", new String[] { "cdo" }, false),
+	BRANCH_NOT_FOUND(106, Severity.ERROR, "Branch not found", new String[] { "vellum", "cdo" }, false),
 	/** EDOC-107 Branch exists (Location and identity): {uri} already has a branch named {branch}. */
-	BRANCH_EXISTS(107, Severity.ERROR, "Branch exists", new String[] { "cdo" }, false),
+	BRANCH_EXISTS(107, Severity.ERROR, "Branch exists", new String[] { "vellum", "cdo" }, false),
 	/** EDOC-108 No local copy (Location and identity): There's no local copy of {uri}. */
 	NO_LOCAL_COPY(108, Severity.ERROR, "No local copy", new String[] { "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-109 Offline unavailable (Location and identity): {uri} can't be opened offline. */
@@ -120,6 +120,8 @@ public enum EDocumentError {
 	BUSY(707, Severity.ERROR, "Busy", new String[] { "vellum", "emfstore", "cdo" }, true),
 	/** EDOC-708 Duplicate key (Conflicts and locks): {uri} has {count} {count:element/elements} with a key already in use. Nothing was sent. */
 	DUPLICATE_KEY(708, Severity.ERROR, "Duplicate key", new String[] { "vellum", "emfstore", "cdo" }, false),
+	/** EDOC-709 Merge not committed (Conflicts and locks): {uri} has changes merged from another branch that aren't committed yet. Nothing was merged. */
+	MERGE_NOT_COMMITTED(709, Severity.ERROR, "Merge not committed", new String[] { "vellum" }, false),
 	/** EDOC-801 Feature not carried (Moving between engines): {target} can't keep the {feature} of {uri}. */
 	FEATURE_NOT_CARRIED(801, Severity.WARNING, "Feature not carried", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-802 Move failed (Moving between engines): {uri} could not be moved to {target}: {detail}. */

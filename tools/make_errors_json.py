@@ -5,6 +5,7 @@ ENGINES = {
     "Vellum": ["vellum"],
     "EMFStore": ["emfstore"],
     "Vellum, EMFStore": ["vellum", "emfstore"],
+    "Vellum, CDO": ["vellum", "cdo"],
     "All": ["xmi", "vellum", "emfstore", "cdo"],
     "Shared": ["vellum", "emfstore", "cdo"],
     "Offline": ["vellum", "emfstore", "cdo"],

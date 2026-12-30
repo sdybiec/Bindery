@@ -13,6 +13,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -24,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -48,6 +50,7 @@ import com.humanfactor.emf.bindery.core.AdapterFactoryProvider;
 import com.humanfactor.emf.bindery.core.BasicEDocumentCommandStack;
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentAttachments;
+import com.humanfactor.emf.bindery.core.EDocumentBranches;
 import com.humanfactor.emf.bindery.core.EDocumentCommandStack;
 import com.humanfactor.emf.bindery.core.EDocumentCommit;
 import com.humanfactor.emf.bindery.core.EDocumentConflict;
@@ -68,6 +71,7 @@ import com.humanfactor.emf.bindery.core.EDocumentSynchronization;
 import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
 import com.humanfactor.emf.upgrade.MigrationCancelledException;
 import com.humanfactor.emf.upgrade.NewerVersionException;
+import com.humanfactor.emf.repository.api.AlreadyExistsException;
 import com.humanfactor.emf.repository.api.LockUnavailableException;
 import com.humanfactor.emf.repository.client.SyncLeaseExpiredException;
 import com.humanfactor.emf.repository.client.SyncOutcomeException;
@@ -80,10 +84,10 @@ import com.humanfactor.emf.repository.clientkit.emf.workspace.EmfWorkspaceProjec
 import com.humanfactor.emf.repository.event.VersionEvent;
 import com.humanfactor.emf.repository.transport.VersionSummary;
 import com.humanfactor.emf.repository.transport.http.client.RepositoryHttpClient;
-import com.humanfactor.emf.repository.version.Branch;
 import com.humanfactor.emf.repository.validate.Violation;
 import com.humanfactor.emf.repository.version.VersionId;
 import com.humanfactor.emf.repository.merge.MergeAbortedException;
+import com.humanfactor.emf.repository.merge.MergeResult;
 import com.humanfactor.emf.repository.model.ModelElement;
 import com.humanfactor.emf.repository.operation.AbstractOperation;
 import com.humanfactor.emf.repository.operation.CompositeOperation;
@@ -125,6 +129,8 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 	private Map<String, EDocumentObjectState> states;
 	/** The elements the last Update or Sync conflicted over (SH-09), until they are resolved or the copy moves on. */
 	private List<EmfConflict> conflicts = List.of();
+	/** The branch whose merge met {@link #conflicts} (ON-06), or null if an Update or Sync did. */
+	private String conflictsWith;
 	private final Conflicts conflictsView = new Conflicts();
 	private final VellumKeys keys;
 	/** Whether an Update, Sync, Commit or resolution found duplicates to decide (SH-10), until there are none left. */
@@ -132,6 +138,7 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 	/** The duplicates to decide, while {@link #keysToDecide}; null until asked, or after a change. */
 	private List<VellumKeys.Found> keyConflicts;
 	private final History history = new History();
+	private final Branches branches = new Branches();
 	/** Whether the document shows a past version of its project (ON-06), from {@link EDocumentHistory#open}. */
 	private boolean past;
 	/** Change notification: the project being watched, or null; set before its stream connects. */
@@ -193,6 +200,9 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 		}
 		this.attachments = new VellumAttachments(this);
 		this.keys = new VellumKeys(this.options);
+		if (handle.mergedFrom() != null) {
+			keys.setBrought(engine.workspace().keptMerge(address, handle.mergedFrom()));
+		}
 		keys.report(handle.resource());
 		track(handle.resource());
 		handle.resource().eAdapters().add(stateWatcher);
@@ -321,7 +331,7 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 	 */
 	@Override
 	public boolean isCommitNeeded() {
-		return open && !handle.space().pendingOperations().isEmpty();
+		return open && handle.space().hasSomethingToCommit(); // a merge that brought nothing, too (ON-06)
 	}
 
 	/** DIR-04: this document, if it has changes to commit, since its project holds no other. */
@@ -448,7 +458,7 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 		if (!target.server().equals(address.server())) {
 			throw engine.diagnostic(EDocumentError.INVALID_URI, newUri).value("engine", engine.getName()).toException();
 		}
-		if (target.equals(address)) {
+		if (target.toURI().equals(getURI())) {
 			save(options, monitor);
 			return;
 		}
@@ -463,8 +473,8 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 	}
 
 	/**
-	 * Takes over {@code copy}'s project, which then closes: the editors keep the same document object, now showing
-	 * the copy's project.
+	 * Takes over {@code copy}'s project, or its branch of this one, and {@code copy} then closes: the editors keep the
+	 * same document object, now showing the copy's project.
 	 */
 	private void adopt(VellumDocument copy) {
 		URI from = getURI();
@@ -474,6 +484,8 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 		handle = copy.handle;
 		nsURI = copy.nsURI;
 		keys.forget();
+		keys.setBrought(handle.mergedFrom() == null ? Set.of()
+				: engine.workspace().keptMerge(target, handle.mergedFrom()));
 		address = target;
 		upgrade = null; // Save As... stored the upgraded copy: the new project is at the current version
 		upgradedCopy = null;
@@ -855,10 +867,21 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 		return engine.diagnostic(error, getURI()).value("count", (int) count).toException();
 	}
 
+	/** Remembers what a merge of another branch wrote (ON-06), for the duplicates that it makes (SH-10). */
+	private void remember(MergeResult merged) {
+		Set<String> written = keys.addBrought(merged.mergedPending());
+		try {
+			engine.workspace().keepMerge(address, handle.mergedFrom(), written);
+		} catch (IOException e) {
+			// After a Close, a duplicate this merge made is then all mine, and still asked about.
+		}
+	}
+
 	/** After the copy moved on (Commit, Update, Sync, Save As..., resolving): states and conflicts are stale. */
 	private synchronized void forgetSharing() {
 		forgetStates();
 		conflicts = List.of();
+		conflictsWith = null;
 		keysToDecide = false;
 	}
 
@@ -883,6 +906,16 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 	@Override
 	public EDocumentHistory getHistory() {
 		return open && (upgradedCopy == null || past) && handle.isShared() ? history : null;
+	}
+
+	/**
+	 * Branches (ON-06) of the project, each with a local copy once the document has been on it (02-engines.md, Vellum
+	 * engine, Branches). Null for a closed document, for one never shared, for a past version, and for a read-only
+	 * document Open shows as an upgraded copy (SPI-05).
+	 */
+	@Override
+	public EDocumentBranches getBranches() {
+		return open && !past && upgradedCopy == null && handle.isShared() ? branches : null;
 	}
 
 	@Override
@@ -1072,7 +1105,7 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 		}
 		VersionId head;
 		try {
-			head = client.headOf(target.project(), Branch.DEFAULT);
+			head = client.headOf(target.project(), target.branch());
 		} catch (RuntimeException e) {
 			return; // the stream still announces what comes next
 		}
@@ -1090,7 +1123,7 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 	}
 
 	private void announce(VellumAddress target, VersionEvent event) {
-		if (Branch.DEFAULT.equals(event.branch())) {
+		if (target.branch().equals(event.branch())) {
 			synchronized (this) {
 				announcements++;
 			}
@@ -1217,14 +1250,20 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 	 * {@link #getConflicts()} then lists (SH-09).
 	 */
 	private EDocumentException mergeNeeded(Throwable cause) {
+		return mergeNeeded(cause, null);
+	}
+
+	/** @param branch the branch being merged (ON-06), or null for the server's newer versions of the document's own */
+	private EDocumentException mergeNeeded(Throwable cause, String branch) {
 		List<EmfConflict> found;
 		try {
-			found = handle.conflicts();
+			found = branch == null ? handle.conflicts() : handle.conflictsWith(branch);
 		} catch (RuntimeException e) {
 			return unreadable(e);
 		}
 		synchronized (this) {
 			conflicts = found;
+			conflictsWith = branch;
 			states = null;
 		}
 		var diagnostic = engine.diagnostic(EDocumentError.MERGE_NEEDED, getURI()).value("count", Math.max(1, found.size()));
@@ -1284,8 +1323,13 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 				}
 			}
 			connect(options);
+			String branch = conflictsWith;
 			try {
-				onServer(() -> handle.resolveKeepingTheirs(theirs));
+				if (branch != null) {
+					handle.mergeBranchKeepingTheirs(branch, theirs).ifPresent(VellumDocument.this::remember);
+				} else {
+					onServer(() -> handle.resolveKeepingTheirs(theirs));
+				}
 			} catch (RuntimeException e) {
 				throw engine.failure(e, address, EDocumentError.UNREADABLE, "read");
 			}
@@ -1526,7 +1570,7 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 			connect(null);
 			List<VersionSummary> all;
 			try {
-				all = engine.server(address, options).client.history(address.project(), Branch.DEFAULT);
+				all = engine.server(address, options).client.history(address.project(), address.branch());
 			} catch (RuntimeException e) {
 				throw engine.failure(e, address, EDocumentError.UNREADABLE, "read");
 			}
@@ -1587,7 +1631,8 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 		/** The commit for a version: its time, author and log message; a server older than commit times gives none. */
 		private EDocumentCommit commit(VersionSummary version) {
 			return new EDocumentCommit(version.id().value(), version.time() == null ? Instant.EPOCH : version.time(),
-					version.author(), version.message());
+					version.author(), version.message(),
+					version.mergedFrom() == null ? null : version.mergedFrom().value());
 		}
 
 		/** @throws IllegalArgumentException if {@code commit} isn't one of {@code versions} */
@@ -1602,6 +1647,161 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 	}
 
 	/**
+	 * Branches (ON-06) of the project. The local copy of each is a handle of its own, so switching shows another handle,
+	 * as Save As... does, and the copy of the branch left keeps its uncommitted changes.
+	 */
+	private final class Branches implements EDocumentBranches {
+
+		@Override
+		public String getBranch() {
+			return address.branch();
+		}
+
+		@Override
+		public boolean isKeptPerBranch() {
+			return true;
+		}
+
+		/**
+		 * @throws EDocumentException EDOC-501, EDOC-502, EDOC-503 or EDOC-604 if the server refuses; EDOC-301 otherwise
+		 */
+		@Override
+		public List<String> getBranches(Monitor monitor) throws EDocumentException {
+			checkOpen();
+			try {
+				connect(null);
+				return engine.server(address, options).workspace(address, nsURI).branches(address.project());
+			} catch (EDocumentException e) {
+				return ofLocalCopies(e);
+			} catch (RuntimeException e) {
+				return ofLocalCopies(unreadable(e));
+			}
+		}
+
+		/** @throws EDocumentException {@code failure}, unless it is that the server can't be reached */
+		private List<String> ofLocalCopies(EDocumentException failure) throws EDocumentException {
+			if (failure.getError() != EDocumentError.SERVER_UNREACHABLE
+					&& failure.getError() != EDocumentError.TIMED_OUT) {
+				throw failure;
+			}
+			try {
+				return engine.workspace().branches(address);
+			} catch (UncheckedIOException e) {
+				throw failure;
+			}
+		}
+
+		/**
+		 * Starts the branch at {@code from}, or at the version the local copy is based on.
+		 *
+		 * @throws EDocumentException EDOC-107 if the project has a branch of that name; EDOC-501, EDOC-502, EDOC-503,
+		 *                            EDOC-601, EDOC-603 or EDOC-604 if the server can't be used; EDOC-705 if its history
+		 *                            isn't the local copy's; EDOC-401 otherwise
+		 * @throws IllegalArgumentException if the name is blank, or {@code from} isn't a commit of this document
+		 */
+		@Override
+		public String createBranch(String name, EDocumentCommit from, Monitor monitor) throws EDocumentException {
+			checkOpen();
+			if (name == null || name.isBlank() || !name.equals(name.strip())) {
+				throw new IllegalArgumentException("Not a branch name: '" + name + "'");
+			}
+			List<VersionSummary> versions = history.versions();
+			VersionId start = from == null ? handle.baseVersion() : history.find(versions, from).id();
+			try {
+				engine.server(address, options).workspace(address, nsURI).createBranch(address.project(), name, start);
+			} catch (RuntimeException e) {
+				for (Throwable t = e; t != null; t = t.getCause()) {
+					if (t instanceof AlreadyExistsException) {
+						throw engine.diagnostic(EDocumentError.BRANCH_EXISTS, getURI()).value("branch", name).cause(e)
+								.toException();
+					}
+				}
+				throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
+			}
+			return name;
+		}
+
+		/**
+		 * Saves the document, then shows {@code branch} as Open would: its local copy if there is one, which needs no
+		 * server, or else checked out.
+		 *
+		 * @throws EDocumentException EDOC-106 if the project has no such branch; EDOC-202 or EDOC-206 if the branch is
+		 *                            of an older version of the metamodel or was upgraded on the server, which Open asks
+		 *                            about; EDOC-401 if the document can't be saved; otherwise as Open
+		 */
+		@Override
+		public void switchTo(String branch, Monitor monitor) throws EDocumentException {
+			checkOpen();
+			if (branch.equals(address.branch())) {
+				return;
+			}
+			if (isSaveNeeded()) {
+				save(null, monitor);
+			}
+			Map<String, Object> asOpened = new HashMap<>(options);
+			asOpened.put(OPTION_READ_ONLY, readOnly);
+			asOpened.put(VellumDocumentEngine.OPTION_CHECKOUT_ON_OPEN, Boolean.TRUE);
+			asOpened.remove(OPTION_WARNING_HANDLER); // the document can't become read-only, which is all it could agree to
+			VellumDocument copy = engine.load(address.onBranch(branch), asOpened, monitor);
+			if (copy.upgrade != null) {
+				XmiUpgrading.Upgrade needed = copy.upgrade; // a read-only document isn't asked about it
+				copy.dispose();
+				throw engine.diagnostic(EDocumentError.UPGRADE_NEEDED, getURI()).value("from", needed.fromVersion())
+						.value("to", needed.toVersion()).toException();
+			}
+			adopt(copy);
+			listeners.fire(l -> l.updated(VellumDocument.this));
+		}
+
+		/**
+		 * Merges what {@code branch} did since the two last met into the uncommitted changes, and saves the local copy.
+		 * Does nothing if there is nothing new, or if it is the document's own branch.
+		 *
+		 * @throws EDocumentException EDOC-402 if read-only; EDOC-106 if the project has no such branch; EDOC-702 on
+		 *                            conflicts, with nothing changed, or on duplicate keys to decide (SH-10), with the
+		 *                            branch's changes in the document; EDOC-709 if a merge of another branch waits to be
+		 *                            committed; EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603 if the server can't be
+		 *                            used; EDOC-301 otherwise
+		 */
+		@Override
+		public void merge(String branch, Monitor monitor) throws EDocumentException {
+			checkWritable();
+			if (branch.equals(address.branch())) {
+				return;
+			}
+			connect(null);
+			boolean aborted;
+			try {
+				Optional<MergeResult> merged = handle.mergeBranch(branch, EmfWorkspaceProject.DEFAULT_MERGE_POLICY);
+				if (merged.isEmpty()) {
+					return;
+				}
+				aborted = merged.get().isAborted();
+				if (!aborted) {
+					remember(merged.get());
+				}
+			} catch (IllegalStateException e) {
+				if (handle.mergedFrom() != null) {
+					throw engine.diagnostic(EDocumentError.MERGE_NOT_COMMITTED, getURI()).cause(e).toException();
+				}
+				throw engine.failure(e, address.onBranch(branch), EDocumentError.UNREADABLE, "read");
+			} catch (RuntimeException e) {
+				throw engine.failure(e, address.onBranch(branch), EDocumentError.UNREADABLE, "read");
+			}
+			if (aborted) {
+				throw mergeNeeded(null, branch);
+			}
+			forgetSharing();
+			stack().flush();
+			keep();
+			listeners.fire(l -> l.updated(VellumDocument.this));
+			if (findKeyConflicts()) {
+				throw keysNeeded(EDocumentError.MERGE_NEEDED);
+			}
+		}
+	}
+
+	/**
 	 * @return whether this document's elements are the project's, by Vellum element ID: false for a document Open
 	 *         shows as an upgraded copy (SPI-05), true for a past version shown upgraded (ON-06)
 	 */
@@ -1611,7 +1811,7 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 
 	/** @return whether {@code other} shows a version of this document's project */
 	private boolean sameProject(VellumDocument other) {
-		return handle.isShared() && other.handle.isShared() && address.equals(other.address);
+		return handle.isShared() && other.handle.isShared() && getURI().equals(other.getURI());
 	}
 
 	private EDocumentCommandStack stack() {

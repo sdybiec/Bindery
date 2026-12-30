@@ -64,7 +64,7 @@ public interface EDocument {
 
 	/**
 	 * New and Open option (ON-06): the path of the branch to open the document on, such as {@code MAIN/release},
-	 * rather than {@link EDocumentBranches#MAIN}. Engines without branches ignore it.
+	 * rather than on the one the repository started with. Engines without branches ignore it.
 	 */
 	String OPTION_BRANCH = "com.humanfactor.emf.bindery.core.branch";
 

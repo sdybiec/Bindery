@@ -105,6 +105,7 @@
       "category": "Location and identity",
       "severity": "error",
       "engines": [
+        "vellum",
         "cdo"
       ],
       "message": "Branch {branch} of {uri} was not found.",
@@ -122,6 +123,7 @@
       "category": "Location and identity",
       "severity": "error",
       "engines": [
+        "vellum",
         "cdo"
       ],
       "message": "{uri} already has a branch named {branch}.",
@@ -914,6 +916,22 @@
         "uri"
       ],
       "recovery": "Change the key, or choose which to keep, then commit",
+      "retryable": false
+    },
+    {
+      "code": "EDOC-709",
+      "constant": "MERGE_NOT_COMMITTED",
+      "name": "Merge not committed",
+      "category": "Conflicts and locks",
+      "severity": "error",
+      "engines": [
+        "vellum"
+      ],
+      "message": "{uri} has changes merged from another branch that aren't committed yet. Nothing was merged.",
+      "placeholders": [
+        "uri"
+      ],
+      "recovery": "Commit them, then merge",
       "retryable": false
     },
     {

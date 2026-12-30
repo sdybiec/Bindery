@@ -63,6 +63,7 @@ export type EDocumentCode =
   | "EDOC-706"
   | "EDOC-707"
   | "EDOC-708"
+  | "EDOC-709"
   | "EDOC-801"
   | "EDOC-802"
   | "EDOC-804";
@@ -158,7 +159,7 @@ export const EDocumentError = {
     name: "Branch not found",
     category: "Location and identity",
     severity: "error",
-    engines: ["cdo"],
+    engines: ["vellum", "cdo"],
     message: "Branch {branch} of {uri} was not found.",
     recovery: "Choose another branch",
     placeholders: ["branch", "uri"],
@@ -170,7 +171,7 @@ export const EDocumentError = {
     name: "Branch exists",
     category: "Location and identity",
     severity: "error",
-    engines: ["cdo"],
+    engines: ["vellum", "cdo"],
     message: "{uri} already has a branch named {branch}.",
     recovery: "Choose another name",
     placeholders: ["branch", "uri"],
@@ -678,6 +679,18 @@ export const EDocumentError = {
     message: "{uri} has {count} {count:element/elements} with a key already in use. Nothing was sent.",
     recovery: "Change the key, or choose which to keep, then commit",
     placeholders: ["count", "uri"],
+    retryable: false,
+  },
+  MERGE_NOT_COMMITTED: {
+    code: "EDOC-709",
+    constant: "MERGE_NOT_COMMITTED",
+    name: "Merge not committed",
+    category: "Conflicts and locks",
+    severity: "error",
+    engines: ["vellum"],
+    message: "{uri} has changes merged from another branch that aren't committed yet. Nothing was merged.",
+    recovery: "Commit them, then merge",
+    placeholders: ["uri"],
     retryable: false,
   },
   FEATURE_NOT_CARRIED: {

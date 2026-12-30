@@ -408,6 +408,13 @@ class CdoHistoryTest {
 		assertTrue(mine.getConflicts().getConflicts().isEmpty());
 		mine.save(comment("Merge feature"), null);
 		assertEquals(List.of("Main One", "Feature Two"), committed());
+		List<EDocumentCommit> commits = mine.getHistory().getCommits(null);
+		assertTrue(commits.get(0).isMerge());
+		assertFalse(commits.get(1).isMerge());
+		mine.getBranches().switchTo("MAIN/feature", null);
+		String branch = mine.getHistory().getCommits(null).get(0).id();
+		assertEquals(branch.substring(0, branch.indexOf(':')),
+				commits.get(0).mergedFrom().substring(0, commits.get(0).mergedFrom().indexOf(':')), "the branch merged");
 	}
 
 	@Test

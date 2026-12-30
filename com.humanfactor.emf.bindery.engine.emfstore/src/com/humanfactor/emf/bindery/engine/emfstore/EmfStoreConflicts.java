@@ -18,6 +18,7 @@ import java.util.Set;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.util.FeatureMapUtil;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdFactory;
@@ -48,8 +49,7 @@ final class EmfStoreConflicts {
 
 	/**
 	 * Lists each element of {@code project} that my operations in some conflict change, with the features both users
-	 * changed: mine as the element has them, theirs as the server's newest version has them, which is worked out on
-	 * a copy of the project with my pending operations undone and the incoming ones applied.
+	 * changed: mine as the element has them, theirs as the server's newest version has them.
 	 *
 	 * @param project the local project, with my pending operations applied
 	 */
@@ -77,7 +77,6 @@ final class EmfStoreConflicts {
 			}
 		}
 
-		ESObjectContainer<ESModelElementId> theirs = theirs(conflicts);
 		Map<String, Set<String>> members = new HashMap<>();
 		for (String id : group.keySet()) {
 			members.computeIfAbsent(root(group, id), r -> new LinkedHashSet<>()).add(id);
@@ -85,7 +84,6 @@ final class EmfStoreConflicts {
 		List<Found> found = new ArrayList<>();
 		for (String id : group.keySet()) {
 			EObject element = project.getModelElement(id(id));
-			EObject other = theirs == null ? null : theirs.getModelElement(id(id));
 			boolean deleted = theirDeletes.contains(id);
 			List<EDocumentConflict.FeatureConflict> features = new ArrayList<>();
 			Set<String> both = new LinkedHashSet<>(myFeatures.getOrDefault(id, Set.of()));
@@ -95,9 +93,8 @@ final class EmfStoreConflicts {
 				if (feature == null) {
 					continue;
 				}
-				Object theirValue = other == null || deleted ? null : value(other.eGet(feature), theirs, project);
 				features.add(new EDocumentConflict.FeatureConflict(feature, value(element.eGet(feature), null, null),
-						theirValue));
+						deleted ? null : theirs(conflicts, id(id), feature, project)));
 			}
 			Set<String> linked = new LinkedHashSet<>(members.get(root(group, id)));
 			linked.remove(id);
@@ -162,13 +159,37 @@ final class EmfStoreConflicts {
 		}
 	}
 
-	/** @return the project as the server has it, or null if that can't be told */
-	private static ESObjectContainer<ESModelElementId> theirs(ESConflictSet conflicts) {
+	/**
+	 * @return the feature's value as the server has it, as {@link EDocumentConflict.FeatureConflict} gives it, or null if
+	 *         the server doesn't have the element or it can't be told
+	 */
+	private static Object theirs(ESConflictSet conflicts, ESModelElementId id, EStructuralFeature feature,
+			ESLocalProject local) {
 		try {
-			return conflicts.getRemoteState();
+			if (FeatureMapUtil.isFeatureMap(feature)) {
+				ESObjectContainer<ESModelElementId> state = conflicts.getRemoteState();
+				EObject other = state.getModelElement(id);
+				return other == null ? null : value(other.eGet(feature), state, local);
+			}
+			Object value = conflicts.getRemoteValue(id, feature);
+			if (value instanceof List<?> list) {
+				List<Object> result = new ArrayList<>(list.size());
+				list.forEach(item -> result.add(theirElement(item, conflicts, local)));
+				return result;
+			}
+			return theirElement(value, conflicts, local);
 		} catch (RuntimeException e) {
 			return null;
 		}
+	}
+
+	/** Finds the element for an ID; one that only the server has comes from a copy of the project, which takes longer. */
+	private static Object theirElement(Object value, ESConflictSet conflicts, ESLocalProject local) {
+		if (value instanceof ESModelElementId id) {
+			EObject mine = local.getModelElement(id);
+			return mine != null ? mine : conflicts.getRemoteState().getModelElement(id);
+		}
+		return value;
 	}
 
 	/**

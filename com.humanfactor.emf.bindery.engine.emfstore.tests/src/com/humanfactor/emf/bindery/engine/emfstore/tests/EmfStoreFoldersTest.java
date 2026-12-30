@@ -311,6 +311,30 @@ class EmfStoreFoldersTest extends FoldersContract {
 	}
 
 	@Test
+	void anUpdateRenamesMyDocumentWhoseNameAnotherUserTook() throws Exception {
+		openTwo();
+		EDocument created = mine.create(address("sales/New"), tracker("Mine"), options(), null);
+		created.save(options(), null);
+		EDocumentEngine other = connect();
+		other.create(address("sales/New"), tracker("Theirs"), options(), null).getSynchronization()
+				.commit(options(), null);
+		disconnect(other);
+		TestServer.deleteNewestCopy();
+
+		created.getSynchronization().update(options(), null);
+
+		URI second = address("sales").appendSegment("New%20(2)");
+		assertEquals(second, created.getURI());
+		assertEquals(List.of("Mine"), titles(created));
+		assertFalse(created.isSaveNeeded());
+		assertEquals(List.of("Theirs"), titles(mine.open(address("sales/New"), options(), null)));
+
+		created.getSynchronization().commit(options(), null);
+		assertEquals(List.of("Mine"), onServer("sales/New (2)".replace(" ", "%20")));
+		assertEquals(List.of("Theirs"), onServer("sales/New"));
+	}
+
+	@Test
 	void edoc111_aDocumentThatOthersLinkToStays() throws Exception {
 		openTwo();
 		add(orders, issue(orders, 0), RELATED, issue(products, 0));

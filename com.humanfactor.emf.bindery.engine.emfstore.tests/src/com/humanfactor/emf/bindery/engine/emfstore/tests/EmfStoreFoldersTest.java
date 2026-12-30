@@ -74,6 +74,7 @@ class EmfStoreFoldersTest extends FoldersContract {
 	@BeforeAll
 	static void startServer() throws Exception {
 		server = TestServer.start();
+		TestServer.deleteLocalCopies(); // those of other tests, whose metamodels may be gone
 	}
 
 	@AfterEach

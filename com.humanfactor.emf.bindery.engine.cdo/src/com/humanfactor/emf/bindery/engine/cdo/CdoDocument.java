@@ -781,6 +781,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			EDocumentWarningHandler.confirm(options, engine.diagnostic(EDocumentError.ALREADY_EXISTS, newUri).build());
 		}
 		CDOTransaction other = session.openTransaction(new ResourceSetImpl());
+		long committed;
 		try {
 			EDocumentLinks.Copy copy = links(other, target, getRoot(), options)
 					.copy(engine.diagnostic(EDocumentError.LINKED_DOCUMENTS, newUri));
@@ -790,6 +791,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			CdoProject.add(copy.added(), other);
 			attachments.setSource(copy.content());
 			commitTransaction(other, CdoDocumentEngine.monitor(monitor));
+			committed = other.getLastCommitTime();
 		} catch (EDocumentException | RuntimeException e) {
 			other.rollback();
 			throw e;
@@ -809,6 +811,8 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			rollbackTransaction(transaction());
 		}
 		forgetKeys();
+		// CDO tells this view about the other transaction's commit in another thread.
+		view.waitForUpdate(committed, CATCH_UP_TIMEOUT);
 		rootResource = (CDOResource) view.getResource(target.path());
 		upgradedCopy = null;
 		upgradeNeeded = false;

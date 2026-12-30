@@ -17,6 +17,7 @@ This folder is the source of truth for Bindery's design. Code follows the spec; 
 | [06-keys.md](06-keys.md) | Agreed, partly built: business keys from `eKeys`, and conflicts between elements that share one |
 | [07-admin.md](07-admin.md) | Administering stored documents: the reasons behind details, deletion and access |
 | [08-replicas.md](08-replicas.md) | Replicas, read-only copies of stored documents that follow the server: the rules for every engine and the reasons behind them |
+| [09-model-folders.md](09-model-folders.md) | Proposed, not built: folders of documents, and links between them, the same on CDO, Vellum and EMFStore |
 | [open-questions.md](open-questions.md) | Decisions still to make |
 | [errors.json](errors.json) | Machine-readable error catalog, kept in step with 03-errors.md |
 | [keys.json](keys.json) | Examples of business keys that the Java and TypeScript tests both run |

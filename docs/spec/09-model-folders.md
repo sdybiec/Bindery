@@ -1,0 +1,285 @@
+# Folders of documents
+
+**Status: proposed.** Nothing on this page is built. It proposes six requirements, DIR-01 to DIR-06, one error code and an API. None of them enters [01-base-spi.md](01-base-spi.md), [02-engines.md](02-engines.md), [03-errors.md](03-errors.md) or `errors.json` until the design is agreed. "Decisions to make", at the end, lists what is still open.
+
+A user who browses a CDO repository sees folders and documents. On Vellum and EMFStore the same user sees a flat list of projects, each opened as one document. Both engines can hold a tree of folders and models inside a project, and Bindery doesn't use it. Documents that link to each other also lose something when they are saved to a shared engine, whichever it is.
+
+This page makes finding, opening and linking documents the same on CDO, Vellum and EMFStore.
+
+**In short:**
+
+- A CDO repository, a Vellum project and an EMFStore project are the same thing to the user: a **project** that holds folders and documents.
+- Every document has its own address, editor, undo history and unsaved changes.
+- Links between documents of one project work.
+- When a document that links to others is saved to a shared engine, Bindery offers to add them to the project too.
+- Offline, the documents of a project share one local copy. Commit, Update and Sync act on the project, as in CDO's offline mode today.
+
+In this page a *link* is a reference from an element of one document to an element of another, other than containment. *Project* includes a CDO repository.
+
+## Requirements
+
+| ID | Requirement |
+| --- | --- |
+| DIR-01 | Lists a project's documents in folders, with the same calls and the same form of address on every shared engine. |
+| DIR-02 | Opens each document in a project by itself, with its own root, editing domain, undo history and unsaved changes. |
+| DIR-03 | Keeps links between documents of one project, for every user. |
+| DIR-04 | Says which other documents an action on the project includes, such as Commit on an offline engine. |
+| DIR-05 | When a document is stored on a shared engine and links to documents outside its project, offers to add them to the project, and never drops or breaks a link without asking. |
+| DIR-06 | Creates, renames, moves and deletes folders, and renames and moves documents. |
+
+## What the user sees
+
+The same everywhere:
+
+| To do this | The user |
+| --- | --- |
+| Find a document | Picks a server or project, then folders, then the document |
+| Make a new one | Chooses a folder and a name |
+| Follow a link | Opens the other document from the element it points to |
+| Save | Saves this document, and no other |
+| Send to the server | Commits. Offline, this sends every saved change in the project |
+
+What stays different, because the engines are:
+
+| | CDO online | CDO offline, Vellum, EMFStore |
+| --- | --- | --- |
+| Save | Sends this document's changes at once | Writes them to the local copy |
+| Commit | The same as Save | Sends every document's saved changes in the project as one version |
+| Memory | Loads what is needed, for models that allow it | CDO's local copy the same; Vellum and EMFStore load the whole project |
+| Access | CDO: none in Bindery | Vellum and EMFStore: per project, not per document or folder |
+
+## What the engines have
+
+Read in Vellum's `main` after 1.9.0, the EMFStore fork after 2.11.1 and CDO 4.28.
+
+| | CDO | Vellum | EMFStore |
+| --- | --- | --- | --- |
+| Tree | The repository's resource tree | `DirectoryFacade` | `ProjectDirectories`, in the optional feature EMFStore Project Folders |
+| How a document is held | A resource | A `Model` node that refers to the root element | An `Element` that contains the root element |
+| Versioned and merged | Yes | Yes, like the rest of the project | Yes, like the rest of the project |
+| Two users make the same name | Not checked | The tree offers a new name when it finds a clash. What a merge does wasn't found | `sync()` renames one to `name (2)`; `update()` doesn't |
+| Bindery uses it | Yes | No. The client Bindery uses, `EmfWorkspace`, opens a project as one model and doesn't open one with folders | No |
+
+### What happens to links today
+
+Tested in December 2026, creating a document whose element links to an element in another XMI file:
+
+| | Link to a file outside | Link between two models in one project |
+| --- | --- | --- |
+| CDO | Kept as the file's address on this user's computer. Nobody else can follow it | Works |
+| EMFStore | The same | Works, after another checkout too |
+| Vellum | Lost: the feature is empty afterward | Works if the project's metamodel refers to the other model's. If it doesn't, sharing the project fails |
+
+None of the three says anything. So the offer in DIR-05 belongs on all of them, not only on Vellum and EMFStore.
+
+## Addresses (DIR-01)
+
+```
+cdo://<server>/<repository>/<folder>/.../<name>
+vellum://<server>/<project>/<folder>/.../<name>
+emfstore://<server>/<projectId>/<folder>/.../<name>
+```
+
+- **CDO** addresses don't change.
+- **Vellum** addresses written today don't change either: `vellum://models.example.com/orders/orders` names the document `orders` at the top of the project `orders`.
+- **EMFStore** puts the project's ID in the address, because two projects may have the same name and a project can be renamed. The user sees the project's name. New in a new project takes `emfstore://<server>/new/<project name>/<folder>/.../<name>`; `new/<name>` alone goes on working, and names both the project and the document. An unshared project is `local/<localId>/...`.
+- **A project's own address,** without a path, names a container. Today's EMFStore document address is one of these. Open still accepts it if the project holds exactly one document, and the document then reports its full address. If the project holds several, Open fails with EDOC-102. Recent documents and applications' own saved addresses therefore go on working until a second document is added.
+- **Renaming or moving** a document or a folder above it changes the address, as on CDO and in a file system. An old address then fails with EDOC-101.
+- **Names** aren't empty, `.` or `..`, don't contain `/`, are unique in their folder, and are case-sensitive.
+
+The namespace (SPI-01) has the same shape on each engine: `getChildren` of a project or folder returns folders and documents, and `isContainer` is true for servers, projects and folders. The roots stay as they are: repositories on CDO, servers on Vellum and EMFStore, since the CDO engine is told each repository by name. Listing a Vellum or EMFStore project reads its tree from the local copy if there is one, or else from the server.
+
+**Projects made before this** hold one root and no tree. They are listed as a project with one document, named after the project. The first added document creates the tree and puts the old root in it, under that name.
+
+## Documents (DIR-02)
+
+- **Root resource.** Each document presents one root resource under its own address, holding its one root (SPI-04). On Vellum and EMFStore this is a view, as EMFStore's is today.
+- **Editing domain, undo and unsaved changes** belong to one document. Closing with Discard drops that document's unsaved changes only.
+- **Editing across a link.** An element reached through a link can be changed in place, as on CDO. The change belongs to the document it was made in, and is saved, undone or discarded with it. The other document shows it once it is saved, or once it is committed on CDO online.
+- **New** creates missing folders on the way, as the CDO engine does. In a project that doesn't exist, Vellum and EMFStore create the project and share it, as today. A CDO repository must exist.
+- **New in an existing project** adds the document to the local copy, and the next Commit sends it, as in CDO's offline mode. CDO online commits it at once.
+- **Replacing** (EDOC-103) replaces that document only, never the whole project as on Vellum today.
+- **Save As...** makes a copy at the new address, in the same project or another on the same server.
+- **Different metamodels.** The documents of a project may have different ones. Each document's content type is its own (SPI-08).
+
+## One local copy (DIR-04)
+
+This is how CDO's offline mode works now, extended to Vellum and EMFStore:
+
+| Action | Acts on |
+| --- | --- |
+| Save, Undo, Close, Discard | The document |
+| Commit, Update, Sync, Share, Checkout | The project |
+
+- **Commit and Sync** save the document, then send every saved change in the project as one version. Unsaved changes in other open documents aren't sent. The commit dialog names the other documents whose changes go too.
+- **`EDocument` gains `getPendingDocuments()`,** the addresses of the documents with saved changes that a Commit from this one would send, so an application without the dialog can say the same.
+- **Update** brings in changes to every document. Each open one hears `updating` and `updated`. On Vellum and EMFStore an Update can be held up by unsaved changes in another document; it then fails with EDOC-702 like any conflict.
+- **Out of date** shows on every open document of the project, because Update is the project's.
+- **Conflicts** are the project's as well. The dialog groups them by document, including documents that aren't open.
+- **History** (ON-06) lists the versions that changed the document, as on CDO, not every version of the project.
+
+## Links (DIR-03)
+
+- **Inside a project,** a link is stored by the element's ID. It survives renaming and moving either document.
+- **Deleting a document that others link to** fails with EDOC-111 on every engine, naming the documents that hold the links (decision 4). Today only CDO does this, only for two-way links, and without naming them; one-way links break. On CDO, finding one-way links means searching the repository, so what that costs has to be measured.
+- **Between projects or servers,** links aren't supported on any shared engine. DIR-05 asks about them.
+- **On XMI,** links are file addresses, as now.
+
+## Adding linked documents (DIR-05)
+
+**When.** New, Save As..., Save On... and Share on CDO, Vellum and EMFStore, if the document links to one outside the target project. An ordinary Save, Commit or Sync also asks if the user has added such a link since.
+
+**What it finds.** Bindery follows links from the document, then from each document found, until there are no more. It leaves out:
+
+- metamodels and other content that is part of the installed application (`platform:/plugin`, registered packages)
+- documents already in the target project
+
+**What it asks.** EDOC-804, with the documents listed by name and where each would go:
+
+> Orders links to 2 documents that aren't in this project: Customers and Products. Add them to keep the links?
+>
+> **Add Documents** · **Save Without Links** · **Cancel**
+
+| Answer | Result |
+| --- | --- |
+| Add Documents | Stores copies of the listed documents, with their attachments, and points the links at the copies |
+| Save Without Links | Stores this document only. The links are removed, never stored as an address on this computer |
+| Cancel | Nothing is stored. The action fails with EDOC-804 |
+
+**Rules for adding:**
+
+- **All or nothing.** If one document can't be stored, none is, and the action fails with that document's error.
+- **Where they go.** Documents keep their places relative to each other: `../shared/Products.library` beside a document in `/sales` goes to `/shared/Products`. One that would fall outside the project goes to the same folder as the main document. If a name is taken, the copy is called `Products (2)`.
+- **The originals stay** as they were, and links between them still work. The copies are separate documents from then on. The question says so.
+- **A listed document that can't be read,** such as a missing file or one with an unknown metamodel, is shown with the reason. Add Documents then adds the rest, and the links to that one are removed.
+- **Unsaved changes.** If a linked document is open, its copy has what is on screen, as Save On... does.
+
+**Without a user interface.** The caller passes an `EDocumentLinkHandler`. Without one, the ordinary warning handler gets EDOC-804, where Continue means Save Without Links. Without either, the action fails and nothing is stored, as with every warning. Scripts that today lose links silently will therefore stop with an error until they choose.
+
+## Folder operations (DIR-06)
+
+- **Create, rename, move and delete** work on Vellum, EMFStore and CDO. `getFolders()` returns null on XMI, whose folders belong to the operating system and the workspace.
+- **Only empty folders** can be deleted. Documents are deleted with `EDocumentAdministration.delete` (ADM-02), which asks first.
+- **On Vellum and EMFStore** a folder operation changes the local copy, and the next Commit sends it. On CDO online it is committed at once.
+- **An open document** that is renamed or moved keeps its editor, reports its new address, and listeners hear `saved`, as after Save As....
+
+## What it means for administration and replicas
+
+- **Deleting** (ADM-02) the address of a document deletes that document, and needs permission to write. On Vellum and EMFStore that is a commit, so its past versions stay in the project's history. Deleting the address of a project deletes the whole project, and needs an administrator, as today.
+- **Access** (ADM-03) belongs to the project. The access calls take the address of a project, or of any document in it. The UI must say that access covers the whole project. Neither Vellum nor EMFStore controls access per folder; Vellum has a proposal for it (ADR 0002).
+- **Replicas** (REP-01) follow one document as now. On Vellum and EMFStore the replica holds the whole project in memory.
+
+## The API
+
+`EDocumentEngine` gains one method, with a default that returns null:
+
+```java
+/** @return the folders this engine stores documents in, or null if it offers no operations on them */
+default EDocumentFolders getFolders() { return null; }
+```
+
+```java
+/** Creates and changes the folders documents are stored in (DIR-06). */
+public interface EDocumentFolders {
+
+    /** Creates a folder, and any missing above it. */
+    void create(URI folder, Map<String, ?> options, Monitor monitor) throws EDocumentException;
+
+    /** Renames or moves a document or folder within its project. */
+    void move(URI from, URI to, Map<String, ?> options, Monitor monitor) throws EDocumentException;
+
+    /** Deletes an empty folder. */
+    void delete(URI folder, Map<String, ?> options, Monitor monitor) throws EDocumentException;
+}
+
+/** Decides what happens to documents that a stored document links to (DIR-05). */
+@FunctionalInterface
+public interface EDocumentLinkHandler {
+
+    /** Option: the handler to ask. */
+    String OPTION_LINK_HANDLER = "com.humanfactor.emf.bindery.core.linkHandler";
+
+    enum Decision { ADD, LEAVE_OUT, CANCEL }
+
+    Decision handle(EDocumentDiagnostic question, List<LinkedDocument> documents);
+
+    /** A linked document, where its copy would go, and why it can't be added, or null if it can. */
+    record LinkedDocument(URI source, URI target, String problem) {}
+}
+```
+
+The offer is written once, in the core, for all three engines. An engine only stores several documents in one step.
+
+## Errors
+
+| Code | Name | Severity | Engines | Message | Recovery |
+| --- | --- | --- | --- | --- | --- |
+| EDOC-804 | Linked documents | Warning | Shared | {uri} links to {count} {count:document/documents} outside {target}. | Add them, save without the links, or cancel |
+
+EDOC-803 is retired and is not reused. A folder that isn't empty, or a move out of the project, is EDOC-102 or EDOC-111 with a `{detail}`; which one is for the pull request that builds folder operations to settle.
+
+## What Vellum and EMFStore need
+
+**Vellum,** in its EMF client:
+
+1. Open a project with folders in the workspace Bindery uses: keep, resume, offline open, share, commit and conflicts, with one resource for each model. `ResourcePerModelMapper` already maps a project that way, but only for whole-project conversion.
+2. Accept several metamodels in one project. A project records one today, and the server refuses a commit that declares another. Each `Model` node already records its own.
+3. Say what a merge does when two users give the same name.
+
+**EMFStore,** in the fork:
+
+1. Nothing for the first version, as far as reading shows. Bindery adds the bundle `org.eclipse.emf.emfstore.client.directory`.
+2. Renaming clashes after `update()` as well as `sync()` would be better, if the prototype shows it is needed.
+
+**CDO** needs nothing on its server.
+
+**Older versions of Bindery** can't open a Vellum project once it has folders, and on EMFStore would show the folder tree as if it were the model. All users of a project have to update before a second document is added to it. The browser packages need the same work, and until then must refuse such a project with a clear message.
+
+## Prototype first
+
+These decide details above and aren't known yet:
+
+1. **Unsaved changes per document.** Vellum and EMFStore record the changes of a whole project in one list, and undo the newest first. Whether one document's unsaved changes can be saved, kept back from a Commit, or discarded while another's stay. CDO does this with a transaction for each document.
+2. **Vellum's several metamodels,** including upgrading (SPI-05) when only one of them has a new version.
+3. **EMFStore's tree,** filed by Bindery: links, conflicts, history and upgrading with roots inside `Element` nodes.
+4. **Replacing links with copies,** on CDO: that no address of a local file is left in the repository.
+5. **Cost.** Opening one small document of a large Vellum or EMFStore project loads the whole project.
+
+## Contract tests
+
+One abstract test class holds the rules, and each engine adds a small subclass. It runs on CDO online and offline, Vellum and EMFStore.
+
+| Test | What must hold |
+| --- | --- |
+| Lists folders | The same tree gives the same answers from `getChildren`, `isContainer` and `exists` |
+| Opens by path | Two documents of one project open side by side, each with its own root and undo |
+| Old addresses | Addresses written before this page open the same document |
+| Save is one document's | Saving or discarding one leaves the other's unsaved changes |
+| Link inside a project | Another user opens the first document and reaches the element in the second |
+| Move | A link still works after either document is moved |
+| Offer: add | Every linked document is stored, with attachments, and the links point to the copies |
+| Offer: without | The document is stored, and no address outside the project is left in it |
+| Offer: cancel, or no handler | EDOC-804, and the server is unchanged |
+| Circular links | Two documents that link to each other are each added once |
+| One can't be stored | None is |
+| Commit names the others | `getPendingDocuments()` lists exactly the documents that are sent |
+
+## Order of work
+
+1. Agree this page.
+2. Run the prototypes, and correct this page where they disagree with it.
+3. Build the offer (DIR-05) for CDO, where folders already work. In the same step Vellum and EMFStore stop losing or breaking links silently: until they have folders, they ask EDOC-804 without Add Documents.
+4. Build folders, documents and the offer on EMFStore.
+5. Make Vellum's changes and release them, then build the same on Vellum.
+6. Add folder operations (DIR-06) and the grouped commit and conflict dialogs.
+7. Bring the browser packages in line.
+
+Each step moves its requirements into 02-engines.md with a capability matrix row.
+
+## Decisions to make
+
+1. **What Save covers on Vellum and EMFStore, if prototype 1 fails.** As proposed, one document, as on CDO. The fallback is that Save and Discard act on every open document of the project, and say so. It is much simpler to build, but it is a difference users would notice.
+2. **When a new document in an existing project reaches the server.** As proposed, with the next Commit, as in CDO's offline mode. The alternative is at once, as New does on Vellum and EMFStore today, which would also send the user's other saved changes in that project.
+3. **What to do when a linked document was added before.** Saving Orders and later Invoices, which both link to Products, stores Products twice, because nothing records where a copy came from. As proposed, the first version adds a second copy, `Products (2)`. The alternative is to record each copy's origin and offer to link to the one already there. That is better for users, and needs a place to keep the origin on every engine.
+4. **Deleting a document that others link to.** As proposed, it fails with EDOC-111, naming them. The alternative is to delete it and clear the links, which changes documents the user didn't name.
+5. **Whether folder operations belong in the first version.** Leaving them until step 6 is proposed. New already creates folders.

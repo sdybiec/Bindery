@@ -199,8 +199,9 @@ public final class EDocumentEngines {
 	 */
 	public Optional<EDocument> getOpen(URI uri) {
 		synchronized (open) {
-			EDocument document = open.get(uri);
-			return document != null && document.isOpen() ? Optional.of(document) : Optional.empty();
+			// By the address each has now: Share, and moving a document or a folder above it, change it (DIR-01).
+			return open.values().stream().filter(document -> document.isOpen() && document.getURI().equals(uri))
+					.findFirst();
 		}
 	}
 

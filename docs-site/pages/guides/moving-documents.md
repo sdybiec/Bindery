@@ -58,7 +58,7 @@ If the document links to elements of other documents, such as an order that refe
 
 | Answer | What happens |
 | --- | --- |
-| Add Documents (`ADD`), CDO only | Copies of the linked documents are stored in the same commit, with their attachments, and the links lead to the copies. The originals stay as they were. |
+| Add Documents (`ADD`), on CDO and EMFStore | Copies of the linked documents are stored together with the document, with their attachments, and the links lead to the copies. The originals stay as they were. |
 | Save Without Links (`LEAVE_OUT`) | The document is stored without those links |
 | Cancel (`CANCEL`) | The action fails with EDOC-804, and nothing is stored |
 

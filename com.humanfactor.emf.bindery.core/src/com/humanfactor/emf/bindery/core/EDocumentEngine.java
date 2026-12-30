@@ -65,6 +65,25 @@ public interface EDocumentEngine {
 		return uri;
 	}
 
+	/**
+	 * Where an element is stored.
+	 *
+	 * @param document the document's address
+	 * @param root     the document's root element, which contains the element
+	 */
+	record Location(URI document, EObject root) {
+	}
+
+	/**
+	 * Finds the document an element is in, for an engine whose documents share a resource, so that the resource's
+	 * address doesn't tell (DIR-03).
+	 *
+	 * @return where {@code element} is; or null if it isn't in this engine's documents, or its resource is its document
+	 */
+	default Location locate(EObject element) {
+		return null;
+	}
+
 	/** @return the name of the document at {@code uri} for messages and titles */
 	default String getDisplayName(URI uri) {
 		return EDocumentNames.displayName(uri);

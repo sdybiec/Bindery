@@ -1,8 +1,8 @@
 # Folders of documents
 
-**Status: agreed; step 3 of 7 is built.** The offer to add linked documents (DIR-05) works on CDO, and Vellum and EMFStore ask before leaving links out: see [02-engines.md](02-engines.md), Linked documents. The rest isn't built. "What the prototypes found" and "Decisions", near the end, record what was tested and decided in December 2026. It proposes six requirements, DIR-01 to DIR-06, one error code and an API. None of the others enters [01-base-spi.md](01-base-spi.md), [02-engines.md](02-engines.md), [03-errors.md](03-errors.md) or `errors.json` until the step that builds it. "Still to decide", at the end, has what the prototypes left open.
+**Status: agreed; step 4 of 7 is built.** Folders, documents and the offer to add linked documents (DIR-01 to DIR-05) work on CDO and EMFStore: see [02-engines.md](02-engines.md), EMFStore engine and Linked documents. Vellum asks before leaving links out; its folders come in step 5. "What the prototypes found" and "Decisions", near the end, record what was tested and decided in December 2026.
 
-A user who browses a CDO repository sees folders and documents. On Vellum and EMFStore the same user sees a flat list of projects, each opened as one document. Both engines can hold a tree of folders and models inside a project, and Bindery doesn't use it. Documents that link to each other also lose something when they are saved to a shared engine, whichever it is.
+A user who browses a CDO repository sees folders and documents. On Vellum the same user sees a flat list of projects, each opened as one document. Vellum can hold a tree of folders and models inside a project, and Bindery doesn't use it yet. EMFStore was the same until step 4.
 
 This page makes finding, opening and linking documents the same on CDO, Vellum and EMFStore.
 
@@ -57,8 +57,8 @@ Read in Vellum's `main` after 1.9.0, the EMFStore fork after 2.11.1 and CDO 4.28
 | Tree | The repository's resource tree | `DirectoryFacade` | `ProjectDirectories`, in the optional feature EMFStore Project Folders |
 | How a document is held | A resource | A `Model` node that refers to the root element | An `Element` that contains the root element |
 | Versioned and merged | Yes | Yes, like the rest of the project | Yes, like the rest of the project |
-| Two users make the same name | Not checked | The tree offers a new name when it finds a clash. What a merge does wasn't found | `sync()` renames one to `name (2)`; `update()` doesn't |
-| Bindery uses it | Yes | No. The client Bindery uses, `EmfWorkspace`, opens a project as one model and doesn't open one with folders | No |
+| Two users make the same name | Not checked | The tree offers a new name when it finds a clash. What a merge does wasn't found | `sync()` renames one to `name (2)`; `update()` doesn't, so Bindery shows one of them as `name (2)` until then |
+| Bindery uses it | Yes | No. The client Bindery uses, `EmfWorkspace`, opens a project as one model and doesn't open one with folders | Yes |
 
 ### What happens to links today
 
@@ -112,8 +112,8 @@ This is how CDO's offline mode works now, extended to Vellum and EMFStore:
 | Commit, Update, Sync, Share, Checkout | The project |
 
 - **Commit and Sync** save the document, then send every saved change in the project as one version. Unsaved changes in other open documents aren't sent. The commit dialog names the other documents whose changes go too.
-- **`EDocument` gains `getPendingDocuments()`,** the addresses of the documents with saved changes that a Commit from this one would send, so an application without the dialog can say the same.
-- **Update** brings in changes to every document. Each open one hears `updating` and `updated`. If a saved change links to an element another document added and hasn't saved, it can't be sent alone (Still to decide). On Vellum and EMFStore an Update can be held up by unsaved changes in another document; it then fails with EDOC-702 like any conflict.
+- **`EDocumentSynchronization` has `getPendingDocuments()`,** the addresses of the documents with changes that a Commit from this one would send, this one's unsaved changes included, so an application without the dialog can say the same.
+- **Update** brings in changes to every document. Each open one hears `updating` and `updated`. A saved change that links to an element another document added and hasn't saved can't be sent alone, so Save asks to save both (decision 6). On EMFStore, Update and Sync ask to save the project's other open documents first (decision 7).
 - **Out of date** shows on every open document of the project, because Update is the project's.
 - **Conflicts** are the project's as well. The dialog groups them by document, including documents that aren't open.
 - **History** (ON-06) lists the versions that changed the document, as on CDO, not every version of the project.
@@ -217,6 +217,7 @@ The offer is written once, in the core (`EDocumentLinks`), for all three engines
 | Code | Name | Severity | Engines | Message | Recovery |
 | --- | --- | --- | --- | --- | --- |
 | EDOC-804 | Linked documents | Warning | Shared | {uri} links to {count} {count:document/documents} outside {target}. | Add them, save without the links, or cancel |
+| EDOC-407 | Other unsaved changes | Warning | EMFStore | {documents} {count:has/have} unsaved changes that must be {action} too. | Agree, or cancel |
 
 EDOC-803 is retired and is not reused. A folder that isn't empty, or a move out of the project, is EDOC-102 or EDOC-111 with a `{detail}`; which one is for the pull request that builds folder operations to settle.
 
@@ -231,11 +232,12 @@ EDOC-803 is retired and is not reused. A folder that isn't empty, or a move out 
 
 **EMFStore,** in the fork:
 
-1. **Upgrade documents in folders** (SPI-05). Released in 2.11.2, which Bindery uses. Up to 2.11.1 the migrator upgraded only a project's top elements, and a filed document is inside an `Element`. The server then refused the whole migration, so no project on it was upgraded. A server with filed documents therefore needs 2.11.2 or later.
-2. **A public way to send or drop some of the changes.** The prototype replaced the list of changes through internal classes.
-3. Rename clashes after `update()` as well as `sync()`. After an update, two folders or documents can have the same name until the next sync.
+1. **Upgrade documents in folders** (SPI-05). Released in 2.11.2. Up to 2.11.1 the migrator upgraded only a project's top elements, and a filed document is inside an `Element`. The server then refused the whole migration, so no project on it was upgraded. A server with filed documents therefore needs 2.11.2 or later.
+2. **A public way to send or drop some of the changes:** `commitOperations` and `undoOperations`, in 2.12.0. The prototype replaced the list of changes through internal classes.
+3. **Links to files.** EMFStore moved a linked element's whole model into the project, even out of a file open in another editor. 2.12.0 can leave it where it is.
+4. Rename clashes after `update()` as well as `sync()`. Not done: Bindery shows different names meanwhile.
 
-Bindery adds the bundle `org.eclipse.emf.emfstore.client.directory`.
+Bindery uses the bundle `org.eclipse.emf.emfstore.client.directory`.
 
 **CDO** needs nothing on its server.
 
@@ -248,7 +250,7 @@ Bindery adds the bundle `org.eclipse.emf.emfstore.client.directory`.
 1. **Unsaved changes per document work,** so Save covers one document (decision 1). With edits to two documents made by turns, either document's changes can be sent, or discarded, without the other's. On Vellum, a kept copy with both documents' changes was also reopened with only one's.
    - **Vellum** sends one document's changes while the other keeps showing its own.
    - **EMFStore** compares the whole model with the server's checksum after a commit, so the other documents' unsaved changes have to be undone and applied again around it. Elements that were added and not saved are different objects afterward. Editors and undo histories that hold them have to be told, or EMFStore changed so that it isn't needed.
-   - **On both,** a change that links to an element another document added and hasn't saved can't be sent alone. Vellum refuses it, and EMFStore's checksum check fails. See Still to decide.
+   - **On both,** a change that links to an element another document added and hasn't saved can't be sent alone. Vellum refuses it, and EMFStore's checksum check fails. See decision 6.
 2. **Several metamodels don't work on Vellum yet.** Sharing fails when the project's metamodel doesn't lead to the other. From reading: the server records one metamodel for a project, and elements carry only a simple class name. Upgrading one of several couldn't be tried.
 3. **EMFStore's folders work, across an upgrade only since 2.11.2.** Filed documents keep their element IDs and links, one user's move merges with another's edit, and two metamodels in one project work. Up to EMFStore 2.11.1, a server with one filed document of an older metamodel can't be upgraded at all; 2.11.2 fixes that (What Vellum and EMFStore need). How history shows a filed document wasn't tried.
 4. **CDO keeps no file addresses.** Two documents that link to each other, copied together, link to each other inside the repository, and another user can follow both links. This was the copying only, not the offer.
@@ -263,7 +265,7 @@ Bindery adds the bundle `org.eclipse.emf.emfstore.client.directory`.
 
 ## Contract tests
 
-One abstract test class holds the rules, and each engine adds a small subclass. It runs on CDO online and offline, Vellum and EMFStore.
+Two abstract test classes hold the rules, `FoldersContract` and `LinkedDocumentsContract`, and each engine adds small subclasses. They run on CDO online and offline and on EMFStore; the offer's also on Vellum. The test for Move comes with folder operations, in step 6.
 
 | Test | What must hold |
 | --- | --- |
@@ -285,7 +287,7 @@ One abstract test class holds the rules, and each engine adds a small subclass. 
 1. Agree this page.
 2. Run the prototypes, and correct this page where they disagree with it. Done.
 3. Build the offer (DIR-05) for CDO, where folders already work. In the same step Vellum and EMFStore stop losing or breaking links silently: until they have folders, they ask EDOC-804 without Add Documents. Done.
-4. Build folders, documents and the offer on EMFStore. Upgrading filed documents, which had to come first, is in the fork's 2.11.2.
+4. Build folders, documents and the offer on EMFStore, on the fork's 2.12.0. Done.
 5. Make Vellum's changes and release them, then build the same on Vellum.
 6. Add folder operations (DIR-06) and the grouped commit and conflict dialogs.
 7. Bring the browser packages in line.
@@ -301,10 +303,5 @@ Settled in December 2026:
 3. **A linked document that was added before is added again,** as a second copy, `Products (2)`. Recording where each copy came from, to link to the one already there, was the alternative. It needs a place to keep the origin on every engine.
 4. **Deleting a document that others link to fails** with EDOC-111, naming them. Deleting it and clearing the links would change documents the user didn't name.
 5. **Folder operations come later,** in step 6. New already creates folders.
-
-## Still to decide
-
-1. **Saving a document that links to something another document hasn't saved.** The user adds a product to Products, links to it from Orders, and saves only Orders. The link has no target on the server until Products is saved too. Bindery could:
-   - save Products as well, after asking (proposed)
-   - refuse, and name Products
-   - save Orders, and hold back its Commit until Products is saved
+6. **Saving a document that links to something another document hasn't saved asks to save both** (EDOC-407), or cancels. The user adds a product to Products, links to it from Orders, and saves only Orders: the link has no target on the server until Products is saved too. Refusing, or saving Orders and holding back its Commit, were the alternatives.
+7. **On EMFStore, Update, Sync and Share ask to save the project's other open documents first** (EDOC-407), or cancel, because its merge can't tell their unsaved changes from saved ones. Nothing is merged or sent without the user's agreement, and a Sync then sends those changes too. Saving them silently, or a merge in two stages, were the alternatives.

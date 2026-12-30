@@ -324,6 +324,12 @@ public final class VellumDocument implements EDocument, EDocumentSynchronization
 		return open && !handle.space().pendingOperations().isEmpty();
 	}
 
+	/** DIR-04: this document, if it has changes to commit, since its project holds no other. */
+	@Override
+	public List<URI> getPendingDocuments() {
+		return isCommitNeeded() ? List.of(getURI()) : List.of();
+	}
+
 	/**
 	 * The Out of date overlay (04-icons.md): true while the server has announced a version of the project the local
 	 * copy isn't based on, such as another user's commit, until Update or Sync brings it in. Only a document watching

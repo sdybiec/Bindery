@@ -24,8 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
 
 import org.eclipse.emf.common.command.CommandStack;
 import org.eclipse.emf.common.notify.AdapterFactory;
@@ -45,32 +44,18 @@ import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.edit.command.ChangeCommand;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
+import org.eclipse.emf.edit.domain.EditingDomain;
+import org.eclipse.emf.edit.domain.IEditingDomainProvider;
 import org.eclipse.emf.edit.provider.ComposedAdapterFactory;
 import org.eclipse.emf.emfstore.client.ESLocalProject;
-import org.eclipse.emf.emfstore.client.ESProjectWatch;
-import org.eclipse.emf.emfstore.client.ESSyncOptions;
-import org.eclipse.emf.emfstore.client.ESSyncResult;
-import org.eclipse.emf.emfstore.client.ESUsersession;
-import org.eclipse.emf.emfstore.client.callbacks.ESCommitCallback;
-import org.eclipse.emf.emfstore.client.callbacks.ESUpdateCallback;
-import org.eclipse.emf.emfstore.client.exceptions.ESCommitRefusedException;
-import org.eclipse.emf.emfstore.client.observer.ESMergeObserver;
+import org.eclipse.emf.emfstore.client.directory.Element;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
-import org.eclipse.emf.emfstore.common.model.ESModelElementIdToEObjectMapping;
 import org.eclipse.emf.emfstore.server.ESCloseableIterable;
-import org.eclipse.emf.emfstore.server.ESConflictSet;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
-import org.eclipse.emf.emfstore.server.exceptions.ESLockExpiredException;
-import org.eclipse.emf.emfstore.server.exceptions.ESNotLockOwnerException;
-import org.eclipse.emf.emfstore.server.exceptions.ESUpdateRequiredException;
-import org.eclipse.emf.emfstore.server.model.ESChangePackage;
 import org.eclipse.emf.emfstore.server.model.ESHistoryInfo;
 import org.eclipse.emf.emfstore.server.model.query.ESHistoryQuery;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESPrimaryVersionSpec;
 import org.eclipse.emf.emfstore.server.model.versionspec.ESVersionSpec;
-import org.eclipse.core.runtime.IProgressMonitor;
-import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
-import org.eclipse.emf.emfstore.client.exceptions.ESConflictException;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdFactory;
 import org.eclipse.emf.emfstore.server.model.ESElementChange;
 import org.eclipse.emf.emfstore.server.model.ESElementChange.Kind;
@@ -103,27 +88,30 @@ import com.humanfactor.emf.upgrade.MigrationCancelledException;
 import com.humanfactor.emf.upgrade.NewerVersionException;
 
 /**
- * A document on an EMFStore server (02-engines.md, EMFStore engine): a whole project, held in EMFStore's client
- * workspace as its local copy. Save writes the local copy and commits nothing; {@link #commit}, {@link #update},
+ * A document on an EMFStore server (02-engines.md, EMFStore engine): a root element in a project, which may hold
+ * others in folders (DIR-02). EMFStore's client workspace holds the whole project as its local copy. Save writes the local copy and commits nothing; {@link #commit}, {@link #update},
  * {@link #sync} and {@link #share} are the actions beyond NOSSC (OFF-01).
  * <p>
- * EMFStore records every change to the project as an operation, whichever command stack makes it. The document
- * counts the operations at each Save, so Close with Discard undoes those recorded since (02-engines.md, Closing with
- * unsaved changes).
+ * What the documents of a project share, such as Commit and Update, is in {@link EmfStoreProject}.
  */
 public final class EmfStoreDocument implements EDocument, EDocumentSynchronization {
 
 	private final EmfStoreDocumentEngine engine;
 	private EmfStoreAddress address;
+	/** The project the document is in, with the other documents open in it. */
+	private EmfStoreProject shared;
 	private ESLocalProject project;
+	/** The document's root element, by its ID, and its node in the folder tree, if it is in one. */
+	private String rootId;
+	private String entryId;
+	/** Whether another user deleted the document. */
+	private boolean deleted;
 	private final Map<String, ?> options;
 	private boolean readOnly;
 	/** The upgrade shown in place of the project, when the server holds an older version (SPI-05); or null. */
 	private XmiUpgrading.Upgrade upgrade;
 	/** The project's model upgraded by Cambium, which the document shows read-only while {@link #upgrade} is set. */
 	private Resource upgradedCopy;
-	/** Whether the local copy was checked out only to be upgraded, and so goes when the document closes. */
-	private boolean temporaryCopy;
 	/** The document's root resource: a view of the project's root element, under the document's URI. */
 	private final RootView rootView = new RootView();
 	/** EMFStore's one resource set, which holds every project in the client workspace. */
@@ -131,7 +119,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	private final AdapterFactory adapterFactory;
 	private final boolean ownsAdapterFactory;
 	private final AdapterFactoryEditingDomain editingDomain;
-	/** Tells EMF which domain edits the project's resource, since the resource set is shared. */
+	/** Tells EMF which domain edits {@link #upgradedCopy}. */
 	private AdapterFactoryEditingDomain.EditingDomainProvider domainProvider;
 	private final EmfStoreAttachments attachments;
 	private final Conflicts conflictsView = new Conflicts();
@@ -140,41 +128,17 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	private boolean past;
 	private final EDocumentListeners<EDocumentListener> listeners = new EDocumentListeners<>();
 	private boolean open = true;
-	/** The number of operations recorded when the local copy was last saved. */
-	private int savedOperations;
-	/** Element states by element ID, and the operation count they were worked out at; null until asked. */
-	private Map<String, EDocumentObjectState> states;
-	private int statesAt = -1;
-	/** The elements the last Update or Sync conflicted over (SH-09), until they are resolved or the copy moves on. */
-	private List<EmfStoreConflicts.Found> conflicts = List.of();
 	private final EmfStoreKeys keys;
 	/** The addresses outside the project it stores since before Bindery asked about them (DIR-05). */
 	private final Set<URI> storedLinks;
-	/** Whether an Update, Sync, Commit or resolution found duplicates to decide (SH-10), until there are none left. */
-	private boolean keysToDecide;
-	/** The duplicates to decide, and the operation count they were worked out at; null until asked. */
-	private List<EmfStoreKeys.Found> keyConflicts;
-	private int keyConflictsAt = -1;
-	/** Whether the server holds a version the local copy isn't based on, as last announced, polled or refused. */
-	private boolean outOfDate;
-	/** Whether listeners heard {@code serverChanged} for the document being out of date as it is now. */
-	private boolean reportedOutOfDate;
-	/** Guards {@link #watch} and {@link #watched}; never held while calling the engine. */
-	private final Object watchLock = new Object();
-	/** Hears of new versions from the server; null while nobody wants to know. */
-	private ESProjectWatch watch;
-	/** The project {@link #watch} belongs to. */
-	private ESLocalProject watched;
-	/** The version the server announced during an action, or -1. */
-	private int announced = -1;
-	/** Commits, Updates, Syncs and Shares under way: polling waits for them. */
-	private int acting;
-
-	EmfStoreDocument(EmfStoreDocumentEngine engine, EmfStoreAddress address, ESLocalProject project,
+	/** @param address the document's own address, with its folders and name */
+	EmfStoreDocument(EmfStoreDocumentEngine engine, EmfStoreProject shared, EmfStoreAddress address, EObject root,
 			Map<String, ?> options, boolean readOnly) {
 		this.engine = engine;
 		this.address = address;
-		this.project = project;
+		this.shared = shared;
+		this.project = shared.local;
+		locate(root);
 		this.options = options == null ? Map.of() : options;
 		this.readOnly = readOnly;
 		this.resourceSet = project.getResourceSet();
@@ -187,7 +151,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			this.adapterFactory = p.getAdapterFactory();
 			this.ownsAdapterFactory = false;
 		} else {
-			this.adapterFactory = new ComposedAdapterFactory(ComposedAdapterFactory.Descriptor.Registry.INSTANCE);
+			this.adapterFactory = new OwnAdapterFactory();
 			this.ownsAdapterFactory = true;
 		}
 		// The factory may supply the stack, such as a transactional one (SPI-06).
@@ -209,8 +173,10 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		}
 		this.keys = new EmfStoreKeys(this.options);
 		keys.report(rootView);
-		provide();
-		this.savedOperations = operationCount();
+		this.domainProvider = new AdapterFactoryEditingDomain.EditingDomainProvider(editingDomain);
+		editingDomain.getCommandStack().addCommandStackListener(event -> this.shared.look(this));
+		keys.share(shared.keptKeys());
+		shared.add(this);
 		this.storedLinks = EDocumentLinks.addresses(storedRoot());
 	}
 
@@ -219,10 +185,10 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		return address.toURI();
 	}
 
-	/** The project's name. */
+	/** The document's name in its folder; the project's name if it is the only document of a project without folders. */
 	@Override
 	public String getDisplayName() {
-		return projectName();
+		return entryId == null ? projectName() : address.path().get(address.path().size() - 1);
 	}
 
 	@Override
@@ -246,7 +212,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		return rootView;
 	}
 
-	/** The project's root element, or the upgraded copy's while the document shows one (SPI-05). */
+	/** The document's root element, or the upgraded copy's while the document shows one (SPI-05). */
 	@Override
 	public EObject getRoot() {
 		if (upgradedCopy != null) {
@@ -255,10 +221,26 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		return storedRoot();
 	}
 
-	/** The project's own root element, as the local copy holds it. */
+	/** @return the addresses outside the project it stored already when it was opened, which are part of its saved state */
+	Set<URI> storedLinks() {
+		return storedLinks;
+	}
+
+	/** The document's own root element, as the local copy holds it; null if another user deleted it. */
 	private EObject storedRoot() {
-		EList<EObject> elements = project.getModelElements();
-		return elements.isEmpty() ? null : elements.get(0);
+		if (entryId != null && element(entryId) instanceof Element entry) {
+			return entry.getContent();
+		}
+		return element(rootId);
+	}
+
+	private EObject element(String id) {
+		return project.getModelElement(ESModelElementIdFactory.fromString(id));
+	}
+
+	private void locate(EObject root) {
+		rootId = project.getModelElementId(root).getId();
+		entryId = root.eContainer() instanceof Element entry ? project.getModelElementId(entry).getId() : null;
 	}
 
 	/**
@@ -279,8 +261,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	 * @throws EDocumentException EDOC-202 if the upgrade's progress was cancelled; EDOC-204 if Cambium finds the
 	 *                            version newer than any it knows; EDOC-203 if the upgrade failed
 	 */
-	void showUpgraded(XmiUpgrading.Upgrade upgrade, boolean temporary, Monitor monitor) throws EDocumentException {
-		this.temporaryCopy = temporary;
+	void showUpgraded(XmiUpgrading.Upgrade upgrade, Monitor monitor) throws EDocumentException {
 		URI uri = getURI();
 		try {
 			XMIResource copy = new XMIResourceImpl(uri);
@@ -333,7 +314,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	/** True while there are changes not yet saved to the local copy. Never true for a read-only document. */
 	@Override
 	public boolean isSaveNeeded() {
-		return open && !readOnly && (operationCount() != savedOperations || stack().isSaveNeeded());
+		return open && !readOnly && (shared.isSaveNeeded(this) || stack().isSaveNeeded());
 	}
 
 	@Override
@@ -342,12 +323,12 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	}
 
 	/**
-	 * The Pending commit overlay (04-icons.md): true while the local copy holds changes the server hasn't received,
-	 * saved or not. Answers without asking the server.
+	 * The Pending commit overlay (04-icons.md): true while Commit has something to send: this document's changes, saved
+	 * or not, or the saved changes of other documents in the project ({@link #getPendingDocuments}). Answers without asking the server.
 	 */
 	@Override
 	public boolean isCommitNeeded() {
-		return open && operationCount() > 0;
+		return open && shared.isCommitNeeded(this);
 	}
 
 	/**
@@ -356,8 +337,8 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	 * (02-engines.md, EMFStore engine, Change notification). Answers without asking the server.
 	 */
 	@Override
-	public synchronized boolean isOutOfDate() {
-		return open && outOfDate;
+	public boolean isOutOfDate() {
+		return open && shared.isOutOfDate();
 	}
 
 	/**
@@ -365,8 +346,14 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	 * Update or Sync succeeds, and while there are duplicates to decide (SH-10).
 	 */
 	@Override
-	public synchronized boolean hasConflicts() {
-		return open && (!conflicts.isEmpty() || !keyConflicts().isEmpty());
+	public boolean hasConflicts() {
+		return open && (!shared.conflicts().isEmpty() || !readOnly && !shared.keyConflicts().isEmpty());
+	}
+
+	/** DIR-04: the documents of the project, open or not, with changes that Commit would send, this one's unsaved too. */
+	@Override
+	public List<URI> getPendingDocuments() {
+		return open && upgradedCopy == null ? shared.getPendingDocuments(this) : List.of();
 	}
 
 	/**
@@ -414,6 +401,8 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	/**
 	 * Save (SPI-03): writes the local copy and the operations it holds that the server hasn't received; commits
 	 * nothing, so it works without the server. Attachment content the model uses is handed to EMFStore first (SH-05).
+	 * Other documents open in the project keep their unsaved changes. If this one links to something another added and
+	 * hasn't saved, that document has to be saved too, after asking (EDOC-407, DIR-04).
 	 *
 	 * @throws EDocumentException EDOC-402 if the document was opened read-only; EDOC-404 if some attachment content
 	 *                            isn't at hand, with nothing saved; EDOC-401 if the copy could not be written
@@ -421,19 +410,38 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	@Override
 	public void save(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
-		leaveOutLinks(options);
+		store(options, false).forEach(document -> document.fire(EDocumentListener::saved));
+	}
+
+	/** Saves this document, and others of the project after asking ({@link EmfStoreProject#saveWith}). */
+	private Set<EmfStoreDocument> store(Map<String, ?> options, boolean all) throws EDocumentException {
+		prepare(options);
+		return shared.saveWith(List.of(this), all, getURI(), asking(options));
+	}
+
+	/** An action's own options if they have a warning handler, or those of New or Open. */
+	private Map<String, ?> asking(Map<String, ?> options) {
+		return options != null && options.get(OPTION_WARNING_HANDLER) != null ? options : this.options;
+	}
+
+	/** Before the document is saved: settles its links (DIR-05) and hands EMFStore its attachments' content. */
+	void prepare(Map<String, ?> options) throws EDocumentException {
+		if (storedRoot() == null) {
+			throw engine.diagnostic(EDocumentError.NOT_FOUND, getURI()).toException(); // another user deleted it
+		}
+		settleLinks(options);
 		attachments.store(getRoot());
-		keep();
-		listeners.fire(l -> l.saved(this));
 	}
 
 	/**
-	 * Save As... (SPI-03): creates a project named by {@code emfstore://<host>[:port]/new/<name>} on the same server
-	 * holding a copy of the model with its unsaved and uncommitted changes, and shares it unless sharing on New is
-	 * off. The document then shows the new project; the original's local copy keeps its last save.
+	 * Save As... (SPI-03): stores a copy of the model with its unsaved and uncommitted changes, and the document then
+	 * shows the copy; the original keeps its last save. {@code newUri} is a document in this project, or in another on
+	 * the same server, which the next Commit sends; or {@code emfstore://<host>[:port]/new/<project>[/<path>]} for a new
+	 * project, which is shared unless sharing on New is off.
 	 *
-	 * @throws EDocumentException EDOC-102 if {@code newUri} doesn't name a new project on this document's server
-	 *                            (another server's is Save On...); otherwise as New
+	 * @throws EDocumentException EDOC-102 if {@code newUri} doesn't name a document on this document's server
+	 *                            (another server's is Save On...); EDOC-407 if another document's unsaved changes need
+	 *                            the ones this would discard, and the user doesn't agree; otherwise as New
 	 */
 	@Override
 	public void saveAs(URI newUri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
@@ -443,49 +451,46 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			save(options, monitor);
 			return;
 		}
-		if (target == null || target.kind() != EmfStoreAddress.Kind.NEW
-				|| !target.serverName().equalsIgnoreCase(address.serverName())) {
+		if (target == null || !target.serverName().equalsIgnoreCase(address.serverName())) {
 			throw engine.diagnostic(EDocumentError.INVALID_URI, newUri).value("engine", engine.getName())
 					.toException();
 		}
-		EmfStoreDocument copy = engine.createProject(target, engine.storable(newUri, getRoot(), options),
-				options == null ? this.options : options, attachments, monitor);
-		adopt(copy);
+		List<EmfStoreDocument> discarded = discarding(options);
+		Map<String, Object> own = new HashMap<>(options == null ? this.options : options);
+		own.put(EDocumentAttachments.OPTION_CONTENT_SOURCE, attachments);
+		own.put(EDocumentLinks.OPTION_ORIGINAL, this);
+		EmfStoreDocument copy = engine.store(target, getRoot(), own, monitor);
+		adopt(copy, discarded);
 		listeners.fire(l -> l.saved(this));
 	}
 
 	/**
-	 * Takes over {@code copy}'s project, after discarding this project's unsaved changes: the editors keep the same
-	 * document object, now showing the copy's project.
+	 * Takes over {@code copy}'s place, after discarding this document's unsaved changes: the editors keep the same
+	 * document object, now showing the copy.
 	 */
-	private void adopt(EmfStoreDocument copy) {
+	private void adopt(EmfStoreDocument copy, List<EmfStoreDocument> discarded) {
 		URI from = getURI();
-		discard();
-		unprovide();
-		ESLocalProject left = temporaryCopy ? project : null;
+		if (!readOnly) {
+			shared.discard(discarded);
+		}
 		upgrade = null;
 		upgradedCopy = null;
-		temporaryCopy = false;
 		readOnly = false;
 		past = false;
-		copy.handOver();
+		EmfStoreProject old = shared;
+		shared = copy.shared;
 		project = copy.project;
-		updateWatch();
+		rootId = copy.rootId;
+		entryId = copy.entryId;
 		address = copy.address;
-		provide();
+		shared.add(this);
+		copy.handOver();
+		old.remove(this);
 		stack().flush();
-		savedOperations = operationCount();
 		attachments.setSource(copy.attachments);
-		keys.forget();
+		keys.share(shared.keptKeys());
 		keys.report(rootView);
-		forgetSharing();
-		synchronized (this) {
-			conflicts = List.of();
-		}
 		engine.moved(from, this);
-		if (left != null) {
-			EmfStoreDocumentEngine.deleteQuietly(left);
-		}
 	}
 
 	/**
@@ -506,7 +511,8 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	/**
 	 * Close (SPI-03), as 02-engines.md, Closing with unsaved changes, has it for offline engines: SAVE writes the
 	 * local copy, DISCARD undoes the changes made since the last Save, so the local copy is as last saved. Close
-	 * never commits. If saving fails, the document stays open with its changes.
+	 * never commits. If saving fails, the document stays open with its changes. DISCARD asks first if another document
+	 * has unsaved changes that need the ones discarded, such as a link to an element added here (EDOC-407).
 	 */
 	@Override
 	public void close(UnsavedChanges unsavedChanges, Map<String, ?> options, Monitor monitor)
@@ -517,7 +523,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		if (unsavedChanges == UnsavedChanges.SAVE && isSaveNeeded()) {
 			save(options, monitor);
 		} else if (!readOnly) {
-			discard();
+			shared.discard(discarding(options));
 		}
 		dispose();
 		engine.closed(this);
@@ -525,13 +531,14 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	}
 
 	/**
-	 * Share (OFF-01): publishes a document that exists only in the local workspace to its server, as a new project,
-	 * and keeps the local copy. The document's URI then names the project by the global ID the server gave it. Does
-	 * nothing for a document that is already shared.
+	 * Share (OFF-01): publishes a project that exists only in the local workspace to its server, with every document in
+	 * it, and keeps the local copy. The documents' URIs then name the project by the global ID the server gave it. Does
+	 * nothing for a project that is already shared.
 	 *
-	 * @throws EDocumentException EDOC-402 if read-only; EDOC-501, EDOC-502, EDOC-601 or EDOC-603 if the server can't
-	 *                            be used; EDOC-401 otherwise. The document stays local, with its changes, in every
-	 *                            case.
+	 * @throws EDocumentException EDOC-402 if read-only; EDOC-407 if other documents have unsaved changes and the user
+	 *                            doesn't agree to save them; EDOC-501, EDOC-502, EDOC-601 or EDOC-603 if the server
+	 *                            can't be used; EDOC-401 otherwise. The project stays local, with its changes, in
+	 *                            every case.
 	 */
 	@Override
 	public void share(Map<String, ?> options, Monitor monitor) throws EDocumentException {
@@ -539,75 +546,40 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		if (project.isShared()) {
 			return;
 		}
-		leaveOutLinks(options);
-		attachments.store(getRoot());
-		keep();
-		ESUsersession session = connect(options);
-		try {
-			onServer(() -> project.shareProject(session, EmfStoreDocumentEngine.progress(monitor)));
-		} catch (ESException | RuntimeException e) {
-			throw engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
-		}
-		URI from = getURI();
-		address = address.project(project.getGlobalProjectId().getId());
-		keep();
-		forgetSharing();
-		engine.moved(from, this);
-		listeners.fire(l -> l.committed(this));
+		store(options, true);
+		shared.share(this, options, monitor);
 	}
 
 	/**
-	 * Commit (OFF-01): saves, then sends the pending changes to the server as a new version, with the comment
-	 * {@link EDocument#OPTION_COMMIT_COMMENT} gives.
+	 * Commit (OFF-01): saves the document, then sends the saved changes of every document in the project
+	 * ({@link #getPendingDocuments}) to the server as a new version, with the comment
+	 * {@link EDocument#OPTION_COMMIT_COMMENT} gives. Unsaved changes of other open documents aren't sent.
 	 *
 	 * @throws EDocumentException EDOC-402 if read-only; EDOC-703 if the server has newer versions, so the user runs
 	 *                            Update first; EDOC-708 if the changes make a duplicate key the policy doesn't let
 	 *                            through (SH-10), with nothing sent; EDOC-706 if the document was never shared;
-	 *                            EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603; EDOC-401 otherwise. The changes
-	 *                            stay pending in every case.
+	 *                            EDOC-501, EDOC-502, EDOC-503, EDOC-601 or EDOC-603; EDOC-401 otherwise; and as
+	 *                            {@link #save}. The changes stay pending in every case.
 	 */
 	@Override
 	public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		checkShared();
-		leaveOutLinks(options);
-		attachments.store(getRoot());
-		keep();
-		checkKeys();
-		connect(options);
-		send(options, monitor);
-	}
-
-	private void send(Map<String, ?> options, Monitor monitor) throws EDocumentException {
-		attachments.upload();
-		boolean pending = operationCount() > 0;
-		String comment = comment(options);
-		try {
-			onServer(() -> project.commit(comment, COMMIT, EmfStoreDocumentEngine.progress(monitor)));
-		} catch (ESException | RuntimeException e) {
-			EDocumentException failure = engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
-			if (failure.getError() == EDocumentError.OUT_OF_DATE) {
-				becameOutOfDate();
-			}
-			throw failure;
-		}
-		upToDate();
-		keep();
-		keys.forget();
-		forgetSharing();
-		if (pending) {
-			listeners.fire(l -> l.committed(this));
-		}
+		store(options, false);
+		shared.checkKeys(this);
+		shared.commit(this, options, monitor);
 	}
 
 	/**
-	 * Update (OFF-01): brings in the server's newer versions and saves the local copy. Listeners hear
-	 * {@code updating} before the first change is applied and {@code updated} after the last (SPI-11). A conflict
-	 * with pending changes leaves the copy untouched and fails with EDOC-702. When the merge leaves duplicate keys to
-	 * decide (SH-10), it fails with EDOC-702 too, with the newer versions already in the document. A document showing
-	 * a past version (ON-06) stays at it: Update does nothing.
+	 * Update (OFF-01): brings the server's newer versions into every document of the project and saves the local copy.
+	 * Listeners of each open one hear {@code updating} before the first change is applied and {@code updated} after the
+	 * last (SPI-11). A conflict with pending changes leaves the copy untouched and fails with EDOC-702. When the merge
+	 * leaves duplicate keys to decide (SH-10), it fails with EDOC-702 too, with the newer versions already in the
+	 * document. If other open documents have unsaved changes, they are saved first, after asking (EDOC-407), since a
+	 * merge can't keep them apart. A document showing a past version (ON-06) stays at it: Update does nothing.
 	 *
-	 * @throws EDocumentException EDOC-702 on conflicts; EDOC-706 if the document was never shared; EDOC-501,
+	 * @throws EDocumentException EDOC-702 on conflicts; EDOC-407 if other documents have unsaved changes and the user
+	 *                            doesn't agree to save them; EDOC-706 if the document was never shared; EDOC-501,
 	 *                            EDOC-502, EDOC-503, EDOC-601 or EDOC-603; EDOC-301 otherwise
 	 */
 	@Override
@@ -617,174 +589,51 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			return; // a document showing a past version stays at it (ON-06)
 		}
 		checkShared();
-		connect(options);
-		boolean undecided = hasKeysToDecide();
-		if (receive(monitor, null)) {
-			if (findKeyConflicts()) {
-				throw keysNeeded(EDocumentError.MERGE_NEEDED);
-			}
-		} else if (undecided) {
-			findKeyConflicts(); // nothing new, so they still are
-		}
+		saveOthers(options);
+		shared.update(this, options, monitor);
 	}
 
-	/**
-	 * Brings in the server's newer versions. With {@code keepTheirs}, conflicts are resolved as it says rather than
-	 * failing (SH-09).
-	 *
-	 * @return whether there were any
-	 */
-	private boolean receive(Monitor monitor, Set<String> keepTheirs) throws EDocumentException {
-		Incoming incoming = new Incoming(keepTheirs);
-		ESWorkspaceProvider.INSTANCE.addObserver(incoming);
-		try {
-			onServer(() -> project.update(ESVersionSpec.FACTORY.createHEAD(), incoming,
-					EmfStoreDocumentEngine.progress(monitor)));
-		} catch (ESConflictException e) {
-			incoming.end();
-			throw mergeNeeded(incoming, e);
-		} catch (ESException | RuntimeException e) {
-			incoming.end();
-			throw engine.failure(e, address, EDocumentError.UNREADABLE, "read");
-		} finally {
-			ESWorkspaceProvider.INSTANCE.removeObserver(incoming);
-		}
-		if (incoming.found != null) {
-			incoming.end();
-			throw mergeNeeded(incoming, null);
-		}
-		upToDate();
-		received(incoming);
-		forgetSharing();
-		if (upgrade != null && incoming.started) {
-			showUpgraded(upgrade, temporaryCopy, monitor);
-		}
-		return incoming.started;
-	}
-
-	/** Update, Commit or Sync has brought the copy to the server's newest version, without a conflict. */
-	private synchronized void upToDate() {
-		outOfDate = false;
-		reportedOutOfDate = false;
-		conflicts = List.of();
-	}
-
-	/** Keeps what an update brought in, if anything, and tells listeners it ended. */
-	private void received(Incoming incoming) throws EDocumentException {
-		if (!incoming.started) {
+	/** Before a merge, which leaves no change unsaved: saves the other documents of the project, after asking. */
+	private void saveOthers(Map<String, ?> options) throws EDocumentException {
+		List<EmfStoreDocument> others = shared.othersUnsaved(List.of(this));
+		if (others.isEmpty()) {
 			return;
 		}
-		try {
-			stack().flush();
-			if (!readOnly) {
-				keep();
-			}
-		} finally {
-			incoming.end();
+		shared.confirm(others, "saved", getURI(), asking(options));
+		Set<EmfStoreDocument> saving = new LinkedHashSet<>(others);
+		for (EmfStoreDocument other : others) {
+			other.prepare(options);
 		}
+		if (shared.neededToSave(saving).contains(this)) {
+			saving.add(this); // Update would save it in any case
+			prepare(options);
+		}
+		shared.save(saving, getURI());
+		saving.forEach(document -> document.fire(EDocumentListener::saved));
 	}
 
 	/**
 	 * Sync (OFF-01): Update, then Commit, while the server holds the project for this user, so no other user's commit
 	 * comes in between. While another user holds it, Sync waits in line until {@link EDocument#OPTION_SYNC_TIMEOUT}, or
 	 * until {@code monitor} is canceled, which it asks in the calling thread. Listeners hear {@code updated} once, when
-	 * Sync ends.
+	 * Sync ends. If other open documents have unsaved changes, they are saved first, after asking (EDOC-407), and so are
+	 * sent too.
 	 *
 	 * @throws EDocumentException EDOC-702 on conflicts, with nothing committed; EDOC-708 if the changes make a
 	 *                            duplicate key the policy doesn't let through before anything is merged, and EDOC-702 if
 	 *                            only the merge does (SH-10); EDOC-707 if another user still holds the project when the
-	 *                            wait ends; otherwise as {@link #commit}
+	 *                            wait ends; EDOC-407 as {@link #update}; otherwise as {@link #commit}
 	 */
 	@Override
 	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		checkShared();
-		leaveOutLinks(options);
-		attachments.store(getRoot());
-		keep();
-		checkKeys();
-		connect(options);
-		attachments.upload();
-		Incoming incoming = new Incoming(null);
-		ESSyncResult result;
-		ESWorkspaceProvider.INSTANCE.addObserver(incoming);
-		try {
-			String comment = comment(options);
-			Duration timeout = syncTimeout(options);
-			result = onServer(() -> syncInTime(comment, timeout, incoming, EmfStoreDocumentEngine.progress(monitor)));
-		} catch (ESConflictException e) {
-			incoming.end();
-			throw mergeNeeded(incoming, e);
-		} catch (ESCommitRefusedException e) {
-			// The merge is done, and made a duplicate the user has to decide before the commit.
-			upToDate();
-			received(incoming);
-			forgetSharing();
-			findKeyConflicts();
-			throw keysNeeded(EDocumentError.MERGE_NEEDED);
-		} catch (ESException | RuntimeException e) {
-			EDocumentException failure = engine.failure(e, address, EDocumentError.SAVE_FAILED, "write");
-			try {
-				received(incoming);
-			} catch (EDocumentException notKept) {
-				failure.addSuppressed(notKept);
-			}
-			if (failure.getError() == EDocumentError.OUT_OF_DATE) {
-				becameOutOfDate();
-			}
-			forgetSharing();
-			throw failure;
-		} finally {
-			ESWorkspaceProvider.INSTANCE.removeObserver(incoming);
-		}
-		upToDate();
-		received(incoming);
-		keep();
-		keys.forget();
-		forgetSharing();
-		if (result.isCommitted()) {
-			listeners.fire(l -> l.committed(this));
-		}
+		store(options, true);
+		shared.checkKeys(this);
+		shared.sync(this, options, monitor);
 	}
 
-	/**
-	 * Runs EMFStore's sync, which waits in line for the project. It starts again if it lost its hold on the project
-	 * before the commit, as when the same account syncs from another client, while there is time.
-	 */
-	private ESSyncResult syncInTime(String comment, Duration timeout, Incoming incoming, IProgressMonitor monitor)
-			throws ESException {
-		long deadline = System.nanoTime() + timeout.toNanos();
-		long pause = SYNC_PAUSE_MILLIS;
-		while (true) {
-			long left = Math.max(0, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()));
-			try {
-				return project.sync(new ESSyncOptions().setLogMessage(comment).setUpdateCallback(incoming)
-						.setCommitCheck((synced, duplicates, progress) -> refuseDuplicates()).setMaxLeaseWaitMs(left)
-						.setMaxAttempts(1), monitor);
-			} catch (ESLockExpiredException | ESNotLockOwnerException | ESUpdateRequiredException e) {
-				if (System.nanoTime() - deadline >= 0 || monitor.isCanceled()) {
-					throw e;
-				}
-				try {
-					// at random, so that two clients in each other's way don't stay in step
-					Thread.sleep(ThreadLocalRandom.current().nextLong(pause) + 1);
-				} catch (InterruptedException interrupted) {
-					Thread.currentThread().interrupt();
-					throw e;
-				}
-				pause = Math.min(2 * pause, SYNC_LONGEST_PAUSE_MILLIS);
-			}
-		}
-	}
-
-	/** Runs between Sync's update and its commit, while the server holds the project (SH-10). */
-	private void refuseDuplicates() throws ESCommitRefusedException {
-		if (!keys.find(project).isEmpty()) {
-			throw new ESCommitRefusedException(EDocumentError.DUPLICATE_KEY.getCode());
-		}
-	}
-
-	private Duration syncTimeout(Map<String, ?> options) {
+	Duration syncTimeout(Map<String, ?> options) {
 		Object timeout = options == null ? null : options.get(OPTION_SYNC_TIMEOUT);
 		if (timeout == null) {
 			timeout = this.options.get(OPTION_SYNC_TIMEOUT);
@@ -800,47 +649,14 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	 * @return the state, or null if the document is closed or {@code object} is not in it
 	 */
 	@Override
-	public synchronized EDocumentObjectState getObjectState(EObject object) {
+	public EDocumentObjectState getObjectState(EObject object) {
 		if (!open || object == null) {
 			return null;
 		}
 		if (upgradedCopy != null) {
 			return object.eResource() == upgradedCopy ? EDocumentObjectState.CLEAN : null;
 		}
-		if (!project.contains(object)) {
-			return null;
-		}
-		ESModelElementId id = project.getModelElementId(object);
-		if (id == null) {
-			return EDocumentObjectState.CLEAN;
-		}
-		for (EmfStoreConflicts.Found conflict : conflicts) {
-			if (conflict.id().equals(id.getId())) {
-				return EDocumentObjectState.CONFLICT;
-			}
-		}
-		for (EmfStoreKeys.Found duplicate : keyConflicts()) {
-			if (duplicate.duplicate().elements().contains(object)) {
-				return EDocumentObjectState.CONFLICT;
-			}
-		}
-		int count = operationCount();
-		if (states == null || statesAt != count) {
-			states = new HashMap<>();
-			project.getUncommittedChanges().forEach(this::record);
-			statesAt = count;
-		}
-		return states.getOrDefault(id.getId(), EDocumentObjectState.CLEAN);
-	}
-
-	/** Marks an element that a pending change creates as new, and one it changes for its own sake as changed unless new. */
-	private void record(ESElementChange change) {
-		String id = change.getElementId().getId();
-		switch (change.getKind()) {
-		case CREATED -> states.put(id, EDocumentObjectState.NEW);
-		case DELETED -> states.remove(id);
-		default -> states.putIfAbsent(id, EDocumentObjectState.CHANGED);
-		}
+		return holds(object) ? shared.getObjectState(object) : null;
 	}
 
 	@Override
@@ -861,9 +677,84 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		readOnly = true;
 	}
 
-	/** @return whether the document is open and its project holds {@code element} */
+	boolean isPast() {
+		return past;
+	}
+
+	/** @return whether the document is open and holds {@code element} */
 	boolean holds(EObject element) {
-		return open && element != null && project.contains(element);
+		EObject root = open && element != null ? storedRoot() : null;
+		return root != null && EcoreUtil.isAncestor(root, element);
+	}
+
+	ESLocalProject project() {
+		return project;
+	}
+
+	EmfStoreAttachments attachments() {
+		return attachments;
+	}
+
+	EmfStoreKeys keys() {
+		return keys;
+	}
+
+	boolean ownsAdapterFactory() {
+		return ownsAdapterFactory;
+	}
+
+	/** Tells listeners. */
+	void fire(BiConsumer<EDocumentListener, EDocument> event) {
+		listeners.fire(listener -> event.accept(listener, this));
+	}
+
+	/** The document's changes are written. */
+	void isSaved() {
+		stack().saveIsDone();
+	}
+
+	/** The document's unsaved changes are undone. */
+	void isDiscarded() {
+		attachments.forgetPending();
+		stack().flush();
+	}
+
+	/** Undo can't go back past this: the commands before may hold elements that aren't in the project any more. */
+	void forgetHistory() {
+		stack().flush();
+	}
+
+	/** @return whether the last merge deleted the document, once */
+	boolean becameDeleted() {
+		boolean gone = storedRoot() == null;
+		boolean became = gone && !deleted;
+		deleted = gone;
+		return became;
+	}
+
+	/** Takes the address the project's folders give the document now; @return whether it is another */
+	boolean relocate(EmfStoreFolders folders) {
+		EObject root = storedRoot();
+		EmfStoreFolders.Item item = past || root == null ? null : folders.documentOf(root);
+		if (item == null) {
+			return false;
+		}
+		locate(root);
+		EmfStoreAddress now = shared.address().at(item.path());
+		if (now.equals(address)) {
+			return false;
+		}
+		URI from = getURI();
+		address = now;
+		engine.moved(from, this);
+		return true;
+	}
+
+	/** After an Update: upgrades the server's newer state again, if the document shows an upgraded copy (SPI-05). */
+	void upgradeAgain(Monitor monitor) throws EDocumentException {
+		if (upgrade != null && storedRoot() != null) {
+			showUpgraded(upgrade, monitor);
+		}
 	}
 
 	EmfStoreAddress address() {
@@ -875,118 +766,21 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		return name != null ? name : address.id();
 	}
 
-	/**
-	 * Change notification: has the server tell this document of new versions while it is open, shared and the engine
-	 * wants to know ({@link EmfStoreDocumentEngine#setPollInterval}). Does nothing if that is so already.
-	 */
-	void updateWatch() {
-		boolean wanted = open && project.isShared() && engine.notifiesOfChanges(this);
-		ESProjectWatch ended = null;
-		synchronized (watchLock) {
-			if (watch != null && (!wanted || watched != project)) {
-				ended = watch;
-				watch = null;
-				watched = null;
-			}
-			if (wanted && watch == null) {
-				watched = project;
-				watch = project.watch((of, version, author) -> newVersion(of, version.getIdentifier()));
-			}
-		}
-		if (ended != null) {
-			ended.close();
-		}
-	}
-
-	/** The server announced a version that another user made. */
-	private void newVersion(ESLocalProject of, int version) {
-		synchronized (this) {
-			if (!open || of != project) {
-				return;
-			}
-			if (acting > 0) {
-				// What is under way may bring it in: onServer looks when that has ended.
-				announced = version;
-				return;
-			}
-		}
-		if (of.getBaseVersion().getIdentifier() != version) {
-			becameOutOfDate();
-		}
-	}
-
-	private boolean isWatchConnected() {
-		synchronized (watchLock) {
-			return watch != null && watch.isConnected();
-		}
-	}
-
-	/**
-	 * Change notification where the server can't tell: asks it whether a newer version exists, once signed in, and
-	 * tells listeners {@code serverChanged} as the document becomes out of date. Best effort; skipped while an action
-	 * that reaches the server is under way.
-	 */
-	void poll() {
-		if (isWatchConnected()) {
-			return;
-		}
-		synchronized (this) {
-			if (!open || acting > 0 || !project.isShared()) {
-				return;
-			}
-		}
-		ESUsersession session = project.getUsersession();
-		if (session == null || !session.isLoggedIn()) {
-			return;
-		}
-		boolean current;
-		try {
-			current = project.isUpdated();
-		} catch (ESException | RuntimeException e) {
-			return; // the next poll asks again
-		}
-		if (!current) {
-			becameOutOfDate();
-		}
-	}
-
-	private void becameOutOfDate() {
-		boolean tell;
-		synchronized (this) {
-			if (!open || acting > 0) {
-				outOfDate = true;
-				return;
-			}
-			outOfDate = true;
-			tell = !reportedOutOfDate;
-			reportedOutOfDate = true;
-		}
-		if (tell) {
-			listeners.fire(l -> l.serverChanged(this));
-		}
-	}
-
 	/** Releases the document without changing the local copy. */
 	void dispose() {
 		if (!open) {
 			return;
 		}
-		open = false;
-		updateWatch();
-		unprovide();
-		if (ownsAdapterFactory && adapterFactory instanceof ComposedAdapterFactory composed) {
-			composed.dispose();
-		}
-		if (temporaryCopy) {
-			EmfStoreDocumentEngine.deleteQuietly(project);
-		}
+		handOver();
 	}
 
-	/** Save As...: this document's project now belongs to another document; release the rest. */
+	/** Releases everything but the project; also when another document takes this one's place (Save As...). */
 	private void handOver() {
 		open = false;
-		updateWatch();
-		unprovide();
+		shared.remove(this);
+		if (upgradedCopy != null) {
+			upgradedCopy.eAdapters().remove(domainProvider);
+		}
 		if (ownsAdapterFactory && adapterFactory instanceof ComposedAdapterFactory composed) {
 			composed.dispose();
 		}
@@ -994,68 +788,45 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 
 	// --- Internals ---
 
-	/** The operations the server hasn't received; none for a past version (ON-06), which records none. */
-	private int operationCount() {
-		return project.getUncommittedOperationCount();
-	}
-
-	/** Writes the local copy, and marks the document saved. */
 	/**
-	 * Asks about links to other documents, which a project here can't hold yet, and takes them out (DIR-05).
+	 * Asks about links to documents outside the project (DIR-05), and adds copies of them to it or takes the links out,
+	 * in a step that Undo takes back.
 	 *
-	 * @throws EDocumentException EDOC-804 if the user doesn't agree
+	 * @throws EDocumentException EDOC-804 if the user doesn't agree; EDOC-404 if the content of an added document's
+	 *                            attachment isn't at hand. Nothing is changed then
 	 */
-	private void leaveOutLinks(Map<String, ?> options) throws EDocumentException {
-		EDocumentLinks.leaveOut(engine.getEngines(), this, storedLinks, options,
-				engine.diagnostic(EDocumentError.LINKED_DOCUMENTS, getURI()));
+	private void settleLinks(Map<String, ?> options) throws EDocumentException {
+		EObject root = getRoot();
+		Map<String, Object> own = new HashMap<>(options == null ? Map.of() : options);
+		own.remove(EDocumentLinks.OPTION_ORIGINAL); // set when Save On... shares what it has just stored
+		List<EObject> elements = new ArrayList<>();
+		EcoreUtil.<EObject>getAllContents(Set.of(root)).forEachRemaining(elements::add);
+		EDocumentLinks.Redirection links = new EDocumentLinks(engine.getEngines(),
+				new EmfStoreLinks(engine, project, address, storedLinks), root, own)
+				.redirect(elements, engine.diagnostic(EDocumentError.LINKED_DOCUMENTS, getURI()));
+		if (links == null) {
+			return;
+		}
+		if (!links.getAdded().isEmpty()) {
+			engine.storeAttachments(project, getURI(), links.getAdded(), links.getContent());
+			shared.change(this, () -> EmfStoreDocumentEngine.addAll(project, links.getAdded()), () -> { });
+		}
+		stack().execute(links.toCommand());
 	}
 
-	private void keep() throws EDocumentException {
-		try {
-			project.save();
-		} catch (RuntimeException e) {
-			String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-			throw engine.diagnostic(EDocumentError.SAVE_FAILED, getURI()).value("detail", detail).cause(e)
-					.toException();
+	/** @return this document, and those whose unsaved changes can't stay without its own, once the user agrees */
+	private List<EmfStoreDocument> discarding(Map<String, ?> options) throws EDocumentException {
+		List<EmfStoreDocument> discarded = new ArrayList<>(shared.neededToDiscard(this));
+		if (!discarded.isEmpty()) {
+			shared.confirm(discarded, "discarded", getURI(), asking(options));
 		}
-		savedOperations = operationCount();
-		stack().saveIsDone();
-	}
-
-	/** Undoes the operations recorded since the last Save, so the project is as last saved. */
-	private void discard() {
-		int unsaved = operationCount() - savedOperations;
-		if (unsaved > 0) {
-			project.undoLastOperations(unsaved);
-		}
-		attachments.forgetPending();
-		stack().flush();
-		savedOperations = operationCount();
-	}
-
-	private void provide() {
-		domainProvider = new AdapterFactoryEditingDomain.EditingDomainProvider(editingDomain);
-		Resource resource = projectResource();
-		if (resource != null) {
-			resource.eAdapters().add(domainProvider);
-		}
-	}
-
-	private void unprovide() {
-		Resource resource = projectResource();
-		if (resource != null && domainProvider != null) {
-			resource.eAdapters().remove(domainProvider);
-		}
-		if (upgradedCopy != null && domainProvider != null) {
-			upgradedCopy.eAdapters().remove(domainProvider);
-		}
-		domainProvider = null;
+		discarded.add(this);
+		return discarded;
 	}
 
 	/** The resource of the project in EMFStore's workspace. */
 	private Resource projectResource() {
-		EObject root = storedRoot();
-		return root == null ? null : root.eResource();
+		return shared.resource();
 	}
 
 	/** The resource the document shows: the upgraded copy's, or the project's. */
@@ -1063,53 +834,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		return upgradedCopy != null ? upgradedCopy : projectResource();
 	}
 
-	private synchronized void forgetSharing() {
-		states = null;
-		statesAt = -1;
-		keysToDecide = false;
-		keyConflicts = null;
-	}
-
-	/** The duplicates to decide (SH-10): none until an action found some, and then as the model is now. */
-	private synchronized List<EmfStoreKeys.Found> keyConflicts() {
-		if (!open || readOnly || !keysToDecide) {
-			return List.of();
-		}
-		int count = operationCount();
-		if (keyConflicts == null || keyConflictsAt != count) {
-			keyConflicts = keys.find(project);
-			keyConflictsAt = count;
-		}
-		return keyConflicts;
-	}
-
-	private synchronized boolean hasKeysToDecide() {
-		return keysToDecide;
-	}
-
-	/** Looks for duplicates to decide, which {@link #getConflicts()} then lists; @return whether there are any */
-	private synchronized boolean findKeyConflicts() {
-		keyConflicts = null;
-		keysToDecide = true;
-		return !keyConflicts().isEmpty();
-	}
-
-	/** @throws EDocumentException EDOC-708 if there are duplicates to decide */
-	private void checkKeys() throws EDocumentException {
-		if (findKeyConflicts()) {
-			throw keysNeeded(EDocumentError.DUPLICATE_KEY);
-		}
-	}
-
-	/** EDOC-702 counts the duplicates; EDOC-708, which says that nothing was sent, counts my elements in them. */
-	private EDocumentException keysNeeded(EDocumentError error) {
-		List<EmfStoreKeys.Found> found = keyConflicts();
-		long count = error == EDocumentError.MERGE_NEEDED ? found.size()
-				: found.stream().flatMap(f -> f.conflict().mine().stream()).distinct().count();
-		return engine.diagnostic(error, getURI()).value("count", (int) count).toException();
-	}
-
-	private String comment(Map<String, ?> options) {
+	String comment(Map<String, ?> options) {
 		Object comment = options == null ? null : options.get(OPTION_COMMIT_COMMENT);
 		if (comment == null) {
 			comment = this.options.get(OPTION_COMMIT_COMMENT);
@@ -1117,55 +842,9 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		return comment instanceof String s && !s.isBlank() ? s : "Committed by Bindery";
 	}
 
-	/** Signs in, if needed, and makes the project's calls use the session. */
-	private ESUsersession connect(Map<String, ?> options) throws EDocumentException {
-		EmfStoreDocumentEngine.Server server = engine.signIn(address,
-				EDocumentCredentialProvider.from(options) != null ? options : this.options);
-		server.assign(project);
-		return server.session;
-	}
-
-	@FunctionalInterface
-	private interface Call<T> {
-		T run() throws ESException;
-	}
-
-	/** Runs a call that reaches the server; polling waits for it. */
-	private <T> T onServer(Call<T> call) throws ESException {
-		synchronized (this) {
-			acting++;
-		}
-		try {
-			return call.run();
-		} finally {
-			int version;
-			synchronized (this) {
-				acting--;
-				version = acting == 0 ? announced : -1;
-				if (acting == 0) {
-					announced = -1;
-				}
-			}
-			updateWatch(); // Share may have shared the project
-			if (version >= 0 && version > project.getBaseVersion().getIdentifier()) {
-				becameOutOfDate();
-			}
-		}
-	}
-
-	/**
-	 * EDOC-702, counting the elements in conflict between the pending changes and the server's newer versions, which
-	 * {@link #getConflicts()} then lists (SH-09).
-	 */
-	private EDocumentException mergeNeeded(Incoming incoming, Throwable cause) {
-		List<EmfStoreConflicts.Found> found = incoming.found == null ? List.of() : incoming.found;
-		synchronized (this) {
-			conflicts = found;
-			states = null;
-		}
-		var diagnostic = engine.diagnostic(EDocumentError.MERGE_NEEDED, getURI()).value("count",
-				Math.max(1, found.size()));
-		return (cause == null ? diagnostic : diagnostic.cause(cause)).toException();
+	/** The options to sign in with: an action's own if they have a credential provider, or those of New or Open. */
+	Map<String, ?> signInOptions(Map<String, ?> options) {
+		return EDocumentCredentialProvider.from(options) != null ? options : this.options;
 	}
 
 	private EDocumentCommandStack stack() {
@@ -1193,102 +872,6 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		}
 	}
 
-	/** The longest first and later pauses before Sync starts again. */
-	private static final long SYNC_PAUSE_MILLIS = 50;
-	private static final long SYNC_LONGEST_PAUSE_MILLIS = 1000;
-
-	/** Commit refuses a copy behind the server (EDOC-703) rather than updating it. */
-	private static final ESCommitCallback COMMIT = new ESCommitCallback() {
-		@Override
-		public boolean baseVersionOutOfDate(ESLocalProject project, IProgressMonitor monitor) {
-			return false;
-		}
-
-		@Override
-		public boolean inspectChanges(ESLocalProject project, ESChangePackage changePackage,
-				ESModelElementIdToEObjectMapping idToEObjectMapping) {
-			return true;
-		}
-
-		@Override
-		public void noLocalChanges(ESLocalProject project) {
-			// nothing to send
-		}
-	};
-
-	/**
-	 * Update's callback: records conflicts, which cancel the update so the copy stays untouched, or, when resolving,
-	 * decides them; and, as a merge observer, tells listeners {@code updating} when EMFStore starts changing the
-	 * copy, which it does only after its conflict check, so an Update that conflicts tells them nothing (SPI-11).
-	 */
-	private final class Incoming implements ESUpdateCallback, ESMergeObserver {
-		private final Set<String> keepTheirs;
-		boolean started;
-		List<EmfStoreConflicts.Found> found;
-		private boolean ended;
-
-		Incoming(Set<String> keepTheirs) {
-			this.keepTheirs = keepTheirs;
-		}
-
-		@Override
-		public boolean inspectChanges(ESLocalProject project, List<ESChangePackage> changes,
-				ESModelElementIdToEObjectMapping idToEObjectMapping) {
-			return true;
-		}
-
-		/** EMFStore reverts the copy's pending changes first, whether there are any or not, then applies theirs. */
-		@Override
-		public void preRevertMyChanges(ESLocalProject changed, ESChangePackage changePackage) {
-			if (!started && changed.getLocalProjectId().getId().equals(project.getLocalProjectId().getId())) {
-				started = true;
-				listeners.fire(l -> l.updating(EmfStoreDocument.this));
-			}
-		}
-
-		@Override
-		public void postRevertMyChanges(ESLocalProject changed) {
-			// started already
-		}
-
-		@Override
-		public void postApplyTheirChanges(ESLocalProject changed, List<ESChangePackage> theirChangePackages) {
-			// started already
-		}
-
-		@Override
-		public void postApplyMergedChanges(ESLocalProject changed, ESChangePackage changePackage) {
-			// ended by receive, once the copy is saved
-		}
-
-		@Override
-		public void noChangesOnServer() {
-			// up to date
-		}
-
-		@Override
-		public boolean conflictOccurred(ESConflictSet changeConflict, IProgressMonitor monitor) {
-			if (keepTheirs != null) {
-				EmfStoreConflicts.resolve(changeConflict, keepTheirs);
-				return true;
-			}
-			try {
-				found = EmfStoreConflicts.find(project, changeConflict);
-			} catch (RuntimeException e) {
-				found = List.of();
-			}
-			return false;
-		}
-
-		/** Ends an update listeners were told of, however it ended. */
-		void end() {
-			if (started && !ended) {
-				ended = true;
-				listeners.fire(l -> l.updated(EmfStoreDocument.this));
-			}
-		}
-	}
-
 	/**
 	 * Conflicts (SH-09). Resolving runs Update again and decides each group of conflicting changes EMFStore found:
 	 * theirs where an element of the group is resolved {@code KEEP_THEIRS} or deleted by another user, and mine, on top
@@ -1298,10 +881,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 
 		@Override
 		public List<EDocumentConflict> getConflicts() {
-			List<EmfStoreConflicts.Found> found;
-			synchronized (EmfStoreDocument.this) {
-				found = conflicts;
-			}
+			List<EmfStoreConflicts.Found> found = shared.conflicts();
 			if (!open || readOnly) {
 				return List.of();
 			}
@@ -1335,10 +915,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			if (readOnly) {
 				return;
 			}
-			List<EmfStoreConflicts.Found> found;
-			synchronized (EmfStoreDocument.this) {
-				found = conflicts;
-			}
+			List<EmfStoreConflicts.Found> found = shared.conflicts();
 			Set<String> theirs = new HashSet<>();
 			for (EmfStoreConflicts.Found conflict : found) {
 				EDocumentConflict.Resolution choice = choices.get(conflict.element());
@@ -1350,22 +927,22 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 					theirs.add(conflict.id());
 				}
 			}
-			connect(options);
-			receive(monitor, theirs);
-			stack().flush();
-			keep();
-			forgetSharing();
-			findKeyConflicts();
+			saveOthers(options);
+			shared.resolve(EmfStoreDocument.this, theirs, monitor);
+		}
+
+		private List<EmfStoreKeys.Found> keysToDecide() {
+			return open && !readOnly ? shared.keyConflicts() : List.of();
 		}
 
 		@Override
 		public List<EDocumentKeyConflict> getKeyConflicts() {
-			return keyConflicts().stream().map(EmfStoreKeys.Found::conflict).toList();
+			return keysToDecide().stream().map(EmfStoreKeys.Found::conflict).toList();
 		}
 
 		@Override
 		public List<EDocumentKeyConflict.Difference> getKeyDifferences(EDocumentKeyConflict conflict) {
-			return keyConflicts().stream().filter(found -> found.conflict().equals(conflict)).findFirst()
+			return keysToDecide().stream().filter(found -> found.conflict().equals(conflict)).findFirst()
 					.map(EmfStoreKeys.Found::differences).orElse(List.of());
 		}
 
@@ -1373,7 +950,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		public void resolveKeys(Map<EDocumentKeyConflict, EDocumentKeyConflict.Resolution> choices,
 				Map<EDocumentKeyConflict, ? extends Map<EDocumentKeyConflict.Difference, EObject>> values) {
 			Map<EmfStoreKeys.Found, EDocumentKeyConflict.Resolution> chosen = new LinkedHashMap<>();
-			for (EmfStoreKeys.Found found : keyConflicts()) {
+			for (EmfStoreKeys.Found found : keysToDecide()) {
 				EDocumentKeyConflict.Resolution choice = choices.get(found.conflict());
 				if (choice != null) {
 					chosen.put(found, choice);
@@ -1413,24 +990,26 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 					keys.keep(found, project);
 				}
 			});
-			synchronized (EmfStoreDocument.this) {
-				keyConflicts = null;
-			}
+			shared.lookForKeyConflictsAgain();
 		}
 	}
 
 	/**
 	 * History (ON-06, OFF-05), from the server's versions of the project (02-engines.md, EMFStore engine, History).
-	 * Every version changes the project, which is the document, so each is a commit: from the version the local copy
-	 * is based on back to the first, the one Share or New created. A commit's ID is its version number.
+	 * Each version that changed the document is a commit: from the version the local copy is based on back to the one
+	 * that added the document. A commit's ID is its version number.
 	 */
 	private final class History implements EDocumentHistory {
 
 		@Override
 		public List<EDocumentCommit> getCommits(Monitor monitor) throws EDocumentException {
 			List<EDocumentCommit> result = new ArrayList<>();
-			for (ESHistoryInfo info : infos(false, monitor)) {
-				result.add(commit(info));
+			// Without folders, every version changed the one document, and EMFStore needn't send the changes.
+			EmfStoreVersions versions = entryId == null ? null : new EmfStoreVersions(project, storedRoot());
+			for (ESHistoryInfo info : infos(versions != null, monitor)) {
+				if (versions == null || versions.changed(info)) {
+					result.add(commit(info));
+				}
 			}
 			return result;
 		}
@@ -1481,7 +1060,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 						collect(info, later, new HashSet<>());
 					}
 				}
-				for (var contents = EcoreUtil.<EObject>getAllContents(project.getModelElements(), false); contents
+				for (var contents = EcoreUtil.<EObject>getAllContents(List.of(storedRoot()), false); contents
 						.hasNext();) {
 					EObject element = contents.next();
 					ESModelElementId id = project.getModelElementId(element);
@@ -1501,7 +1080,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			List<EObject> result = new ArrayList<>();
 			for (String id : ids) {
 				EObject element = element(EmfStoreDocument.this, id);
-				if (element != null) {
+				if (holds(element)) {
 					result.add(element);
 				}
 			}
@@ -1519,7 +1098,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			ESPrimaryVersionSpec version = version(number(commit));
 			Map<String, Object> pastOptions = new HashMap<>(options == null ? Map.of() : options);
 			pastOptions.put(OPTION_READ_ONLY, Boolean.TRUE);
-			return engine.openPast(address, version, pastOptions, monitor);
+			return engine.openPast(address, version, rootId, entryId, pastOptions, monitor);
 		}
 
 		/** Elements keep their EMFStore model element ID in every version of the project. */
@@ -1557,7 +1136,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 
 		/** @return the element of {@code document} with the model element ID {@code id}, or null if it has none */
 		private EObject element(EmfStoreDocument document, String id) {
-			return document.project.getModelElement(ESModelElementIdFactory.fromString(id));
+			return document.element(id);
 		}
 
 		/** @return the versions from the one the local copy is based on back to the first, newest first */
@@ -1570,10 +1149,10 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		/** @return {@code version} and up to {@code older} versions before it, newest first */
 		private List<ESHistoryInfo> query(ESPrimaryVersionSpec version, int older, boolean withChanges,
 				Monitor monitor) throws EDocumentException {
-			connect(null);
+			shared.connect(EmfStoreDocument.this, null);
 			List<ESHistoryInfo> found;
 			try {
-				found = onServer(() -> project.getHistoryInfos(
+				found = shared.onServer(() -> project.getHistoryInfos(
 						ESHistoryQuery.FACTORY.rangeQuery(version, 0, older, false, false, false, withChanges),
 						EmfStoreDocumentEngine.progress(monitor)));
 			} catch (ESException | RuntimeException e) {
@@ -1637,7 +1216,20 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		}
 	}
 
-	/** The document's root resource: its contents are the project's root element, which it doesn't contain. */
+	/** The document's own adapter factory, which tells EMF the domain to edit with when several documents are open. */
+	private final class OwnAdapterFactory extends ComposedAdapterFactory implements IEditingDomainProvider {
+
+		OwnAdapterFactory() {
+			super(ComposedAdapterFactory.Descriptor.Registry.INSTANCE);
+		}
+
+		@Override
+		public EditingDomain getEditingDomain() {
+			return editingDomain;
+		}
+	}
+
+	/** The document's root resource: its contents are the document's root element, which it doesn't contain. */
 	private final class RootView extends ResourceImpl {
 
 		@Override

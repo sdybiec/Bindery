@@ -731,6 +731,23 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		return isSaveNeeded();
 	}
 
+	/** DIR-04: in offline mode, every document with saved changes in the local copy; online, this one alone. */
+	@Override
+	public List<URI> getPendingDocuments() {
+		Set<URI> pending = new LinkedHashSet<>();
+		if (isCommitNeeded() && (offline == null || isSaveNeeded())) {
+			pending.add(getURI());
+		}
+		if (open && !readOnly && offline != null && offline.isCommitNeeded()) {
+			for (CDOResource resource : offline.changedResources()) {
+				pending.add(engine.getDocumentUri(
+						new CdoAddress(address.server(), address.repository(), List.of(resource.getPath().substring(1).split("/")))
+								.toURI()));
+			}
+		}
+		return List.copyOf(pending);
+	}
+
 	/**
 	 * @return whether the server has commits the local copy hasn't taken, in offline mode; never online, where
 	 *         other users' commits arrive as they happen (ON-03)

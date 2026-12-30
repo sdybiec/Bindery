@@ -569,6 +569,24 @@
       "retryable": false
     },
     {
+      "code": "EDOC-407",
+      "constant": "OTHER_UNSAVED_CHANGES",
+      "name": "Other unsaved changes",
+      "category": "Saving",
+      "severity": "warning",
+      "engines": [
+        "emfstore"
+      ],
+      "message": "{documents} {count:has/have} unsaved changes that must be {action} too.",
+      "placeholders": [
+        "action",
+        "count",
+        "documents"
+      ],
+      "recovery": "Agree, or cancel",
+      "retryable": false
+    },
+    {
       "code": "EDOC-501",
       "constant": "SIGN_IN_NEEDED",
       "name": "Sign-in needed",

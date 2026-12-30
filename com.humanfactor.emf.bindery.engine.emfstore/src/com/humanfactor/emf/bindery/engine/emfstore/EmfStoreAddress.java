@@ -9,6 +9,9 @@
  */
 package com.humanfactor.emf.bindery.engine.emfstore;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.eclipse.emf.common.util.URI;
 
 /**
@@ -23,7 +26,7 @@ import org.eclipse.emf.common.util.URI;
  * @param id   the project's global ID, its name for {@link Kind#NEW}, or its local ID for {@link Kind#LOCAL}; null
  *             for a server
  */
-record EmfStoreAddress(String host, int port, Kind kind, String id) {
+record EmfStoreAddress(String host, int port, Kind kind, String id, List<String> path) {
 
 	/** What an address names. */
 	enum Kind {
@@ -56,30 +59,31 @@ record EmfStoreAddress(String host, int port, Kind kind, String id) {
 				return null;
 			}
 		}
-		int count = uri.segmentCount();
-		if (count == 1 && uri.segment(0).isEmpty()) {
-			count = 0; // emfstore://host/
-		}
-		for (int i = 0; i < count; i++) {
-			if (uri.segment(i).isEmpty()) {
-				return null;
-			}
-		}
 		String host = uri.host();
-		return switch (count) {
-		case 0 -> new EmfStoreAddress(host, port, Kind.SERVER, null);
-		case 1 -> new EmfStoreAddress(host, port, Kind.PROJECT, URI.decode(uri.segment(0)));
-		case 2 -> switch (uri.segment(0)) {
-			case NEW_SEGMENT -> new EmfStoreAddress(host, port, Kind.NEW, URI.decode(uri.segment(1)));
-			case LOCAL_SEGMENT -> new EmfStoreAddress(host, port, Kind.LOCAL, URI.decode(uri.segment(1)));
-			default -> null;
+		if (uri.segmentCount() == 0 || uri.segmentCount() == 1 && uri.segment(0).isEmpty()) { // emfstore://host/
+			return server(host, port);
+		}
+		List<String> segments = uri.segmentsList().stream().map(URI::decode).toList();
+		Kind kind = segments.size() == 1 ? Kind.PROJECT : switch (uri.segment(0)) {
+		case NEW_SEGMENT -> Kind.NEW;
+		case LOCAL_SEGMENT -> Kind.LOCAL;
+		default -> Kind.PROJECT;
 		};
-		default -> null;
-		};
+		int project = kind == Kind.PROJECT ? 0 : 1;
+		List<String> path = segments.subList(project + 1, segments.size());
+		if (segments.get(project).isEmpty() || !path.stream().allMatch(EmfStoreAddress::isName)) {
+			return null;
+		}
+		return new EmfStoreAddress(host, port, kind, segments.get(project), List.copyOf(path));
+	}
+
+	/** @return whether a folder or document can have this name (09-model-folders.md, Addresses) */
+	static boolean isName(String name) {
+		return !name.isEmpty() && !name.equals(".") && !name.equals("..") && !name.contains("/");
 	}
 
 	static EmfStoreAddress server(String host, int port) {
-		return new EmfStoreAddress(host, port, Kind.SERVER, null);
+		return new EmfStoreAddress(host, port, Kind.SERVER, null, List.of());
 	}
 
 	/** @return the address of this address's server */
@@ -89,12 +93,22 @@ record EmfStoreAddress(String host, int port, Kind kind, String id) {
 
 	/** @return the address of the shared project {@code projectId} on this address's server */
 	EmfStoreAddress project(String projectId) {
-		return new EmfStoreAddress(host, port, Kind.PROJECT, projectId);
+		return new EmfStoreAddress(host, port, Kind.PROJECT, projectId, List.of());
 	}
 
 	/** @return the address of the unshared local project {@code localId} on this address's server */
 	EmfStoreAddress local(String localId) {
-		return new EmfStoreAddress(host, port, Kind.LOCAL, localId);
+		return new EmfStoreAddress(host, port, Kind.LOCAL, localId, List.of());
+	}
+
+	/** @return the address of a folder or document in this address's project, or of the project if {@code path} is empty */
+	EmfStoreAddress at(List<String> path) {
+		return new EmfStoreAddress(host, port, kind, id, List.copyOf(path));
+	}
+
+	/** @return whether both are in the same project */
+	boolean isInProjectOf(EmfStoreAddress other) {
+		return at(List.of()).equals(other.at(List.of()));
 	}
 
 	/** @return the server's display address: the host, and the port if it isn't 8080 */
@@ -104,15 +118,15 @@ record EmfStoreAddress(String host, int port, Kind kind, String id) {
 
 	/** @return the URI for this address, each segment percent-encoded */
 	URI toURI() {
-		String authority = serverName();
-		return switch (kind) {
-		case SERVER -> URI.createURI(SCHEME + "://" + authority);
-		case PROJECT -> URI.createHierarchicalURI(SCHEME, authority, null,
-				new String[] { URI.encodeSegment(id, false) }, null, null);
-		case NEW -> URI.createHierarchicalURI(SCHEME, authority, null,
-				new String[] { NEW_SEGMENT, URI.encodeSegment(id, false) }, null, null);
-		case LOCAL -> URI.createHierarchicalURI(SCHEME, authority, null,
-				new String[] { LOCAL_SEGMENT, URI.encodeSegment(id, false) }, null, null);
-		};
+		if (kind == Kind.SERVER) {
+			return URI.createURI(SCHEME + "://" + serverName());
+		}
+		List<String> segments = new ArrayList<>();
+		if (kind != Kind.PROJECT) {
+			segments.add(kind == Kind.NEW ? NEW_SEGMENT : LOCAL_SEGMENT);
+		}
+		segments.add(URI.encodeSegment(id, false));
+		path.forEach(name -> segments.add(URI.encodeSegment(name, false)));
+		return URI.createHierarchicalURI(SCHEME, serverName(), null, segments.toArray(String[]::new), null, null);
 	}
 }

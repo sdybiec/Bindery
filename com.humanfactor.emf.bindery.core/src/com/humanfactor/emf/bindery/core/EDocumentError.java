@@ -82,6 +82,8 @@ public enum EDocumentError {
 	INVALID_MODEL(405, Severity.ERROR, "Invalid model", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-406 Content not removed (Saving): {count} unused {count:attachment/attachments} of {uri} could not be removed. */
 	CONTENT_NOT_REMOVED(406, Severity.ERROR, "Content not removed", new String[] { "xmi" }, false),
+	/** EDOC-407 Other unsaved changes (Saving): {documents} {count:has/have} unsaved changes that must be {action} too. */
+	OTHER_UNSAVED_CHANGES(407, Severity.WARNING, "Other unsaved changes", new String[] { "emfstore" }, false),
 	/** EDOC-501 Sign-in needed (Access): Sign in to {server} to use {uri}. */
 	SIGN_IN_NEEDED(501, Severity.ERROR, "Sign-in needed", new String[] { "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-502 Access denied (Access): You don't have {permission} access to {uri}. */

@@ -16,7 +16,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 import org.eclipse.emf.common.util.TreeIterator;
@@ -45,6 +47,8 @@ final class EmfStoreAttachments extends EDocumentAttachments {
 	private final Supplier<ESLocalProject> project;
 	private final Supplier<URI> uri;
 	private final Supplier<Boolean> readOnly;
+	/** Names this document's own folder for content it hasn't saved. */
+	private final String own = UUID.randomUUID().toString();
 	/** New, Save As... and Save On... (SPI-09): the attachments that hold the content of the model's values. */
 	private EDocumentAttachments source;
 
@@ -192,6 +196,7 @@ final class EmfStoreAttachments extends EDocumentAttachments {
 				try (var listed = Files.list(pending())) {
 					listed.forEach(EmfStoreAttachments::deleteQuietly);
 				}
+				deleteQuietly(pending());
 			}
 		} catch (IOException | RuntimeException e) {
 			// leftovers are replaced by the next content with the same digest
@@ -205,8 +210,24 @@ final class EmfStoreAttachments extends EDocumentAttachments {
 	}
 
 	private Path pending() {
+		return pending(project.get()).resolve(own);
+	}
+
+	private static Path pending(ESLocalProject project) {
 		return EmfStoreDocumentEngine.workspaceFolder().resolve("bindery-attachments")
-				.resolve(project.get().getLocalProjectId().getId()).resolve("pending");
+				.resolve(project.getLocalProjectId().getId()).resolve("pending");
+	}
+
+	/** Deletes the content that documents hadn't saved when the application ended without closing them. */
+	static void deleteLeftovers(ESLocalProject project) {
+		if (!Files.isDirectory(pending(project))) {
+			return;
+		}
+		try (var files = Files.walk(pending(project))) {
+			files.sorted(Comparator.reverseOrder()).forEach(EmfStoreAttachments::deleteQuietly);
+		} catch (IOException | RuntimeException e) {
+			// they take up space and nothing reads them
+		}
 	}
 
 	/** @return the pending file holding {@code value}'s content, if its size is the value's, or null */

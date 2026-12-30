@@ -9,9 +9,11 @@
  */
 package com.humanfactor.emf.bindery.core;
 
+import java.util.List;
 import java.util.Map;
 
 import org.eclipse.emf.common.util.Monitor;
+import org.eclipse.emf.common.util.URI;
 
 /**
  * Share, Commit, Update and Sync (OFF-01), from {@link EDocument#getSynchronization}: the same actions with the same
@@ -36,6 +38,13 @@ public interface EDocumentSynchronization {
 
 	/** @return whether the document has changes the server hasn't received, saved or not (Pending commit overlay) */
 	boolean isCommitNeeded();
+
+	/**
+	 * @return the addresses of the documents whose changes a Commit from this one would send (DIR-04): this one, if it
+	 *         has any, and others of its project with saved changes, open or not. An application can name them before it
+	 *         commits
+	 */
+	List<URI> getPendingDocuments();
 
 	/**
 	 * @return whether the engine knows the server holds changes the document hasn't brought in, until Update or Sync

@@ -111,7 +111,8 @@ class EmfStoreDocumentEngineTest {
 		URI uri = document.getURI();
 		assertEquals("emfstore", uri.scheme());
 		assertEquals("localhost:" + server.port(), uri.authority());
-		assertEquals(1, uri.segmentCount(), uri.toString());
+		assertEquals(2, uri.segmentCount(), uri.toString());
+		assertEquals("Library", uri.lastSegment(), "the document is named after its project");
 		assertTrue(document.isShared());
 		assertEquals("Library", document.getDisplayName());
 		assertEquals("Library", engine.getDisplayName(uri));
@@ -119,7 +120,12 @@ class EmfStoreDocumentEngineTest {
 
 		assertTrue(engine.getNamespace().getRoots().contains(server.uri()));
 		assertTrue(engine.getNamespace().isContainer(server.uri()));
-		assertTrue(engine.getNamespace().getChildren(server.uri()).contains(uri));
+		URI project = uri.trimSegments(1);
+		assertTrue(engine.getNamespace().getChildren(server.uri()).contains(project));
+		assertTrue(engine.getNamespace().isContainer(project));
+		assertEquals(List.of(uri), engine.getNamespace().getChildren(project));
+		assertFalse(engine.getNamespace().isContainer(uri));
+		assertTrue(engine.getNamespace().exists(project));
 		assertTrue(engine.getNamespace().exists(uri));
 		assertFalse(engine.getNamespace().exists(server.uri().appendSegment("_noSuchProject")));
 	}
@@ -139,7 +145,8 @@ class EmfStoreDocumentEngineTest {
 		assertTrue(engine.canHandle(base.appendSegment("_id")));
 		assertTrue(engine.canHandle(base.appendSegment("new").appendSegment("A name")));
 		assertTrue(engine.canHandle(base.appendSegment("local").appendSegment("_id")));
-		assertFalse(engine.canHandle(base.appendSegment("other").appendSegment("_id")));
+		assertTrue(engine.canHandle(base.appendSegment("_id").appendSegment("sales").appendSegment("Orders")));
+		assertFalse(engine.canHandle(base.appendSegment("_id").appendSegment("sales").appendSegment("")));
 		assertFalse(engine.canHandle(URI.createURI("vellum://localhost/a/a")));
 		assertFalse(engine.canHandle(URI.createURI("emfstore:///_id")));
 
@@ -413,10 +420,10 @@ class EmfStoreDocumentEngineTest {
 		reopened.share(options, null);
 		assertTrue(reopened.isShared());
 		assertNotEquals(localUri, reopened.getURI());
-		assertEquals(1, reopened.getURI().segmentCount());
+		assertEquals(2, reopened.getURI().segmentCount());
 		assertTrue(heard.contains("committed"));
 		assertSame(reopened, engine.open(reopened.getURI(), options, null));
-		assertTrue(engine.getNamespace().getChildren(server.uri()).contains(reopened.getURI()));
+		assertTrue(engine.getNamespace().getChildren(server.uri()).contains(reopened.getURI().trimSegments(1)));
 	}
 
 	@Test
@@ -431,7 +438,7 @@ class EmfStoreDocumentEngineTest {
 		assertEquals(EDocumentError.NO_LOCAL_COPY, e.getError());
 
 		EDocument checkedOut = engine.checkout(uri, options, null);
-		assertEquals(uri, checkedOut.getURI());
+		assertEquals(uri.appendSegment("Elsewhere"), checkedOut.getURI(), "the project's address opens its only document");
 		assertEquals("Book", ((EClass) ((EPackage) checkedOut.getRoot()).getEClassifiers().get(0)).getName());
 		checkedOut.close(UnsavedChanges.SAVE, null, null);
 
@@ -439,7 +446,7 @@ class EmfStoreDocumentEngineTest {
 		assertEquals(EDocumentError.ALREADY_EXISTS, replace.getError());
 		Map<String, Object> replacing = new HashMap<>(options);
 		replacing.put(EDocument.OPTION_WARNING_HANDLER, EDocumentWarningHandler.CONTINUE_ALL);
-		assertEquals(uri, engine.checkout(uri, replacing, null).getURI());
+		assertEquals(uri.appendSegment("Elsewhere"), engine.checkout(uri, replacing, null).getURI());
 	}
 
 	@Test

@@ -11,11 +11,13 @@ package com.humanfactor.emf.bindery.engine.emfstore;
 
 import java.io.InputStream;
 import java.net.SocketTimeoutException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -38,8 +40,10 @@ import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspace;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
+import org.eclipse.emf.emfstore.client.directory.Element;
 import org.eclipse.emf.emfstore.client.exceptions.ESCertificateException;
 import org.eclipse.emf.emfstore.client.util.RunESCommand;
+import org.eclipse.emf.emfstore.common.model.ESModelElementIdFactory;
 import org.eclipse.emf.emfstore.server.exceptions.ESDifferentBaseVersionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
 import org.eclipse.emf.emfstore.server.exceptions.ESLockExpiredException;
@@ -60,6 +64,7 @@ import com.humanfactor.emf.bindery.core.EDocumentAttachments;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentLinks;
+import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.EDocumentNamespace;
 import com.humanfactor.emf.bindery.core.EDocumentReplicas;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
@@ -71,9 +76,9 @@ import org.eclipse.emf.emfstore.server.exceptions.ESConnectionException;
 import org.eclipse.emf.emfstore.server.exceptions.ESProjectNotFoundException;
 
 /**
- * The EMFStore engine (02-engines.md, EMFStore engine): documents are projects on EMFStore servers, reached
- * with EMFStore's client. A shared document's URI is {@code emfstore://<host>[:port]/<projectId>}, naming the
- * project by its global ID (SPI-02).
+ * The EMFStore engine (02-engines.md, EMFStore engine): documents are stored in projects on EMFStore servers, in
+ * folders (DIR-01), reached with EMFStore's client. A shared document's URI is
+ * {@code emfstore://<host>[:port]/<projectId>/<folder>/.../<name>}, naming the project by its global ID (SPI-02).
  * <p>
  * EMFStore keeps one client workspace per runtime, which holds the local copy of every project (OFF-03). Save writes
  * the local copy and commits nothing, so it works without the server; Commit, Update and Sync talk to the server
@@ -131,6 +136,8 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	private final Supplier<XmiUpgrading> upgrading;
 	private final Map<String, Server> servers = new HashMap<>();
 	private final Map<URI, EmfStoreDocument> openDocuments = new HashMap<>();
+	/** The projects with open documents, by local ID. */
+	private final Map<String, EmfStoreProject> projects = new HashMap<>();
 	/** Documents showing a past version (ON-06), which Open never returns: they share their URI with the project's. */
 	private final Set<EmfStoreDocument> pastDocuments = new LinkedHashSet<>();
 	private final Set<URI> serverRoots = new LinkedHashSet<>();
@@ -249,8 +256,8 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	}
 
 	/**
-	 * Accepts {@code emfstore://<host>[:port]}, {@code .../<projectId>}, {@code .../new/<name>} and
-	 * {@code .../local/<localId>} URIs (SPI-02).
+	 * Accepts {@code emfstore://<host>[:port]}, {@code .../<projectId>}, {@code .../new/<project>} and
+	 * {@code .../local/<localId>} URIs, the last three with or without a path in the project (SPI-02, DIR-01).
 	 */
 	@Override
 	public boolean canHandle(URI uri) {
@@ -282,8 +289,8 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	}
 
 	/**
-	 * The display name is the project's name, when the document is open or has a local copy; otherwise the name
-	 * New gives, or the project ID.
+	 * The display name is the document's name in its folder, or, for a project's own address, the project's name when it
+	 * has a local copy; otherwise the name New gives, or the project ID.
 	 */
 	@Override
 	public String getDisplayName(URI uri) {
@@ -291,14 +298,11 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		if (address == null || address.kind() == EmfStoreAddress.Kind.SERVER) {
 			return EDocumentEngine.super.getDisplayName(uri);
 		}
+		if (!address.path().isEmpty()) {
+			return address.path().get(address.path().size() - 1);
+		}
 		if (address.kind() == EmfStoreAddress.Kind.NEW) {
 			return address.id();
-		}
-		synchronized (this) {
-			EmfStoreDocument open = openDocuments.get(address.toURI());
-			if (open != null) {
-				return open.projectName();
-			}
 		}
 		if (started) {
 			try {
@@ -407,16 +411,23 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	}
 
 	/**
-	 * New (SPI-03): creates a project named by {@code emfstore://<host>[:port]/new/<name>} in the local workspace,
-	 * holding a copy of {@code root}, and shares it (OFF-01, Share). The document's URI then names the project by
-	 * the global ID the server gave it. When sharing on New is off ({@link #OPTION_SHARE_ON_NEW}), the project
-	 * exists only in the local workspace until {@link EmfStoreDocument#share}, and its URI is
-	 * {@code emfstore://<host>[:port]/local/<localId>}. Project names need not be unique, so New never replaces a
-	 * project.
+	 * New (SPI-03): stores a copy of {@code root} as a document.
+	 * <ul>
+	 * <li>{@code emfstore://<host>[:port]/new/<project>/<folder>/.../<name>} creates a project in the local workspace
+	 * and shares it (OFF-01, Share). The document's URI then names the project by the global ID the server gave it.
+	 * {@code new/<name>} alone names both the project and the document. When sharing on New is off
+	 * ({@link #OPTION_SHARE_ON_NEW}), the project exists only in the local workspace until
+	 * {@link EmfStoreDocument#share}, and its URI is {@code emfstore://<host>[:port]/local/<localId>/...}. Project names
+	 * need not be unique, so this never replaces a project.
+	 * <li>An address in an existing project adds the document to its local copy, checking the project out if there is
+	 * none, with the folders that are missing; the next Commit sends it. A document that is there is replaced after
+	 * asking (EDOC-103).
+	 * </ul>
 	 *
-	 * @throws EDocumentException EDOC-102 if {@code uri} doesn't name a new project; EDOC-501, EDOC-502, EDOC-601 or
-	 *                            EDOC-603 if the server can't be used, and nothing is left in the local workspace;
-	 *                            EDOC-401 otherwise
+	 * @throws EDocumentException EDOC-102 if {@code uri} can't name a document; EDOC-103, EDOC-407 or EDOC-804 if the
+	 *                            user doesn't agree; EDOC-105 if the document to replace is open; EDOC-501, EDOC-502,
+	 *                            EDOC-601 or EDOC-603 if the server can't be used, and nothing is left in the local
+	 *                            workspace; EDOC-401 otherwise
 	 */
 	@Override
 	public EDocument create(URI uri, EObject root, Map<String, ?> options, Monitor monitor)
@@ -425,61 +436,155 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			throw new IllegalArgumentException("A new document needs a root element");
 		}
 		EmfStoreAddress address = EmfStoreAddress.parse(uri);
-		if (address == null || address.kind() != EmfStoreAddress.Kind.NEW) {
+		if (address == null) {
 			throw diagnostic(EDocumentError.INVALID_URI, uri).value("engine", getName()).toException();
 		}
-		EmfStoreDocument document = createProject(address, storable(uri, root, options), options,
-				options != null && options.get(EDocumentAttachments.OPTION_CONTENT_SOURCE) instanceof EDocumentAttachments s
-						? s
-						: null,
-				monitor);
+		EmfStoreDocument document = store(address, root, options, monitor);
 		synchronized (this) {
 			opened(document);
 		}
 		return document;
 	}
 
-	/**
-	 * @return a copy of {@code root} without links to other documents, if there are any and the user agrees (DIR-05)
-	 * @throws EDocumentException EDOC-804 if the user doesn't
-	 */
-	EObject storable(URI uri, EObject root, Map<String, ?> options) throws EDocumentException {
-		EObject copy = new EDocumentLinks(getEngines(), EDocumentLinks.SINGLE_DOCUMENT, root, options)
-				.copy(diagnostic(EDocumentError.LINKED_DOCUMENTS, uri)).root();
-		return copy == root ? EcoreUtil.copy(root) : copy;
+	/** Stores a copy of {@code root} as a new document, which isn't registered as open. */
+	EmfStoreDocument store(EmfStoreAddress address, EObject root, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
+		if (address.kind() == EmfStoreAddress.Kind.NEW) {
+			return createProject(address, root, options, monitor);
+		}
+		if (address.path().isEmpty()) {
+			throw diagnostic(EDocumentError.INVALID_URI, address.toURI()).value("engine", getName()).toException();
+		}
+		return addDocument(address, root, options, monitor);
+	}
+
+	/** Adds a document to the local copy of an existing project, and saves that. */
+	private synchronized EmfStoreDocument addDocument(EmfStoreAddress address, EObject root, Map<String, ?> options,
+			Monitor monitor) throws EDocumentException {
+		startWorkspace(address);
+		registerVersions();
+		ESLocalProject existing = findLocal(address);
+		ESLocalProject local = existing != null ? existing : checkOutIfAllowed(address, options, monitor);
+		EmfStoreProject shared = project(local, address);
+		boolean done = false;
+		try {
+			EmfStoreFolders folders = shared.folders();
+			if (!folders.canStore(address.path())) {
+				throw diagnostic(EDocumentError.INVALID_URI, address.toURI()).value("engine", getName()).toException();
+			}
+			if (folders.find(address.path()) != null) {
+				checkNotOpen(address);
+				EDocumentWarningHandler.confirm(options,
+						diagnostic(EDocumentError.ALREADY_EXISTS, address.toURI()).build());
+				checkNotOpen(address); // the handler may have let the user open it
+			}
+			EDocumentLinks.Copy copy = links(new EmfStoreLinks(this, local, address, Set.of()), address, root, options);
+			storeAttachments(local, address.toURI(), documents(address, copy), copy.content());
+			shared.change(null, () -> addAll(local, documents(address, copy)),
+					() -> shared.saveWith(List.of(), false, address.toURI(), options)
+							.forEach(document -> document.fire(EDocumentListener::saved)));
+			EmfStoreDocument document = new EmfStoreDocument(this, shared, address,
+					shared.folders().find(address.path()).root(), withContent(options, copy.content()), false);
+			done = true;
+			return document;
+		} finally {
+			if (!done) {
+				releaseIfUnused(shared);
+				if (existing == null) {
+					deleteQuietly(local);
+				}
+			}
+		}
+	}
+
+	/** @return a project as {@code version} left it, outside the client workspace; the caller is signed in */
+	ESLocalProject fetch(ESRemoteProject remote, EmfStoreAddress address, ESPrimaryVersionSpec version, Monitor monitor)
+			throws ESException, EDocumentException {
+		registerVersions();
+		return remote.fetch(remote.getProjectName(), signIn(address, null).session, version, progress(monitor));
+	}
+
+	private void checkNotOpen(EmfStoreAddress address) throws EDocumentException {
+		if (openDocuments.containsKey(address.toURI())) {
+			throw diagnostic(EDocumentError.ALREADY_OPEN, address.toURI()).toException();
+		}
+	}
+
+	/** @return a copy of {@code root}, and of documents it links to outside the project if the user agrees (DIR-05) */
+	private EDocumentLinks.Copy links(EmfStoreLinks project, EmfStoreAddress address, EObject root,
+			Map<String, ?> options) throws EDocumentException {
+		EDocumentLinks.Copy copy = new EDocumentLinks(getEngines(), project, root, options)
+				.copy(diagnostic(EDocumentError.LINKED_DOCUMENTS, address.toURI()));
+		return copy.root() != root ? copy
+				: new EDocumentLinks.Copy(EcoreUtil.copy(root), copy.added(), copy.content());
+	}
+
+	/** The documents to store: those added first, so that the one that links to them finds them. */
+	private static List<EDocumentLinks.Addition> documents(EmfStoreAddress address, EDocumentLinks.Copy copy) {
+		List<EDocumentLinks.Addition> all = new ArrayList<>(copy.added());
+		all.add(new EDocumentLinks.Addition(address.toURI(), copy.root()));
+		return all;
+	}
+
+	/** Stores documents in the project. Call it in an EMFStore command. */
+	static void addAll(ESLocalProject local, List<EDocumentLinks.Addition> documents) {
+		Map<List<String>, EObject> roots = new LinkedHashMap<>();
+		documents.forEach(each -> roots.put(EmfStoreAddress.parse(each.target()).path(), each.root()));
+		EmfStoreFolders.store(local, roots);
+	}
+
+	private static Map<String, ?> withContent(Map<String, ?> options, EDocumentAttachments content) {
+		Map<String, Object> own = new HashMap<>(options == null ? Map.of() : options);
+		if (content != null) {
+			own.put(EDocumentAttachments.OPTION_CONTENT_SOURCE, content);
+		}
+		return own;
+	}
+
+	/** Hands EMFStore the attachment content of documents that are about to be added (SH-05, SPI-09). */
+	void storeAttachments(ESLocalProject local, URI uri, List<EDocumentLinks.Addition> documents,
+			EDocumentAttachments content) throws EDocumentException {
+		EmfStoreAttachments attachments = new EmfStoreAttachments(this, () -> local, () -> uri, () -> false);
+		attachments.setSource(content);
+		try {
+			for (EDocumentLinks.Addition each : documents) {
+				attachments.store(each.root());
+			}
+		} finally {
+			attachments.forgetPending();
+		}
 	}
 
 	/** Creates and, unless sharing on New is off, shares a project holding {@code root}; not registered as open. */
-	EmfStoreDocument createProject(EmfStoreAddress address, EObject root, Map<String, ?> options,
-			EDocumentAttachments content, Monitor monitor) throws EDocumentException {
+	private EmfStoreDocument createProject(EmfStoreAddress address, EObject root, Map<String, ?> options,
+			Monitor monitor) throws EDocumentException {
+		List<String> path = address.path().isEmpty() ? List.of(EmfStoreFolders.documentName(address.id()))
+				: address.path();
+		EDocumentLinks.Copy copy = links(new EmfStoreLinks(this, null, address.at(path), Set.of()), address, root,
+				options);
 		startWorkspace(address);
 		boolean share = flag(options, OPTION_SHARE_ON_NEW, isShareOnNew());
 		Server server = share ? signIn(address, options) : null;
 		ESLocalProject local;
 		try {
 			local = workspace().createLocalProject(address.id());
-			RunESCommand.run(() -> {
-				local.getModelElements().add(root);
-				return null;
-			});
 		} catch (RuntimeException e) {
-			throw failure(e, address, EDocumentError.SAVE_FAILED, "write");
-		}
-		// The model's attachment content goes with it (SH-05, SPI-09), uploaded when the project is shared.
-		EmfStoreAttachments attachments = new EmfStoreAttachments(this, () -> local, address::toURI, () -> false);
-		attachments.setSource(content);
-		try {
-			attachments.store(root);
-			local.save();
-		} catch (EDocumentException e) {
-			deleteQuietly(local);
-			throw e;
-		} catch (RuntimeException e) {
-			deleteQuietly(local);
 			throw failure(e, address, EDocumentError.SAVE_FAILED, "write");
 		}
 		EmfStoreAddress created;
+		EmfStoreAttachments attachments = new EmfStoreAttachments(this, () -> local, address::toURI, () -> false);
 		try {
+			storeAttachments(local, address.toURI(), documents(address, copy), copy.content());
+			RunESCommand.run(() -> {
+				if (address.path().isEmpty() && copy.added().isEmpty()) {
+					// One document needs no folders, and older versions of Bindery can open it.
+					local.getModelElements().add(copy.root());
+				} else {
+					addAll(local, documents(address.at(path), copy));
+				}
+				return null;
+			});
+			local.save();
 			if (share) {
 				server.assign(local);
 				local.shareProject(server.session, progress(monitor));
@@ -493,15 +598,36 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			} else {
 				created = address.local(local.getLocalProjectId().getId());
 			}
+		} catch (EDocumentException e) {
+			deleteQuietly(local);
+			throw e;
 		} catch (ESException | RuntimeException e) {
 			deleteQuietly(local);
 			throw failure(e, address, EDocumentError.SAVE_FAILED, "write");
 		}
-		Map<String, Object> documentOptions = new java.util.HashMap<>(options == null ? Map.of() : options);
-		if (content != null) {
-			documentOptions.put(EDocumentAttachments.OPTION_CONTENT_SOURCE, content);
+		EmfStoreProject shared = project(local, created);
+		return new EmfStoreDocument(this, shared, created.at(path), shared.folders().find(path).root(),
+				withContent(options, copy.content()), false);
+	}
+
+	/** @return the project of a local copy, shared by the documents open in it */
+	private synchronized EmfStoreProject project(ESLocalProject local, EmfStoreAddress address) {
+		return projects.computeIfAbsent(local.getLocalProjectId().getId(), id -> {
+			EmfStoreAttachments.deleteLeftovers(local);
+			EmfStoreProject created = new EmfStoreProject(this, local, address);
+			created.recover();
+			return created;
+		});
+	}
+
+	synchronized void released(EmfStoreProject project) {
+		projects.remove(project.local.getLocalProjectId().getId(), project);
+	}
+
+	private void releaseIfUnused(EmfStoreProject project) {
+		if (project.documents().isEmpty()) {
+			released(project);
 		}
-		return new EmfStoreDocument(this, created, local, documentOptions, false);
 	}
 
 	/**
@@ -511,9 +637,13 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	 * <p>
 	 * When checking out on Open is off ({@link #OPTION_CHECKOUT_ON_OPEN}), a project with no local copy fails with
 	 * EDOC-108; {@link #checkout} checks it out.
+	 * <p>
+	 * A project's own address opens its document if it holds just one, which then reports its full address (DIR-01). If
+	 * the local copy doesn't have the document, and no document of the project is open and none has changes, the
+	 * copy is updated first.
 	 *
-	 * @throws EDocumentException EDOC-102 for an address that names no project; EDOC-101 if there is no such project,
-	 *                            or no such local project; EDOC-108 if there is no local copy and checking out on
+	 * @throws EDocumentException EDOC-102 for an address that names no document, or a project with several; EDOC-101 if
+	 *                            there is no such project or document; EDOC-108 if there is no local copy and checking out on
 	 *                            Open is off; EDOC-302 if the project has no root element; EDOC-501, EDOC-502,
 	 *                            EDOC-601 or EDOC-603 if the server can't be used and there is no local copy;
 	 *                            EDOC-301 otherwise
@@ -521,7 +651,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	@Override
 	public synchronized EDocument open(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		EmfStoreAddress address = checkAddress(uri);
-		EmfStoreDocument open = openDocuments.get(address.toURI());
+		EmfStoreDocument open = findOpen(address);
 		if (open != null) {
 			return open;
 		}
@@ -542,13 +672,33 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			}
 			return opened(address, local, options, readOnly, false, monitor);
 		}
+		return opened(address, checkOutIfAllowed(address, options, monitor), options, readOnly, true, monitor);
+	}
+
+	/** @return the open document {@code address} names, or null; a project's own address names its only document */
+	private EmfStoreDocument findOpen(EmfStoreAddress address) {
+		EmfStoreDocument open = openDocuments.get(address.toURI());
+		if (open != null || !address.path().isEmpty()) {
+			return open;
+		}
+		for (EmfStoreProject project : projects.values()) {
+			if (project.address().equals(address) && project.folders().getDocuments().size() == 1) {
+				return project.documents().isEmpty() ? null : project.documents().get(0);
+			}
+		}
+		return null;
+	}
+
+	private ESLocalProject checkOutIfAllowed(EmfStoreAddress address, Map<String, ?> options, Monitor monitor)
+			throws EDocumentException {
 		if (address.kind() == EmfStoreAddress.Kind.LOCAL) {
-			throw diagnostic(EDocumentError.NOT_FOUND, uri).toException();
+			throw diagnostic(EDocumentError.NOT_FOUND, address.toURI()).toException();
 		}
-		if (!flag(options, OPTION_CHECKOUT_ON_OPEN, checkoutOnOpen)) {
-			throw diagnostic(EDocumentError.NO_LOCAL_COPY, uri).value("server", address.serverName()).toException();
+		if (!flag(options, OPTION_CHECKOUT_ON_OPEN, isCheckoutOnOpen())) {
+			throw diagnostic(EDocumentError.NO_LOCAL_COPY, address.toURI()).value("server", address.serverName())
+					.toException();
 		}
-		return opened(address, checkOut(address, options, monitor), options, readOnly, true, monitor);
+		return checkOut(address, options, monitor);
 	}
 
 	/**
@@ -556,7 +706,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	 * Open would (02-engines.md, EMFStore engine, Checkout and Share). A local copy already there is replaced after
 	 * asking (EDOC-103), losing its changes that weren't committed.
 	 *
-	 * @throws IllegalStateException if the document is open
+	 * @throws IllegalStateException if a document of the project is open
 	 * @throws EDocumentException    EDOC-102 if {@code uri} doesn't name a shared project; EDOC-103 if replacing the
 	 *                               local copy was cancelled; otherwise as {@link #open} when it checks out
 	 */
@@ -566,8 +716,8 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		if (address.kind() != EmfStoreAddress.Kind.PROJECT) {
 			throw diagnostic(EDocumentError.INVALID_URI, uri).value("engine", getName()).toException();
 		}
-		if (openDocuments.containsKey(address.toURI())) {
-			throw new IllegalStateException("The document is open: " + address.toURI());
+		if (isProjectOpen(address)) {
+			throw new IllegalStateException("A document of the project is open: " + address.toURI());
 		}
 		startWorkspace(address);
 		ESLocalProject existing = findLocal(address);
@@ -582,7 +732,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		return opened(address, local, options, readOnly, true, monitor);
 	}
 
-	private ESLocalProject checkOut(EmfStoreAddress address, Map<String, ?> options, Monitor monitor)
+	ESLocalProject checkOut(EmfStoreAddress address, Map<String, ?> options, Monitor monitor)
 			throws EDocumentException {
 		Server server = signIn(address, options);
 		registerVersions();
@@ -609,21 +759,31 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	 */
 	private EmfStoreDocument opened(EmfStoreAddress address, ESLocalProject local, Map<String, ?> options,
 			boolean readOnly, boolean checkedOut, Monitor monitor) throws EDocumentException {
+		EmfStoreProject shared = project(local, address);
+		EmfStoreDocument document = null;
 		try {
-			if (local.getModelElements().isEmpty()) {
-				throw diagnostic(EDocumentError.MISSING_ROOT, address.toURI()).toException();
+			EmfStoreFolders.Item item = findDocument(shared, address, !checkedOut, monitor);
+			EmfStoreAddress full = shared.address().at(item.path());
+			EmfStoreDocument open = openDocuments.get(full.toURI());
+			if (open != null) {
+				return open;
 			}
-			EObject root = local.getModelElements().get(0);
-			XmiUpgrading.Upgrade upgrade = upgradeFor(root.eClass().getEPackage().getNsURI(), address, options,
+			XmiUpgrading.Upgrade upgrade = upgradeFor(item.root().eClass().getEPackage().getNsURI(), full, options,
 					readOnly);
-			EmfStoreDocument document = new EmfStoreDocument(this, address, local, options,
-					readOnly || upgrade != null);
+			document = new EmfStoreDocument(this, shared, full, item.root(), options, readOnly || upgrade != null);
 			if (upgrade != null) {
-				document.showUpgraded(upgrade, checkedOut, monitor);
+				document.showUpgraded(upgrade, monitor);
+			}
+			if (checkedOut || upgrade == null) {
+				shared.setTemporary(checkedOut && upgrade != null);
 			}
 			opened(document);
 			return document;
 		} catch (EDocumentException | RuntimeException e) {
+			if (document != null) {
+				document.dispose();
+			}
+			releaseIfUnused(shared);
 			if (checkedOut) {
 				deleteQuietly(local);
 			}
@@ -632,37 +792,73 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	}
 
 	/**
+	 * @param mayUpdate whether to update a local copy without changes that doesn't have the document, once
+	 * @throws EDocumentException EDOC-302 if the project is empty; EDOC-102 if {@code address} names a folder, or a
+	 *                            project with several documents; EDOC-101 if there is nothing at it
+	 */
+	private EmfStoreFolders.Item findDocument(EmfStoreProject shared, EmfStoreAddress address, boolean mayUpdate,
+			Monitor monitor) throws EDocumentException {
+		EmfStoreFolders folders = shared.folders();
+		EmfStoreFolders.Item found = null;
+		if (address.path().isEmpty()) {
+			List<EmfStoreFolders.Item> documents = folders.getDocuments();
+			if (documents.isEmpty()) {
+				throw diagnostic(EDocumentError.MISSING_ROOT, address.toURI()).toException();
+			}
+			found = documents.size() == 1 ? documents.get(0) : null;
+		} else {
+			found = folders.find(address.path());
+			if (found == null) {
+				if (mayUpdate && shared.updateIfUnused(monitor)) {
+					return findDocument(shared, address, false, monitor);
+				}
+				throw diagnostic(EDocumentError.NOT_FOUND, address.toURI()).toException();
+			}
+		}
+		if (found == null || found.isFolder()) {
+			throw diagnostic(EDocumentError.INVALID_URI, address.toURI()).value("engine", getName()).toException();
+		}
+		return found;
+	}
+
+	/**
 	 * Opens a second document, read-only, showing the project as {@code version} left it (ON-06): EMFStore fetches
 	 * that version's state into a project outside the client workspace, so nothing is written to disk and Open of
 	 * the same URI still returns the document showing the local copy. A state stored under an older version of the
 	 * metamodel is shown upgraded, without asking, as for any read-only Open (SPI-05).
 	 *
-	 * @throws EDocumentException EDOC-101 if the server no longer holds the project; EDOC-501, EDOC-502, EDOC-503,
+	 * @param rootId  the ID of the document's root element
+	 * @param entryId the ID of its node in the folders, or null; a version before it was filed has only the root
+	 * @throws EDocumentException EDOC-101 if the server no longer holds the project, or the version doesn't have the
+	 *                            document; EDOC-501, EDOC-502, EDOC-503,
 	 *                            EDOC-601 or EDOC-603 if the server can't be used; EDOC-301 otherwise
 	 */
-	EmfStoreDocument openPast(EmfStoreAddress address, ESPrimaryVersionSpec version, Map<String, ?> options,
-			Monitor monitor) throws EDocumentException {
+	EmfStoreDocument openPast(EmfStoreAddress address, ESPrimaryVersionSpec version, String rootId, String entryId,
+			Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		Server server = signIn(address, options);
-		registerVersions();
 		ESLocalProject past;
 		try {
 			ESRemoteProject remote = server.remoteProject(address.id());
 			if (remote == null) {
 				throw diagnostic(EDocumentError.NOT_FOUND, address.toURI()).toException();
 			}
-			past = remote.fetch(remote.getProjectName(), server.session, version, progress(monitor));
+			past = fetch(remote, address, version, monitor);
 		} catch (ESException | RuntimeException e) {
 			throw failure(e, address, EDocumentError.UNREADABLE, "read");
 		}
-		if (past.getModelElements().isEmpty()) {
-			throw diagnostic(EDocumentError.MISSING_ROOT, address.toURI()).toException();
+		EObject root = entryId != null
+				&& past.getModelElement(ESModelElementIdFactory.fromString(entryId)) instanceof Element entry
+						? entry.getContent()
+						: past.getModelElement(ESModelElementIdFactory.fromString(rootId));
+		if (root == null) {
+			throw diagnostic(EDocumentError.NOT_FOUND, address.toURI()).toException();
 		}
-		EObject root = past.getModelElements().get(0);
 		XmiUpgrading.Upgrade upgrade = upgradeFor(root.eClass().getEPackage().getNsURI(), address, options, true);
-		EmfStoreDocument document = new EmfStoreDocument(this, address, past, options, true);
+		EmfStoreDocument document = new EmfStoreDocument(this, new EmfStoreProject(this, past, address), address, root,
+				options, true);
 		document.showPast();
 		if (upgrade != null) {
-			document.showUpgraded(upgrade, false, monitor);
+			document.showUpgraded(upgrade, monitor);
 		}
 		synchronized (this) {
 			pastDocuments.add(document);
@@ -671,7 +867,26 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	}
 
 	/**
-	 * @return the open document, current or past (ON-06), whose project holds {@code element}; or null
+	 * Tells which document an element of the client workspace is in (DIR-03), open or not, as long as a document of its
+	 * project is open.
+	 */
+	@Override
+	public synchronized Location locate(EObject element) {
+		EmfStoreDocument open = documentOf(element);
+		if (open != null) {
+			return new Location(open.getURI(), open.getRoot());
+		}
+		for (EmfStoreProject project : projects.values()) {
+			EmfStoreFolders.Item item = project.local.contains(element) ? project.folders().documentOf(element) : null;
+			if (item != null) {
+				return new Location(project.address().at(item.path()).toURI(), item.root());
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * @return the open document, current or past (ON-06), that holds {@code element}; or null
 	 */
 	synchronized EmfStoreDocument documentOf(EObject element) {
 		for (EmfStoreDocument document : openDocuments.values()) {
@@ -719,6 +934,19 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		}
 	}
 
+	/** Takes a document that was added and never committed out of the local copy again. */
+	synchronized void deleteAdded(ESLocalProject local, EmfStoreAddress address, EmfStoreProject.Change check,
+			Map<String, ?> options) throws EDocumentException {
+		EmfStoreProject shared = project(local, address);
+		try {
+			check.run();
+			shared.change(null, () -> EmfStoreAdministration.remove(local, address),
+					() -> shared.saveWith(List.of(), false, address.toURI(), options));
+		} finally {
+			releaseIfUnused(shared);
+		}
+	}
+
 	/** Closes every open document without saving, closes the replicas, and stops polling. */
 	public void dispose() {
 		// not while holding this engine: closing waits for the replica's listener, which may use the engine
@@ -736,6 +964,7 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 			document.dispose();
 		}
 		openDocuments.clear();
+		projects.clear();
 		pastDocuments.clear();
 		servers.clear();
 		if (poller != null) {
@@ -785,7 +1014,13 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 		return openDocuments.containsKey(uri);
 	}
 
-	/** @return the address of a project {@code uri} names: a shared project or a local one */
+	/** @return whether a document of the project that {@code address} is in is open */
+	synchronized boolean isProjectOpen(EmfStoreAddress address) {
+		return projects.values().stream()
+				.anyMatch(project -> project.address().isInProjectOf(address) && !project.documents().isEmpty());
+	}
+
+	/** @return the address of a project, or something in one, that {@code uri} names: a shared project or a local one */
 	EmfStoreAddress checkAddress(URI uri) throws EDocumentException {
 		EmfStoreAddress address = EmfStoreAddress.parse(uri);
 		if (address == null || address.kind() == EmfStoreAddress.Kind.SERVER
@@ -820,7 +1055,10 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 
 	static void deleteQuietly(ESLocalProject local) {
 		try {
+			Path unsaved = EmfStoreProject.unsavedFile(local);
+			EmfStoreAttachments.deleteLeftovers(local);
 			local.delete(new NullProgressMonitor());
+			Files.deleteIfExists(unsaved);
 		} catch (Exception e) {
 			// The project stays in the local workspace; nothing names it.
 		}
@@ -837,14 +1075,14 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 
 	// --- Polling ---
 
-	/** @return whether {@code document} is to hear of new versions on its server */
-	synchronized boolean notifiesOfChanges(EmfStoreDocument document) {
-		return !pollInterval.isZero() && openDocuments.containsValue(document);
+	/** @return whether {@code project} is to hear of new versions on its server */
+	synchronized boolean notifiesOfChanges(EmfStoreProject project) {
+		return !pollInterval.isZero() && projects.containsValue(project);
 	}
 
 	private synchronized void schedulePolling() {
-		for (EmfStoreDocument document : openDocuments.values()) {
-			document.updateWatch();
+		for (EmfStoreProject project : List.copyOf(projects.values())) {
+			project.updateWatch();
 		}
 		if (polling != null) {
 			polling.cancel(false);
@@ -865,13 +1103,13 @@ public final class EmfStoreDocumentEngine implements EDocumentEngine {
 	}
 
 	private void poll() {
-		List<EmfStoreDocument> documents;
+		List<EmfStoreProject> open;
 		synchronized (this) {
-			documents = new ArrayList<>(openDocuments.values());
+			open = List.copyOf(projects.values());
 		}
-		for (EmfStoreDocument document : documents) {
+		for (EmfStoreProject project : open) {
 			try {
-				document.poll();
+				project.poll();
 			} catch (RuntimeException e) {
 				// Best effort: the next poll asks again.
 			}

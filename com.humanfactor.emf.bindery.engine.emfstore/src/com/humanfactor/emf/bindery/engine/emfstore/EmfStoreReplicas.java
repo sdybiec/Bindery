@@ -67,8 +67,14 @@ final class EmfStoreReplicas implements EDocumentReplicas {
 		}
 		open(replica, server, theirs, options, monitor);
 		if (replica.read(model -> model.getRoot() == null)) {
+			int documents = replica.countDocuments();
 			replica.close();
-			throw replica.diagnostic(EDocumentError.MISSING_ROOT).toException();
+			if (documents == 0) {
+				throw replica.diagnostic(EDocumentError.MISSING_ROOT).toException();
+			}
+			throw address.path().isEmpty()
+					? replica.diagnostic(EDocumentError.INVALID_URI).value("engine", engine.getName()).toException()
+					: replica.diagnostic(EDocumentError.NOT_FOUND).toException();
 		}
 		engine.opened(replica);
 		return replica;

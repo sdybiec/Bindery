@@ -20,16 +20,25 @@ import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
+import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EcoreFactory;
+import org.eclipse.emf.emfstore.client.ESLocalProject;
+import org.eclipse.emf.emfstore.client.ESRemoteProject;
 import org.eclipse.emf.emfstore.client.ESServer;
 import org.eclipse.emf.emfstore.client.ESUsersession;
 import org.eclipse.emf.emfstore.client.ESWorkspaceProvider;
+import org.eclipse.emf.emfstore.client.util.RunESCommand;
 import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
+import org.eclipse.emf.emfstore.internal.client.model.ProjectSpace;
 import org.eclipse.emf.emfstore.internal.client.model.Usersession;
+import org.eclipse.emf.emfstore.internal.client.model.impl.api.ESLocalProjectImpl;
 import org.eclipse.emf.emfstore.internal.server.EMFStoreController;
 import org.eclipse.emf.emfstore.internal.server.ServerConfiguration;
 import org.eclipse.emf.emfstore.internal.server.admin.ServerCalls;
@@ -148,6 +157,54 @@ final class TestServer {
 			}
 		}
 		return forgotten;
+	}
+
+	/**
+	 * Makes the next engine work on local copies of its own, as another user's does: checks every shared project out
+	 * again and puts the new copies first, where an engine finds them. Open documents keep theirs.
+	 */
+	void newUser() throws Exception {
+		ESWorkspaceProviderImpl workspaces = ESWorkspaceProviderImpl.getInstance();
+		Set<String> projects = new HashSet<>();
+		for (ESLocalProject local : workspaces.getWorkspace().getLocalProjects()) {
+			if (local.isShared()) {
+				projects.add(local.getGlobalProjectId().getId());
+			}
+		}
+		for (ESRemoteProject remote : server().getRemoteProjects(superUser())) {
+			if (projects.contains(remote.getGlobalProjectId().getId())) {
+				ESLocalProject copy = remote.checkout(remote.getProjectName(), superUser(), new NullProgressMonitor());
+				ProjectSpace space = ((ESLocalProjectImpl) copy).toInternalAPI();
+				RunESCommand.run(() -> {
+					workspaces.getInternalWorkspace().getProjectSpaces().move(0, space);
+					return null;
+				});
+			}
+		}
+	}
+
+	/** Shares a project that holds a small Ecore model and no folders. @return its address */
+	URI newProject(String name) throws Exception {
+		ESLocalProject project = ESWorkspaceProvider.INSTANCE.getWorkspace().createLocalProject(name);
+		RunESCommand.run(() -> {
+			project.getModelElements().add(EcoreFactory.eINSTANCE.createEPackage());
+			return null;
+		});
+		project.shareProject(superUser(), new NullProgressMonitor());
+		URI address = uri.appendSegment(project.getGlobalProjectId().getId());
+		project.delete(new NullProgressMonitor());
+		return address;
+	}
+
+	/** Deletes the copy that {@link #newUser} put first. */
+	static void deleteNewestCopy() throws Exception {
+		ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects().get(0).delete(new NullProgressMonitor());
+	}
+
+	static void deleteLocalCopies() throws Exception {
+		for (ESLocalProject local : List.copyOf(ESWorkspaceProvider.INSTANCE.getWorkspace().getLocalProjects())) {
+			local.delete(new NullProgressMonitor());
+		}
 	}
 
 	/** Puts the server in maintenance, as its operator does, or ends it if {@code reason} is null. */

@@ -61,6 +61,7 @@ Documents of one project share one local copy (DIR-04). Each has its own editor,
 - **Commit** saves the document, then sends every saved change in the project. Unsaved changes in other open documents stay with you. `getSynchronization().getPendingDocuments()` names the documents it would send.
 - **Unsaved changes that belong together.** If you link Orders to a product you just added to Products, saving Orders alone would leave the link without a target. Save then asks to save Products too, with [EDOC-407](../reference/errors.md#edoc-407). Update, Sync and Share ask to save the project's other open documents first, because EMFStore merges saved and unsaved changes alike. Cancel changes nothing.
 - **Links** between documents of a project are kept when you rename or move either one.
+- **Links to installed content.** EMFStore can't store a link to an element of an installed metamodel or plug-in, such as an `EClass` in a registered package. A Commit with one fails; keep its name or namespace URI in an attribute instead.
 - **Editing domain.** `AdapterFactoryEditingDomain.getEditingDomainFor(element)` can't tell the documents of a project apart, because they share a resource. Use `document.getEditingDomain()`. If you pass your own adapter factory, make it an `IEditingDomainProvider` that returns that domain.
 
 ## Actions

@@ -1564,7 +1564,7 @@ function failure(
       if ((e as { kind?: unknown }).kind === "maintenance") {
         return new EDocumentException(
           EDocumentError.IN_MAINTENANCE,
-          { server, uri: name, detail: maintenanceReason(detail) },
+          { server, uri: name, detail: maintenanceReason((e as { reason?: unknown }).reason, detail) },
           { cause: e },
         );
       }
@@ -1578,10 +1578,14 @@ function failure(
   return new EDocumentException(otherwise, { uri: name, detail }, { cause: e });
 }
 
-/** What the operator wrote when closing the project, which Vellum's message has in parentheses, or that it is closed. */
-function maintenanceReason(message: string): string {
-  const reason = / is closed for maintenance \((.+)\)\. Nothing was changed/s.exec(message)?.[1].trim().replace(/\.$/, "");
-  return reason || "the project is closed for maintenance";
+/**
+ * What the operator wrote when closing the project, or that it is closed. A server older than Vellum 1.10.0 has it only
+ * in the message, in parentheses.
+ */
+function maintenanceReason(reason: unknown, message: string): string {
+  const written =
+    typeof reason === "string" ? reason : / is closed for maintenance \((.+)\)\. Nothing was changed/s.exec(message)?.[1];
+  return written?.trim().replace(/\.$/, "") || "the project is closed for maintenance";
 }
 
 function kindOf(e: unknown): string {

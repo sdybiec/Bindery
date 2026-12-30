@@ -237,7 +237,7 @@ Vellum's mapping is below (Vellum engine, Actions). EMFStore's is in EMFStore en
 
 **Commands.** Commit, Update and Sync are the shared commands (Extended actions). `com.humanfactor.emf.bindery.engine.vellum.ui` defines Checkout, which asks for a model on a Vellum server and checks it out, and Share, enabled for an open document that isn't shared, each with its icon; it places neither in a menu or toolbar, and an application that turns off checking out on Open or sharing on New adds them where it wants. The bundle also contributes the Vellum engine icon ([04-icons.md](04-icons.md)).
 
-**Client library.** The engine requires Vellum's client bundles, from Vellum 1.9.0 on Maven Central (00-overview.md, Platform). Its tests start Vellum's server in process (`ServerLauncher`) and connect to it over HTTP.
+**Client library.** The engine requires Vellum's client bundles, from Vellum 1.10.0 on Maven Central (00-overview.md, Platform). Its tests start Vellum's server in process (`ServerLauncher`) and connect to it over HTTP.
 
 ### EMFStore engine
 

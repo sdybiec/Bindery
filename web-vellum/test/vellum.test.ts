@@ -217,16 +217,21 @@ describe("VellumDocumentEngine", () => {
     rename(document, "Mine");
     const server = servers.get(SERVER)!;
     const commit = server.commit;
-    const closed = (reason: string) => {
-      const message = `project library is closed for maintenance${reason}. Nothing was changed; your edits are kept, try again later.`;
+    const closed = (inMessage: string, reason?: string) => {
+      const message = `project library is closed for maintenance${inMessage}. Nothing was changed; your edits are kept, try again later.`;
       server.commit = async () => {
-        throw new UnavailableError(message, 503, undefined, undefined, "maintenance");
+        throw new UnavailableError(message, 503, undefined, undefined, "maintenance", reason);
       };
     };
     closed(" (Upgrading (about an hour). Back at 5 pm.)");
     const error = await rejects(document.commit("Mine"), "EDOC-604");
     expect(error.message).toBe(
       `${SERVER} isn't accepting changes to library right now: Upgrading (about an hour). Back at 5 pm.`,
+    );
+    closed(", reworded", "Upgrading (about an hour).\nBack at 5 pm."); // a server from Vellum 1.10.0 on sends it as a field
+    const reworded = await rejects(document.commit("Mine"), "EDOC-604");
+    expect(reworded.message).toBe(
+      `${SERVER} isn't accepting changes to library right now: Upgrading (about an hour).\nBack at 5 pm.`,
     );
     closed("");
     const unexplained = await rejects(document.commit("Mine"), "EDOC-604");

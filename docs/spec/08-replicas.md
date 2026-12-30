@@ -273,7 +273,7 @@ One abstract test class holds the rules, as for Sync (OFF-01), and each engine a
 **What building it on Vellum found:**
 
 - The follower needs the metamodel's package before it can read its folder, and only the server knew which. So Bindery keeps the namespace URI in a file of its own beside the follower's.
-- `ModelUpgradedException` named the project's new metamodel only in its message, and `getProblem()` must not wait for the server to ask. Since Vellum 1.9.0 it has `metamodelId()`. A server older than that doesn't send the ID, so for those Bindery still reads it from the message, as it does the reason for maintenance (EDOC-604).
+- `ModelUpgradedException` named the project's new metamodel only in its message, and `getProblem()` must not wait for the server to ask. Since Vellum 1.9.0 it has `metamodelId()`. A server older than that doesn't send the ID, so for those Bindery still reads it from the message. The reason for maintenance (EDOC-604) has been a field since Vellum 1.10.0, and Bindery treats it the same way.
 - Vellum tells everyone who could read a project that it was deleted, until another one gets its ID. From then on, a replica of the old one reports EDOC-502 if its account may not read the new one.
 
 ## Order of work

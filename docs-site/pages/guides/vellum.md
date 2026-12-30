@@ -30,7 +30,7 @@ The engine reaches `vellum://<server>` at `http://<server>`. To connect another 
 | `com.humanfactor.emf.bindery.engine.vellum` | The engine, registered for `vellum` |
 | `com.humanfactor.emf.bindery.engine.vellum.ui` | The Checkout and Share commands and the Vellum engine icon |
 
-Both are in `com.humanfactor.emf.bindery.feature`. The engine requires Vellum's client bundles from Vellum 1.9.0 on Maven Central, and the XMI engine, whose Cambium upgraders it uses.
+Both are in `com.humanfactor.emf.bindery.feature`. The engine requires Vellum's client bundles from Vellum 1.10.0 on Maven Central, and the XMI engine, whose Cambium upgraders it uses.
 
 ## Actions
 

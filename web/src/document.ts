@@ -45,6 +45,11 @@ export interface EDocumentOptions {
    * used unedited ones past the budget (05-browser.md, Eviction). Without it, or with 0, the document is loaded whole.
    */
   readonly evictionBudget?: number;
+  /**
+   * For Open, New and Checkout on an engine with branches (ON-06): the branch the document is on, by its name, rather
+   * than the one the engine starts with. EDOC-106 if there is no such branch; engines without branches ignore it.
+   */
+  readonly branch?: string;
 }
 
 /**
@@ -130,6 +135,8 @@ export interface EDocumentCommit {
   readonly user: string;
   /** Its comment, or "" if it has none. */
   readonly comment: string;
+  /** For a commit that merged another branch, the IDs of the commits it merged; undefined for any other. */
+  readonly mergedFrom?: readonly string[];
 }
 
 /**
@@ -159,6 +166,42 @@ export interface EDocumentHistory {
   getCounterpart(element: EObject, other: EDocument): EObject | null;
 }
 
+/**
+ * The branches of the repository a document is in (ON-06), as Java's `EDocumentBranches`: calls that may ask the server
+ * return promises. Each branch the document has been on has a local copy of its own, with its own uncommitted changes.
+ */
+export interface EDocumentBranches {
+  /** The name of the branch the document is on. */
+  readonly branch: string;
+  /**
+   * The name of every branch: the one the repository started with first, then by name. When the server can't be reached,
+   * those with a local copy.
+   */
+  getBranches(): Promise<string[]>;
+  /**
+   * Creates a branch, and returns its name. The document stays on its branch, and its uncommitted changes aren't in the
+   * new one.
+   * @param from a commit of the document's history to start from, or none for the version the local copy last had from
+   *     the server
+   * @throws EDocumentException EDOC-107 if there is a branch of that name
+   */
+  createBranch(name: string, from?: EDocumentCommit): Promise<string>;
+  /**
+   * Saves the document, then shows it as it is on `branch`. The uncommitted changes of the branch it leaves stay there,
+   * for when it comes back. The document has another root, root resource and editing domain, as after Save As..., and
+   * its undo history is gone.
+   * @throws EDocumentException EDOC-106 if there is no such branch; the document then stays on its branch, saved
+   */
+  switchTo(branch: string): Promise<void>;
+  /**
+   * Saves the document, then merges what `branch` did since the two last met into its uncommitted changes. The next
+   * Commit records the merge, so it has to be committed even if it brought no changes.
+   * @throws EDocumentException EDOC-702 on conflicts, with nothing merged until they are resolved, or on duplicate keys
+   *     to decide; EDOC-709 if a merge of another branch waits to be committed; EDOC-106 if there is no such branch
+   */
+  merge(branch: string): Promise<void>;
+}
+
 /** An open document (SPI-02). */
 export interface EDocument {
   readonly uri: string;
@@ -183,6 +226,11 @@ export interface EDocument {
    * one never shared.
    */
   readonly history?: EDocumentHistory | null;
+  /**
+   * The branches of the repository the document is in (ON-06), or null or undefined for engines without any, for a closed
+   * document, one never shared and a past version.
+   */
+  readonly branches?: EDocumentBranches | null;
   /**
    * The element's sharing state (SH-08), or null for engines that don't share, such as XMI, and for an object that isn't
    * in the open document.

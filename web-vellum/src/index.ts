@@ -16,6 +16,8 @@ import {
   type EDocument,
   type EDocumentAttachments,
   type EDocumentAttachmentsRemoved,
+  type EDocumentBranches,
+  type EDocumentCommit,
   type EDocumentEngine,
   EDocumentError,
   type EDocumentErrorInfo,
@@ -70,13 +72,39 @@ export interface VellumWorkspace extends BindableWorkspace {
    * metamodel, which a later Open reads the project against (EDOC-201).
    */
   share(initial: unknown, message?: string, options?: { metamodel?: string }): Promise<{ version: string }>;
-  conflicts(): Promise<readonly { local: readonly unknown[]; incoming: readonly unknown[] }[]>;
+  conflicts(): Promise<readonly Conflicting[]>;
   resolve(policy: string, options: { withChanges: true }): Promise<{ status: string; changes?: unknown }>;
   /**
    * Resolves the conflicts element by element: the server's side of each conflict whose local edits write one of
    * `theirs` (element IDs), the local side of the rest.
    */
   resolveKeepingTheirs(theirs: readonly string[], options: { withChanges: true }): Promise<{ status: string; changes?: unknown }>;
+  /** The project's branches (ON-06). A workspace without this and the next three has documents without `branches`. */
+  branches?(): Promise<readonly { name: string }[]>;
+  /** Creates a branch that starts at version `from`, or at the workspace's base version. */
+  createBranch?(name: string, from?: string): Promise<unknown>;
+  /**
+   * Merges what `branch` did since the two last met into the pending operations, and commits nothing. `ABORTED`, with
+   * the conflicts, has changed nothing. `keepingTheirs` names the elements of conflicts to settle for `branch`.
+   */
+  mergeBranch?(branch: string, options?: { policy?: string; keepingTheirs?: readonly string[] }): Promise<{
+    status: string;
+    conflicts?: readonly Conflicting[];
+  }>;
+  /** The version of another branch that the pending operations merge, or null. */
+  mergedFrom?(): Promise<string | null>;
+  /**
+   * Lets go of the workspace, by ending its worker, say. `WorkspaceFacade` has no such method, so the app adds one. The
+   * engine calls it once no document uses the workspace: a worker holds its project's branch until it ends, and a
+   * document that comes back to the branch needs another.
+   */
+  close?(): void | Promise<void>;
+}
+
+/** Operations of the two sides that conflict. */
+interface Conflicting {
+  readonly local: readonly unknown[];
+  readonly incoming: readonly unknown[];
 }
 
 /** What a browser app gives the engine (05-browser.md, Vellum engine). */
@@ -84,9 +112,10 @@ export interface VellumDocumentEngineOptions {
   /**
    * A new, unopened workspace for a project on a server, as the app builds one with `@emf-vellum/client`: its durable
    * store (IndexedDB in a browser), its connection to the server, and its engine worker. The engine checks it out or
-   * shares it. Called once for each document it opens or creates.
+   * shares it. Called once for each document it opens or creates, and each time a document switches to another branch.
+   * `branch` is the branch to work on (its `branch`), which matters when the app gives `branchCopies`.
    */
-  workspace(server: string, project: string): VellumWorkspace | Promise<VellumWorkspace>;
+  workspace(server: string, project: string, branch: string): VellumWorkspace | Promise<VellumWorkspace>;
   /**
    * The namespace URI of the metamodel the server records for a project, as `@emf-vellum/client`'s
    * `projects.details(project).metamodel` gives it, or null when it records none. Open reads the project against the
@@ -100,8 +129,13 @@ export interface VellumDocumentEngineOptions {
    * for each, until the returned watch is closed. Without it, documents aren't told of other users' commits.
    */
   watch?(server: string, project: string, onVersion: (event: VersionAnnouncement) => void): VellumWatch;
-  /** The branch documents work on, whose announcements count: Vellum's default branch, `trunk`, unless set. */
+  /** The branch documents open on, unless `branch` in the options of one says another: `trunk` unless set. */
   readonly branch?: string;
+  /**
+   * Gives documents `branches` (ON-06). The app then builds each workspace on the branch `workspace` is given, so that
+   * each branch has a local copy of its own, and keeps here, as long as its workspaces, what the engine records of them.
+   */
+  readonly branchCopies?: VellumBranchCopies;
   /**
    * A server's version history (ON-06), as an app builds it from `@emf-vellum/client`'s `HistoryGateway` and repository
    * endpoint. With it, shared documents have a `history`; without it, theirs is undefined.
@@ -115,9 +149,10 @@ export interface VellumDocumentEngineOptions {
   /**
    * Where a project's attachment content waits on the device, as `@emf-vellum/client`'s `IndexedDbBlobCache` keeps it:
    * `pending` for content the server hasn't received, `cache` for content it has. Without it the engine keeps content
-   * in memory, and content saved but not committed is lost when the page goes.
+   * in memory, and content saved but not committed is lost when the page goes. With `branchCopies`, each `branch` needs a
+   * `pending` of its own, as its uncommitted changes are its own; one `cache` does for the project.
    */
-  content?(server: string, project: string): VellumContent | Promise<VellumContent>;
+  content?(server: string, project: string, branch: string): VellumContent | Promise<VellumContent>;
   /**
    * Whether Open checks a model out when there is no local copy: `true` unless set. With it off, Open of a model with
    * no local copy fails with EDOC-108, and `checkout` checks it out. {@link VellumOptions} sets it for one call.
@@ -153,6 +188,25 @@ export interface VellumLocalMetamodels {
   set(server: string, project: string, nsUri: string | null): void | Promise<void>;
 }
 
+/** What the engine records of the local copy of one branch. It is plain data, which `JSON.stringify` keeps. */
+export interface VellumBranchCopy {
+  /** The namespace URI of the metamodel the copy was made with, or null when that isn't known. */
+  readonly metamodel: string | null;
+  /**
+   * The last merge of another branch: the version merged, and what it wrote, for telling whose the elements of a
+   * duplicate key are (SH-10) until it is committed.
+   */
+  readonly merge?: { readonly version: string; readonly wrote: readonly string[] };
+}
+
+/** What the engine records of a project's local copies, by branch, for the app to keep. */
+export interface VellumBranchCopies {
+  get(server: string, project: string): Copies | null | undefined | Promise<Copies | null | undefined>;
+  set(server: string, project: string, copies: Copies): void | Promise<void>;
+}
+
+type Copies = Readonly<Record<string, VellumBranchCopy>>;
+
 /**
  * Options for one Vellum Open or New, as the desktop's `OPTION_CHECKOUT_ON_OPEN`, `OPTION_SHARE_ON_NEW` and
  * `OPTION_KEY_SETTINGS`.
@@ -162,6 +216,9 @@ export interface VellumOptions extends EDocumentOptions {
   readonly shareOnNew?: boolean;
   readonly keySettings?: EDocumentKeySettingsProvider;
 }
+
+/** The branch every project starts with. */
+const TRUNK = "trunk";
 
 /** The version a local-only project's copy is based on until it's shared. */
 const LOCAL_VERSION = "local";
@@ -210,6 +267,21 @@ export interface VellumAddress {
   readonly project: string;
 }
 
+/** Where a document works: its project, and the branch of it. */
+export interface VellumPlace extends VellumAddress {
+  readonly branch: string;
+}
+
+/** @internal What Open found, for a document to show. */
+export interface VellumOpened {
+  readonly place: VellumPlace;
+  readonly workspace: VellumWorkspace;
+  readonly binding: SapwoodBinding;
+  readonly pkg: EPackage;
+  /** Whether it is a copy from before a model upgrade, for reading only. */
+  readonly isUpgradeNeeded: boolean;
+}
+
 /** The engine for `vellum:` URIs (05-browser.md, Vellum engine). */
 export class VellumDocumentEngine implements EDocumentEngine {
   readonly id = "vellum";
@@ -250,45 +322,50 @@ export class VellumDocumentEngine implements EDocumentEngine {
    * a local copy is already there; `share` publishes it.
    */
   async create(uri: string, root: EObject, options: VellumOptions = {}): Promise<EDocument> {
-    const { server, project } = this.address(uri);
-    const workspace = await this.workspaceFor(server, project);
-    const seeded = newResource(uri);
-    seeded.contents.add(root);
-    const pkg = root.eClass().ePackage!;
-    const attachments = await this.attachmentsFor(
-      { displayName: displayName(uri), isReadOnly: false, roots: () => [root] },
-      server,
-      project,
-      options.contentSource,
-    );
-    let files: unknown[] = [];
-    if (options.shareOnNew ?? this.#options.shareOnNew ?? true) {
-      if (attachments !== undefined) {
-        try {
-          files = await attachments.shareContent([root], options.contentSource === undefined, displayName(uri));
-        } catch (e) {
-          throw failure(e, uri, server);
+    const place = { ...this.address(uri), branch: this.firstBranch };
+    if (options.branch !== undefined && options.branch !== place.branch) {
+      throw noBranch(uri, options.branch);
+    }
+    const { server, project } = place;
+    const workspace = await this.workspaceFor(place);
+    return closingOnFailure(workspace, async () => {
+      const seeded = newResource(uri);
+      seeded.contents.add(root);
+      const pkg = root.eClass().ePackage!;
+      const attachments = await this.attachmentsFor(
+        { displayName: displayName(uri), isReadOnly: false, roots: () => [root] },
+        place,
+        options.contentSource,
+      );
+      let files: unknown[] = [];
+      if (options.shareOnNew ?? this.#options.shareOnNew ?? true) {
+        if (attachments !== undefined) {
+          try {
+            files = await attachments.shareContent([root], options.contentSource === undefined, displayName(uri));
+          } catch (e) {
+            throw failure(e, uri, server);
+          }
         }
+        await shareAs(workspace, seeded, uri, server, pkg, files);
+        await this.recordCopy(place, pkg);
+        return this.#documentOf(uri, await this.#bind(uri, place, workspace, pkg), options);
       }
-      await shareAs(workspace, seeded, uri, server, pkg, files);
-      await this.recordCopy(server, project, pkg);
-      return this.#bind(uri, server, project, workspace, pkg, options);
-    }
-    if (await hasLocalCopy(workspace)) {
-      await askToReplace(uri, options);
-      await workspace.forget();
-      await this.recordCopy(server, project, null);
-    }
-    if (attachments !== undefined) {
-      files = await attachments.keepLocally([root], options.contentSource === undefined, displayName(uri));
-    }
-    try {
-      await workspace.open({ elements: [...projectOf(seeded).elements, ...files] }, LOCAL_VERSION);
-    } catch (e) {
-      throw failure(e, uri, server);
-    }
-    await this.#local.set(server, project, pkg.nsURI);
-    return this.#bind(uri, server, project, workspace, pkg, options);
+      if (await hasLocalCopy(workspace)) {
+        await askToReplace(uri, options);
+        await workspace.forget();
+        await this.#forgetCopy(place);
+      }
+      if (attachments !== undefined) {
+        files = await attachments.keepLocally([root], options.contentSource === undefined, displayName(uri));
+      }
+      try {
+        await workspace.open({ elements: [...projectOf(seeded).elements, ...files] }, LOCAL_VERSION);
+      } catch (e) {
+        throw failure(e, uri, server);
+      }
+      await this.#local.set(server, project, pkg.nsURI);
+      return this.#documentOf(uri, await this.#bind(uri, place, workspace, pkg), options);
+    });
   }
 
   /**
@@ -299,52 +376,80 @@ export class VellumDocumentEngine implements EDocumentEngine {
    * A local copy from before the project's model was upgraded on the server is never read with the new metamodel
    * (05-browser.md, Model upgrades). Without uncommitted changes it is checked out again; with them, Open asks
    * (EDOC-206), then opens it read-only with its own metamodel.
+   *
+   * With `branch` in the options, all of this is about that branch and its local copy; EDOC-106 if the project has no
+   * such branch (05-browser.md, Branches).
    */
   async open(uri: string, options: VellumOptions = {}): Promise<EDocument> {
-    const { server, project } = this.address(uri);
-    const workspace = await this.workspaceFor(server, project);
-    const hasCopy = await hasLocalCopy(workspace);
-    if (!hasCopy && !(options.checkoutOnOpen ?? this.#options.checkoutOnOpen ?? true)) {
-      throw new EDocumentException(EDocumentError.NO_LOCAL_COPY, { uri: displayName(uri), server });
+    const place = this.#placeOf(uri, options);
+    return this.#documentOf(uri, await this.load(uri, place, options), options);
+  }
+
+  /** @internal Opens the local copy of a branch, or checks it out, for Open or for a document that switches to it. */
+  async load(uri: string, place: VellumPlace, options: VellumOptions): Promise<VellumOpened> {
+    const localOnly = await this.isLocalOnly(place.server, place.project);
+    if (localOnly && place.branch !== this.firstBranch) {
+      throw noBranch(uri, place.branch);
     }
-    if (hasCopy && !(await this.isLocalOnly(server, project))) {
-      return this.#openCopy(uri, server, project, workspace, options);
+    const workspace = await this.workspaceFor(place);
+    return closingOnFailure(workspace, async () => {
+      const hasCopy = await hasLocalCopy(workspace);
+      if (!hasCopy && !(options.checkoutOnOpen ?? this.#options.checkoutOnOpen ?? true)) {
+        throw new EDocumentException(EDocumentError.NO_LOCAL_COPY, { uri: displayName(uri), server: place.server });
+      }
+      return hasCopy && !localOnly
+        ? this.#openCopy(uri, place, workspace, options)
+        : this.#checkOut(uri, place, workspace);
+    });
+  }
+
+  /** The place a URI and the options of a call name. */
+  #placeOf(uri: string, options: VellumOptions): VellumPlace {
+    const branch = options.branch ?? this.branch;
+    if (branch !== this.branch && !this.hasBranches) {
+      throw new Error("Opening a branch needs the engine option branchCopies");
     }
-    return this.#checkOut(uri, server, project, workspace, options);
+    return { ...this.address(uri), branch };
   }
 
   /** Checks the project out, or resumes a local-only one, and opens it. */
-  async #checkOut(
-    uri: string,
-    server: string,
-    project: string,
-    workspace: VellumWorkspace,
-    options: VellumOptions,
-  ): Promise<VellumDocument> {
-    const pkg = await this.#packageOf(uri, server, project);
+  async #checkOut(uri: string, place: VellumPlace, workspace: VellumWorkspace): Promise<VellumOpened> {
+    const { server, project } = place;
+    let nsUri = (await this.#local.get(server, project)) ?? null; // a local-only project's, as kept
+    if (nsUri === null) {
+      try {
+        nsUri = await this.#metamodelOf(place);
+      } catch (e) {
+        throw await branchFailure(e, uri, place, workspace);
+      }
+    }
+    if (nsUri === null && !(await this.#exists(place, workspace))) {
+      throw noBranch(uri, place.branch);
+    }
+    const pkg = installed(uri, nsUri);
     try {
       await workspace.checkout();
     } catch (e) {
-      throw failure(e, uri, server);
+      throw await branchFailure(e, uri, place, workspace);
     }
     if (!(await this.isLocalOnly(server, project))) {
-      await this.recordCopy(server, project, pkg);
+      await this.recordCopy(place, pkg);
     }
-    return this.#bind(uri, server, project, workspace, pkg, options);
+    return this.#bind(uri, place, workspace, pkg);
   }
 
   /** Opens the local copy of a shared project, which `workspace` has open. */
   async #openCopy(
     uri: string,
-    server: string,
-    project: string,
+    place: VellumPlace,
     workspace: VellumWorkspace,
     options: VellumOptions,
-  ): Promise<VellumDocument> {
-    const recorded = (await this.#copies.get(server, project)) ?? null;
+  ): Promise<VellumOpened> {
+    const { server } = place;
+    const recorded = await this.#recordedOf(place);
     let current: string | null;
     try {
-      current = await this.#options.metamodel(server, project);
+      current = await this.#metamodelOf(place);
     } catch (e) {
       const failed = failure(e, uri, server);
       if (recorded === null || failed.code !== EDocumentError.SERVER_UNREACHABLE.code) {
@@ -365,8 +470,8 @@ export class VellumDocumentEngine implements EDocumentEngine {
     }
     if (!upgraded) {
       const pkg = installed(uri, current);
-      await this.recordCopy(server, project, pkg);
-      return this.#bind(uri, server, project, workspace, pkg, options);
+      await this.recordCopy(place, pkg);
+      return this.#bind(uri, place, workspace, pkg);
     }
     if (!pending) {
       installed(uri, current); // before the copy goes
@@ -375,8 +480,8 @@ export class VellumDocumentEngine implements EDocumentEngine {
       } catch (e) {
         throw failure(e, uri, server);
       }
-      await this.recordCopy(server, project, null);
-      return this.#checkOut(uri, server, project, workspace, options);
+      await this.#forgetCopy(place);
+      return this.#checkOut(uri, place, workspace);
     }
     if (recorded === null) {
       throw new EDocumentException(EDocumentError.UNREADABLE, {
@@ -396,43 +501,95 @@ export class VellumDocumentEngine implements EDocumentEngine {
         throw notCarried;
       }
     }
-    const document = await this.#bind(uri, server, project, workspace, pkg, { ...options, readOnly: true });
-    document.isUpgradeNeeded = true;
-    return document;
+    return { ...await this.#bind(uri, place, workspace, pkg), isUpgradeNeeded: true };
+  }
+
+  /**
+   * The metamodel the server records for a project. Only an upgrade changes it, one branch at a time, so a branch other
+   * than the first is asked about by its latest version, where the server and the app say what that is.
+   */
+  async #metamodelOf({ server, project, branch }: VellumPlace): Promise<string | null> {
+    if (branch !== TRUNK && this.hasBranches) {
+      const recorded = (await this.historyFor(server)?.history(project, branch))?.at(-1)?.metamodel;
+      if (recorded) {
+        return recorded;
+      }
+    }
+    return this.#options.metamodel(server, project);
+  }
+
+  /** Whether the project has the branch, or nothing says that it hasn't. */
+  async #exists({ branch }: VellumPlace, workspace: VellumWorkspace): Promise<boolean> {
+    return branch === TRUNK || await hasBranch(branch, workspace) !== false;
+  }
+
+  /** The metamodel recorded for a branch's local copy, or null. */
+  async #recordedOf({ server, project, branch }: VellumPlace): Promise<string | null> {
+    return (await this.copiesOf(server, project))[branch]?.metamodel ??
+      (branch === this.branch ? await this.#copies.get(server, project) : null) ?? null;
+  }
+
+  /** @internal What is recorded of a project's local copies, by branch. */
+  async copiesOf(server: string, project: string): Promise<Copies> {
+    return (await this.#options.branchCopies?.get(server, project)) ?? {};
   }
 
   /** @internal Records the metamodel a shared project's local copy was made with, or that it isn't known. */
-  async recordCopy(server: string, project: string, pkg: EPackage | null): Promise<void> {
-    await this.#copies.set(server, project, pkg?.nsURI ?? null);
+  async recordCopy(place: VellumPlace, pkg: EPackage | null): Promise<void> {
+    const { server, project, branch } = place;
+    const metamodel = pkg?.nsURI ?? null;
+    if (branch === this.branch) {
+      await this.#copies.set(server, project, metamodel);
+    }
+    await this.#changeCopy(place, (copy) => ({ ...copy, metamodel }));
+  }
+
+  /** Records that a branch's local copy is gone. */
+  async #forgetCopy(place: VellumPlace): Promise<void> {
+    if (place.branch === this.branch) {
+      await this.#copies.set(place.server, place.project, null);
+    }
+    await this.#changeCopy(place, () => undefined);
+  }
+
+  /** @internal Records what the merge that a local copy waits to commit wrote; null once it has none. */
+  async recordMerge(place: VellumPlace, merge: VellumBranchCopy["merge"] | null): Promise<void> {
+    await this.#changeCopy(place, ({ metamodel }) => merge == null ? { metamodel } : { metamodel, merge });
+  }
+
+  async #changeCopy(
+    { server, project, branch }: VellumPlace,
+    change: (copy: VellumBranchCopy) => VellumBranchCopy | undefined,
+  ): Promise<void> {
+    if (this.#options.branchCopies === undefined) {
+      return;
+    }
+    const { [branch]: copy, ...others } = await this.copiesOf(server, project);
+    const changed = change(copy ?? { metamodel: null });
+    await this.#options.branchCopies.set(server, project, changed === undefined ? others : { ...others, [branch]: changed });
   }
 
   /**
    * Checkout: checks the model out from the server into the local workspace and opens it. A local copy already
-   * there is replaced, with its saved changes, after asking (EDOC-103).
+   * there is replaced, with its saved changes, after asking (EDOC-103). With `branch` in the options, that is the
+   * branch's local copy.
    */
   async checkout(uri: string, options: VellumOptions = {}): Promise<EDocument> {
-    const { server, project } = this.address(uri);
-    const workspace = await this.workspaceFor(server, project);
-    if (await hasLocalCopy(workspace)) {
-      await askToReplace(uri, options);
-      await workspace.forget();
-      await this.#local.set(server, project, null);
-      await this.recordCopy(server, project, null);
+    const place = this.#placeOf(uri, options);
+    const { server, project, branch } = place;
+    if (branch !== this.firstBranch && await this.isLocalOnly(server, project)) {
+      throw noBranch(uri, branch);
     }
-    return this.#checkOut(uri, server, project, workspace, options);
-  }
-
-  /** The package a project's model is read against: a local-only project's as kept, else the server's (EDOC-201). */
-  async #packageOf(uri: string, server: string, project: string): Promise<EPackage> {
-    let nsUri = (await this.#local.get(server, project)) ?? null;
-    if (nsUri === null) {
-      try {
-        nsUri = await this.#options.metamodel(server, project);
-      } catch (e) {
-        throw failure(e, uri, server);
+    const workspace = await this.workspaceFor(place);
+    return closingOnFailure(workspace, async () => {
+      if (await hasLocalCopy(workspace)) {
+        await askToReplace(uri, options);
+        await workspace.forget();
+        await this.#local.set(server, project, null);
+        await this.#forgetCopy(place);
       }
-    }
-    return installed(uri, nsUri);
+      return this.#documentOf(uri, await this.#checkOut(uri, place, workspace), options);
+    });
   }
 
   /** @internal Whether a project exists only in the local workspace, not yet shared. */
@@ -445,10 +602,10 @@ export class VellumDocumentEngine implements EDocumentEngine {
     await this.#local.set(server, project, null);
   }
 
-  /** A workspace for another project of a server, for Save As.... */
-  async workspaceFor(server: string, project: string): Promise<VellumWorkspace> {
+  /** A workspace for a branch of a project. */
+  async workspaceFor({ server, project, branch }: VellumPlace): Promise<VellumWorkspace> {
     try {
-      return await this.#options.workspace(server, project);
+      return await this.#options.workspace(server, project, branch);
     } catch (e) {
       throw failure(e, `vellum://${server}/${project}/${project}`, server);
     }
@@ -457,22 +614,21 @@ export class VellumDocumentEngine implements EDocumentEngine {
   /** A document's attachments, when the app gave the engine a blob store (SH-05). */
   async attachmentsFor(
     host: AttachmentsHost,
-    server: string,
-    project: string,
+    place: VellumPlace,
     source?: EDocumentAttachments,
   ): Promise<VellumAttachments | undefined> {
     if (this.#options.blobs === undefined) {
       return undefined;
     }
-    return new VellumAttachments(host, this.#options.blobs(server), await this.contentFor(server, project), source);
+    return new VellumAttachments(host, this.#options.blobs(place.server), await this.contentFor(place), source);
   }
 
-  /** Where a project's content waits on the device. */
-  async contentFor(server: string, project: string): Promise<VellumContent> {
+  /** Where the content of a project's branch waits on the device. */
+  async contentFor({ server, project, branch }: VellumPlace): Promise<VellumContent> {
     if (this.#options.content !== undefined) {
-      return this.#options.content(server, project);
+      return this.#options.content(server, project, branch);
     }
-    const key = `${server}/${project}`;
+    const key = `${server}/${project}/${branch}`;
     let content = this.#memory.get(key);
     if (content === undefined) {
       content = { pending: new MemoryContentStore(), cache: new MemoryContentStore() };
@@ -481,9 +637,19 @@ export class VellumDocumentEngine implements EDocumentEngine {
     return content;
   }
 
-  /** @internal The branch documents work on. */
+  /** @internal The branch documents open on. */
   get branch(): string {
-    return this.#options.branch ?? "trunk";
+    return this.#options.branch ?? TRUNK;
+  }
+
+  /** @internal The branch a new project is on. */
+  get firstBranch(): string {
+    return this.hasBranches ? TRUNK : this.branch;
+  }
+
+  /** @internal Whether the app keeps a local copy of each branch. */
+  get hasBranches(): boolean {
+    return this.#options.branchCopies !== undefined;
   }
 
   /** @internal The history source for `server`, if the app gave one. */
@@ -495,12 +661,11 @@ export class VellumDocumentEngine implements EDocumentEngine {
     return this.#options.policy ?? "AbortOnHardConflict";
   }
 
-  /** Watches a project for its document, if the app gave the engine a way to (05-browser.md, Change notification). */
-  watch(server: string, project: string, onVersion: (version: string) => void): VellumWatch | null {
+  /** Watches a branch for its document, if the app gave the engine a way to (05-browser.md, Change notification). */
+  watch({ server, project, branch }: VellumPlace, onVersion: (version: string) => void): VellumWatch | null {
     if (this.#options.watch === undefined) {
       return null;
     }
-    const branch = this.#options.branch ?? "trunk";
     return this.#options.watch(server, project, (event) => {
       if (event.branch === branch) {
         onVersion(event.version);
@@ -508,14 +673,8 @@ export class VellumDocumentEngine implements EDocumentEngine {
     });
   }
 
-  async #bind(
-    uri: string,
-    server: string,
-    project: string,
-    workspace: VellumWorkspace,
-    pkg: EPackage,
-    options: VellumOptions,
-  ): Promise<VellumDocument> {
+  /** Fills a resource from what `workspace` holds. */
+  async #bind(uri: string, place: VellumPlace, workspace: VellumWorkspace, pkg: EPackage): Promise<VellumOpened> {
     const resource = newResource(uri);
     let binding: SapwoodBinding;
     try {
@@ -527,10 +686,17 @@ export class VellumDocumentEngine implements EDocumentEngine {
       binding.dispose();
       throw new EDocumentException(EDocumentError.MISSING_ROOT, { uri: displayName(uri) });
     }
-    const document = new VellumDocument(this, uri, server, project, workspace, binding, pkg, options.readOnly === true,
+    return { place, workspace, binding, pkg, isUpgradeNeeded: false };
+  }
+
+  /** The document that shows what was opened. */
+  async #documentOf(uri: string, opened: VellumOpened, options: VellumOptions): Promise<VellumDocument> {
+    const { server, project } = opened.place;
+    const document = new VellumDocument(this, uri, opened, options.readOnly === true || opened.isUpgradeNeeded,
       new VellumKeys(options.keySettings ?? this.#options.keySettings ?? null));
     document.localOnly = await this.isLocalOnly(server, project);
-    document.attachments = await this.attachmentsFor(document.attachmentsHost, server, project, options.contentSource);
+    document.attachments = await this.attachmentsFor(document.attachmentsHost, opened.place, options.contentSource);
+    await document.recallMerge();
     await document.loadStates();
     return document;
   }
@@ -549,10 +715,9 @@ export class VellumDocument implements EDocument {
   #upgraded = false;
   #domain: EditingDomain;
   readonly #listeners: EDocumentListener[] = [];
-  readonly #pkg: EPackage;
+  #pkg: EPackage;
   #uri: string;
-  #server: string;
-  #project: string;
+  #place: VellumPlace;
   #workspace: VellumWorkspace;
   #binding: SapwoodBinding;
   #open = true;
@@ -562,6 +727,8 @@ export class VellumDocument implements EDocument {
   #pendingStates = new Map<string, EDocumentObjectState>();
   /** The elements the last Update or Sync conflicted over, until resolved (SH-09). */
   #conflictIds = new Set<string>();
+  /** The branch whose merge the conflicts are of, and what they are; null when they are the last Update's (ON-06). */
+  #merging: { readonly branch: string; readonly conflicts: readonly Conflicting[] } | null = null;
   /** The operations the workspace held pending when the states were last read. */
   #pending: readonly unknown[] = [];
   /** The document's key policies and what the user chose to keep (SH-10). */
@@ -594,18 +761,14 @@ export class VellumDocument implements EDocument {
   constructor(
     engine: VellumDocumentEngine,
     uri: string,
-    server: string,
-    project: string,
-    workspace: VellumWorkspace,
-    binding: SapwoodBinding,
-    pkg: EPackage,
+    { place, workspace, binding, pkg, isUpgradeNeeded }: VellumOpened,
     readOnly: boolean,
     keys: VellumKeys = new VellumKeys(null),
   ) {
     this.engine = engine;
     this.#uri = uri;
-    this.#server = server;
-    this.#project = project;
+    this.#place = place;
+    this.isUpgradeNeeded = isUpgradeNeeded;
     this.#workspace = workspace;
     this.#binding = binding;
     this.#pkg = pkg;
@@ -636,12 +799,12 @@ export class VellumDocument implements EDocument {
 
   /** The server the document's project is on. */
   get server(): string {
-    return this.#server;
+    return this.#place.server;
   }
 
   /** The project the document is. */
   get project(): string {
-    return this.#project;
+    return this.#place.project;
   }
 
   get rootResource(): Resource {
@@ -673,8 +836,8 @@ export class VellumDocument implements EDocument {
   }
 
   /**
-   * The elements the last Update or Sync conflicted over, until they're resolved (SH-09): each element whose pending
-   * edits conflict, whether another user deleted it, and the elements decided together with it. Empty when nothing
+   * The elements the last Update, Sync or merge of a branch conflicted over, until they're resolved (SH-09): each
+   * element whose changes conflict, whether another user deleted it, and the elements decided together with it. Empty when nothing
    * is waiting to be resolved.
    */
   async conflicts(): Promise<VellumConflict[]> {
@@ -682,9 +845,15 @@ export class VellumDocument implements EDocument {
     if (this.#conflicts === 0) {
       return [];
     }
-    const clusters = await this.#workspace.conflicts();
+    const clusters = this.#merging?.conflicts ?? await this.#workspace.conflicts();
     const resource = this.#binding.resource;
-    const local = [...await this.#workspace.pending(), ...this.#binding.recorder.peek()];
+    const pending = [...await this.#workspace.pending(), ...this.#binding.recorder.peek()];
+    // What a merge compares the other branch with was committed on this one, in part or whole: the conflict has it.
+    const localOf = (cluster: Conflicting) => {
+      const listed = new Set(cluster.local.map((each) => JSON.stringify(each)));
+      return this.#merging === null ? pending
+        : [...cluster.local, ...pending.filter((each) => !listed.has(JSON.stringify(each)))];
+    };
     const find = (id: string) => resource.getEObject(id) ?? null;
     const result: VellumConflict[] = [];
     const seen = new Set<string>();
@@ -702,7 +871,7 @@ export class VellumDocument implements EDocument {
           element: objects[i],
           deleted: gone,
           linked: objects.filter((_, j) => j !== i),
-          features: gone ? [] : conflictFeatures(objects[i], id, local, cluster.incoming, find),
+          features: gone ? [] : conflictFeatures(objects[i], id, localOf(cluster), cluster.incoming, find),
         });
       }
     }
@@ -885,7 +1054,7 @@ export class VellumDocument implements EDocument {
 
   /**
    * Save As...: shares the model as it is now, unsaved changes included, as a new project on the same server, and
-   * the document then is that project. The original's workspace keeps its last save. Another server's URI fails
+   * the document then is that project, on its first branch. The original's workspace keeps its last save. Another server's URI fails
    * with EDOC-102 (that is Save On...); a project the server already has fails with EDOC-103. The document's root,
    * resource and editing domain are new objects afterwards, and its undo history is gone.
    */
@@ -894,29 +1063,32 @@ export class VellumDocument implements EDocument {
     if (!this.engine.canHandle(uri)) {
       throw new EDocumentException(EDocumentError.NO_ENGINE_FOR_SCHEME, { scheme: scheme(uri) });
     }
-    const { server, project } = this.engine.address(uri);
-    if (server !== this.#server) {
+    const place = { ...this.engine.address(uri), branch: this.engine.firstBranch };
+    const { server } = place;
+    if (server !== this.#place.server) {
       throw new EDocumentException(EDocumentError.INVALID_URI, { uri, engine: "Vellum" });
     }
     void options;
-    const workspace = await this.engine.workspaceFor(server, project);
-    let files: unknown[] = [];
-    if (this.attachments !== undefined) {
-      try {
-        files = await this.attachments.shareContent(this.#binding.resource.contents.toArray(), false, displayName(uri));
-      } catch (e) {
-        throw failure(e, uri, server);
+    const pkg = this.#pkg;
+    const workspace = await this.engine.workspaceFor(place);
+    const binding = await closingOnFailure(workspace, async () => {
+      let files: unknown[] = [];
+      if (this.attachments !== undefined) {
+        try {
+          files = await this.attachments.shareContent(this.#binding.resource.contents.toArray(), false, displayName(uri));
+        } catch (e) {
+          throw failure(e, uri, server);
+        }
       }
-    }
-    await shareAs(workspace, this.#binding.resource, uri, server, this.#pkg, files);
-    await this.engine.recordCopy(server, project, this.#pkg);
-    let binding: SapwoodBinding;
-    try {
-      binding = await SapwoodBinding.open(newResource(uri), this.#pkg, workspace);
-    } catch (e) {
-      throw new EDocumentException(EDocumentError.UNREADABLE, { uri: displayName(uri), detail: detailOf(e) }, { cause: e });
-    }
-    await this.#rebind(binding, workspace, uri, server, project);
+      await shareAs(workspace, this.#binding.resource, uri, server, pkg, files);
+      await this.engine.recordCopy(place, pkg);
+      try {
+        return await SapwoodBinding.open(newResource(uri), pkg, workspace);
+      } catch (e) {
+        throw new EDocumentException(EDocumentError.UNREADABLE, { uri: displayName(uri), detail: detailOf(e) }, { cause: e });
+      }
+    });
+    await this.#rebind({ binding, workspace, place, pkg, isUpgradeNeeded: false }, uri, this.attachments);
     if (this.isUpgradeNeeded || this.#upgraded) {
       // It was read-only because its old project moved on to another metamodel; the new project has this one.
       this.#readOnly = false;
@@ -945,7 +1117,7 @@ export class VellumDocument implements EDocument {
     try {
       await this.attachments?.upload(named);
     } catch (e) {
-      throw failure(e, this.#uri, this.#server);
+      throw failure(e, this.#uri, this.#place.server);
     }
     const message = `Shared ${this.displayName}`;
     const keepLocal = async (): Promise<void> => {
@@ -958,7 +1130,7 @@ export class VellumDocument implements EDocument {
     } catch (e) {
       await keepLocal();
       if (kindOf(e) !== "ConflictError") {
-        throw failure(e, this.#uri, this.#server);
+        throw failure(e, this.#uri, this.#place.server);
       }
       const exists = new EDocumentException(EDocumentError.ALREADY_EXISTS, { uri: this.displayName }, { cause: e });
       if (options.confirm === undefined || !(await options.confirm(exists.diagnostic))) {
@@ -969,8 +1141,8 @@ export class VellumDocument implements EDocument {
       return;
     }
     await this.attachments?.sent(named);
-    await this.engine.shared(this.#server, this.#project);
-    await this.engine.recordCopy(this.#server, this.#project, this.#pkg);
+    await this.engine.shared(this.#place.server, this.#place.project);
+    await this.engine.recordCopy(this.#place, this.#pkg);
     this.localOnly = false;
     await this.loadStates();
     this.#stopWatching();
@@ -996,22 +1168,20 @@ export class VellumDocument implements EDocument {
       binding = await SapwoodBinding.open(newResource(this.#uri), this.#pkg, workspace);
     } catch (e) {
       await keepLocal();
-      throw failure(e, this.#uri, this.#server);
+      throw failure(e, this.#uri, this.#place.server);
     }
-    await this.engine.shared(this.#server, this.#project);
-    await this.engine.recordCopy(this.#server, this.#project, this.#pkg);
+    await this.engine.shared(this.#place.server, this.#place.project);
+    await this.engine.recordCopy(this.#place, this.#pkg);
     this.localOnly = false;
-    await this.#rebind(binding, workspace, this.#uri, this.#server, this.#project);
+    await this.#rebind({ binding, workspace, place: this.#place, pkg: this.#pkg, isUpgradeNeeded: false }, this.#uri,
+      this.attachments);
   }
 
-  async #rebind(
-    binding: SapwoodBinding,
-    workspace: VellumWorkspace,
-    uri: string,
-    server: string,
-    project: string,
-  ): Promise<void> {
+  /** Shows what was opened in place of what the document showed. `source` has content the new model may name. */
+  async #rebind(opened: VellumOpened, uri: string, source?: EDocumentAttachments): Promise<void> {
+    const { binding, workspace, place, pkg } = opened;
     const old = this.#binding;
+    const left = this.#workspace;
     this.#stopWatching();
     old.dispose();
     this.commandStack.flush();
@@ -1021,22 +1191,38 @@ export class VellumDocument implements EDocument {
     this.#history = null;
     this.#workspace = workspace;
     this.#uri = uri;
-    this.#server = server;
-    this.#project = project;
+    this.#place = place;
+    this.#pkg = pkg;
     this.#conflicts = 0;
     this.#conflictIds = new Set();
+    this.#merging = null;
     this.#keysToDecide = false;
     this.#keys.forget();
-    this.#keys.report(binding.resource, this.#pkg);
+    this.#keys.report(binding.resource, pkg);
     if (this.attachments !== undefined) {
-      const previous = this.attachments;
-      const moved = await this.engine.attachmentsFor(this.attachmentsHost, server, project, previous);
-      this.attachments = moved;
+      this.attachments = await this.engine.attachmentsFor(this.attachmentsHost, place, source);
     }
+    if (left !== workspace) {
+      await letGo(left);
+    }
+    await this.recallMerge();
     this.#saved();
     this.#startWatching();
     await this.loadStates();
     await this.#checkOutOfDate();
+  }
+
+  /** @internal Remembers what the merge that the local copy waits to commit wrote, if there is one (ON-06, SH-10). */
+  async recallMerge(): Promise<void> {
+    if (!this.engine.hasBranches) {
+      return;
+    }
+    const version = await this.#workspace.mergedFrom?.() ?? null;
+    if (version !== null) {
+      const { server, project, branch } = this.#place;
+      const merge = (await this.engine.copiesOf(server, project))[branch]?.merge;
+      this.#keys.setBrought(merge?.version === version ? merge.wrote : []);
+    }
   }
 
   /** Save On...: a copy at `uri`, made by `target` (New there), opened as its own document. This one is unchanged. */
@@ -1065,7 +1251,9 @@ export class VellumDocument implements EDocument {
       return;
     }
     let named = new Set<string>();
+    let merges = false;
     try {
+      merges = this.engine.hasBranches && (await this.#workspace.mergedFrom?.() ?? null) !== null;
       if (this.attachments !== undefined) {
         named = await this.#named();
         await this.attachments.upload(named);
@@ -1074,10 +1262,16 @@ export class VellumDocument implements EDocument {
       await this.attachments?.sent(named);
     } catch (e) {
       await this.loadStates();
-      throw failure(e, this.#uri, this.#server);
+      throw failure(e, this.#uri, this.#place.server);
     }
     this.#keys.forget();
     this.#keysToDecide = false;
+    if (merges) {
+      await this.engine.recordMerge(this.#place, null);
+    }
+    if (this.#merging !== null) {
+      this.#forgetConflicts();
+    }
     this.#changedFromServer();
     await this.loadStates();
     await this.#checkOutOfDate();
@@ -1094,6 +1288,7 @@ export class VellumDocument implements EDocument {
     this.#mustBeShared();
     await this.#record();
     this.#saved();
+    this.#merging = null; // conflicts are the Update's from now on
     let status: string;
     try {
       status = await this.#binding.update(this.engine.policy);
@@ -1102,11 +1297,11 @@ export class VellumDocument implements EDocument {
         this.#upgraded = true;
         if (kindOf(e) === "MetamodelUpgradedError") {
           // The workspace had no uncommitted changes and holds the upgraded project now.
-          await this.engine.recordCopy(this.#server, this.#project, null);
+          await this.engine.recordCopy(this.#place, null);
         }
       }
       await this.loadStates();
-      throw failure(e, this.#uri, this.#server);
+      throw failure(e, this.#uri, this.#place.server);
     }
     this.#changedFromServer();
     await this.loadStates();
@@ -1128,8 +1323,8 @@ export class VellumDocument implements EDocument {
   }
 
   /**
-   * Resolve (SH-09): merges the server's newer versions in, keeping mine or theirs for every conflict the last Update
-   * or Sync found, or as chosen for each element, and empties the undo history. `keyConflicts` then lists the duplicate
+   * Resolve (SH-09): merges the server's newer versions in, or the branch that `branches.merge` was given, keeping mine
+   * or theirs for every conflict the last Update, Sync or merge found, after saving, or as chosen for each element, and empties the undo history. `keyConflicts` then lists the duplicate
    * keys the merge left, if any (SH-10).
    */
   async resolve(choices: Resolution | ReadonlyMap<EObject, Resolution>): Promise<void> {
@@ -1149,12 +1344,20 @@ export class VellumDocument implements EDocument {
         }
       }
     }
+    await this.#record(); // edits made while the user decided, which reading the model again would undo
+    this.#saved();
+    if (this.#merging !== null) {
+      await this.#mergeBranch(this.#merging.branch,
+        theirs !== null ? { keepingTheirs: theirs } : { policy: choices === "KEEP_THEIRS" ? "PreferIncoming" : "PreferLocal" });
+      this.#lookForKeys();
+      return;
+    }
     try {
       out = theirs === null
         ? await this.#workspace.resolve(choices === "KEEP_THEIRS" ? "PreferIncoming" : "PreferLocal", { withChanges: true })
         : await this.#workspace.resolveKeepingTheirs(theirs, { withChanges: true });
     } catch (e) {
-      throw failure(e, this.#uri, this.#server);
+      throw failure(e, this.#uri, this.#place.server);
     }
     await this.#binding.reload();
     this.#changedFromServer();
@@ -1185,6 +1388,7 @@ export class VellumDocument implements EDocument {
     this.#binding.dispose();
     this.commandStack.flush();
     this.#binding.resource.unload();
+    await letGo(this.#workspace);
     for (const listener of [...this.#listeners]) {
       listener.closed?.(this);
     }
@@ -1242,7 +1446,7 @@ export class VellumDocument implements EDocument {
 
   #startWatching(): void {
     this.#announced = null;
-    this.#watch = this.engine.watch(this.#server, this.#project, (version) => {
+    this.#watch = this.engine.watch(this.#place, (version) => {
       this.#announced = version;
       void this.#checkOutOfDate();
     });
@@ -1274,17 +1478,22 @@ export class VellumDocument implements EDocument {
     }
   }
 
-  /** Counts the conflicts an update stopped on, and fails with EDOC-702 if there are any. */
+  #forgetConflicts(): void {
+    this.#merging = null;
+    this.#conflicts = 0;
+    if (this.#conflictIds.size > 0) {
+      this.#conflictIds = new Set();
+      this.#statesChanged();
+    }
+  }
+
+  /** Counts the conflicts an update or a merge stopped on, and fails with EDOC-702 if there are any. */
   async #settled(status: string): Promise<void> {
     if (status === "UP_TO_DATE" || status === "MERGED") {
-      this.#conflicts = 0;
-      if (this.#conflictIds.size > 0) {
-        this.#conflictIds = new Set();
-        this.#statesChanged();
-      }
+      this.#forgetConflicts();
       return;
     }
-    const conflicts = await this.#workspace.conflicts();
+    const conflicts = this.#merging?.conflicts ?? await this.#workspace.conflicts();
     const elements = new Set<string>();
     for (const conflict of conflicts) {
       for (const op of conflict.local) {
@@ -1330,7 +1539,7 @@ export class VellumDocument implements EDocument {
    * document and for one never shared.
    */
   get history(): EDocumentHistory | null | undefined {
-    const source = this.engine.historyFor(this.#server);
+    const source = this.engine.historyFor(this.#place.server);
     if (source === undefined) {
       return undefined;
     }
@@ -1339,25 +1548,151 @@ export class VellumDocument implements EDocument {
     }
     if (this.#history === null) {
       const document = this;
-      onModel(this, this.#server, this.#project);
+      onModel(this, this.#place.server, this.#place.project);
       this.#history = new VellumHistory(
         {
           engine: this.engine,
           uri: this.#uri,
           displayName: this.displayName,
-          server: this.#server,
-          project: this.#project,
-          branch: this.engine.branch,
+          ...this.#place,
           pkg: this.#pkg,
           installed: (nsUri) => installed(document.#uri, nsUri),
           resource: this.#binding.resource,
           base: () => document.#workspace.baseVersion(),
         },
         source,
-        (e) => failure(e, document.#uri, document.#server, EDocumentError.UNREADABLE),
+        (e) => failure(e, document.#uri, document.#place.server, EDocumentError.UNREADABLE),
       );
     }
     return this.#history;
+  }
+
+  /**
+   * Branches (ON-06; 05-browser.md, Vellum engine, Branches). Undefined when the app doesn't keep a copy of each branch
+   * (`branchCopies`); null for a closed document, for one never shared, and while the model has to be upgraded.
+   */
+  get branches(): EDocumentBranches | null | undefined {
+    if (!this.engine.hasBranches || this.#workspace.mergeBranch === undefined) {
+      return undefined;
+    }
+    return !this.#open || this.localOnly || this.isUpgradeNeeded || this.#upgraded ? null : this.#branches;
+  }
+
+  readonly #branches: EDocumentBranches = ((document: VellumDocument): EDocumentBranches => ({
+    get branch() {
+      return document.#place.branch;
+    },
+    getBranches: () => document.#getBranches(),
+    createBranch: (name, from) => document.#createBranch(name, from),
+    switchTo: (branch) => document.#switchTo(branch),
+    merge: (branch) => document.#merge(branch),
+  }))(this);
+
+  async #getBranches(): Promise<string[]> {
+    this.#mustBeOpen();
+    const { server, project, branch } = this.#place;
+    let names: string[];
+    try {
+      names = (await this.#workspace.branches!()).map(({ name }) => name);
+    } catch (e) {
+      const failed = failure(e, this.#uri, server, EDocumentError.UNREADABLE);
+      if (failed.code !== EDocumentError.SERVER_UNREACHABLE.code) {
+        throw failed;
+      }
+      names = [...new Set([branch, ...Object.keys(await this.engine.copiesOf(server, project))])];
+    }
+    return names.sort((a, b) => Number(b === TRUNK) - Number(a === TRUNK) || (a < b ? -1 : a > b ? 1 : 0));
+  }
+
+  async #createBranch(name: string, from?: EDocumentCommit): Promise<string> {
+    this.#mustBeOpen();
+    if (name === "" || /\s/.test(name)) {
+      throw new RangeError(`Not a branch name: '${name}'`);
+    }
+    let start: string | undefined;
+    if (from !== undefined) {
+      const { history } = this;
+      if (!(history instanceof VellumHistory)) {
+        throw new Error("Starting a branch at a past commit needs the engine option history");
+      }
+      start = await history.versionOf(from);
+    }
+    try {
+      await this.#workspace.createBranch!(name, start);
+    } catch (e) {
+      const failed = failure(e, this.#uri, this.#place.server);
+      // Vellum's server says so only in the message, and the browser's client has no error for it.
+      if ((failed.error === EDocumentError.SAVE_FAILED || failed.error === EDocumentError.OUT_OF_DATE) &&
+        await hasBranch(name, this.#workspace)) {
+        throw new EDocumentException(EDocumentError.BRANCH_EXISTS, { uri: this.displayName, branch: name }, { cause: e });
+      }
+      throw failed;
+    }
+    return name;
+  }
+
+  async #switchTo(branch: string): Promise<void> {
+    this.#mustBeOpen();
+    if (branch === this.#place.branch) {
+      return;
+    }
+    if (this.isSaveNeeded) {
+      await this.save();
+    }
+    // Not asked about a branch of an older metamodel: the document can't become read-only, which is all a yes would do.
+    const opened = await this.engine.load(this.#uri, { ...this.#place, branch }, { checkoutOnOpen: true });
+    await closingOnFailure(opened.workspace, async () => {
+      this.#mustBeOpen();
+      if (this.isSaveNeeded) {
+        await this.save(); // edited while the branch was fetched
+      }
+    });
+    await this.#rebind(opened, this.#uri);
+  }
+
+  async #merge(branch: string): Promise<void> {
+    this.#mustBeOpen();
+    this.#mustBeWritable();
+    if (branch === this.#place.branch) {
+      return;
+    }
+    await this.#record();
+    this.#saved();
+    if (await this.#mergeBranch(branch, { policy: this.engine.policy }) && this.#lookForKeys()) {
+      throw new EDocumentException(EDocumentError.MERGE_NEEDED, { uri: this.displayName, count: this.#findKeys().length });
+    }
+  }
+
+  /** Merges a branch into the pending changes, whether or not there was anything to; fails with EDOC-702 on conflicts. */
+  async #mergeBranch(branch: string, options: { policy?: string; keepingTheirs?: readonly string[] }): Promise<boolean> {
+    const workspace = this.#workspace;
+    const before = await workspace.pending();
+    let out: Awaited<ReturnType<NonNullable<VellumWorkspace["mergeBranch"]>>>;
+    try {
+      out = await workspace.mergeBranch!(branch, options);
+    } catch (e) {
+      if (/waits to be committed/.test(detailOf(e)) && await workspace.mergedFrom!() !== null) {
+        throw new EDocumentException(EDocumentError.MERGE_NOT_COMMITTED, { uri: this.displayName }, { cause: e });
+      }
+      throw await branchFailure(e, this.#uri, { ...this.#place, branch }, workspace, EDocumentError.UNREADABLE);
+    }
+    if (out.status === "UP_TO_DATE") {
+      if (this.#merging !== null) {
+        this.#forgetConflicts();
+      }
+      return false;
+    }
+    if (out.status === "MERGED") {
+      const wrote = this.#keys.addBrought(before, await workspace.pending());
+      await this.engine.recordMerge(this.#place, { version: (await workspace.mergedFrom!())!, wrote });
+      await this.#binding.reload();
+      this.#changedFromServer();
+      await this.loadStates();
+    } else {
+      this.#merging = { branch, conflicts: out.conflicts ?? [] };
+    }
+    await this.#settled(out.status);
+    return true;
   }
 
   /** The project's version history once it is shared, which Save On... leaves behind (EDOC-801). */
@@ -1367,7 +1702,7 @@ export class VellumDocument implements EDocument {
 
   #mustBeShared(): void {
     if (this.localOnly) {
-      throw new EDocumentException(EDocumentError.NOT_SHARED, { uri: this.displayName, server: this.#server });
+      throw new EDocumentException(EDocumentError.NOT_SHARED, { uri: this.displayName, server: this.#place.server });
     }
   }
 
@@ -1411,6 +1746,52 @@ async function shareAs(
       throw new EDocumentException(EDocumentError.ALREADY_EXISTS, { uri: displayName(uri) }, { cause: e });
     }
     throw failure(e, uri, server);
+  }
+}
+
+/** EDOC-106. */
+function noBranch(uri: string, branch: string, cause?: unknown): EDocumentException {
+  return new EDocumentException(EDocumentError.BRANCH_NOT_FOUND, { uri: displayName(uri), branch }, { cause });
+}
+
+/** Whether the server lists a branch among the project's; undefined when it can't be asked. */
+async function hasBranch(branch: string, workspace: VellumWorkspace): Promise<boolean | undefined> {
+  try {
+    return (await workspace.branches?.())?.some(({ name }) => name === branch);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The failure of a call about a branch: EDOC-106 when the project has no such branch, which Vellum has no error for. */
+async function branchFailure(
+  e: unknown,
+  uri: string,
+  { server, branch }: VellumPlace,
+  workspace: VellumWorkspace,
+  otherwise?: EDocumentErrorInfo,
+): Promise<EDocumentException> {
+  const known = ["AuthError", "ForbiddenError", "UnavailableError", "NetworkError"].includes(kindOf(e));
+  return !known && branch !== TRUNK && await hasBranch(branch, workspace) === false
+    ? noBranch(uri, branch, e)
+    : failure(e, uri, server, otherwise);
+}
+
+/** Does `action`, and lets go of `workspace` if it fails, as no document will. */
+async function closingOnFailure<T>(workspace: VellumWorkspace, action: () => Promise<T>): Promise<T> {
+  try {
+    return await action();
+  } catch (e) {
+    await letGo(workspace);
+    throw e;
+  }
+}
+
+async function letGo(workspace: VellumWorkspace): Promise<void> {
+  try {
+    await workspace.close?.();
+  } catch {
+    // the app's own cleaning up; what the workspace held was saved before
   }
 }
 

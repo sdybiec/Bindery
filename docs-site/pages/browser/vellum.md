@@ -17,14 +17,15 @@ The engine doesn't talk to the server itself. You give it functions, built on `@
 
 | Option | Required | What you give |
 | --- | --- | --- |
-| `workspace(server, project)` | Yes | A new, unopened workspace for a project: its durable store (IndexedDB in a browser), its connection to the server and its engine worker. The engine checks it out or shares it. |
+| `workspace(server, project, branch)` | Yes | A new, unopened workspace for a project: its durable store (IndexedDB in a browser), its connection to the server and its engine worker. The engine checks it out or shares it. Give it a `close()` that ends the worker: the engine calls it once no document uses the workspace. |
 | `metamodel(server, project)` | Yes | The namespace URI the server records for the project (`projects.details(project).metamodel`), or null. Open reads the project against the package registered under it, and fails with [EDOC-201](../reference/errors.md#edoc-201) when there is none. |
 | `watch(server, project, onVersion)` | No | A watch on the project's version events, built on `VersionEventStream`. Without it, documents aren't told of other users' commits. |
 | `blobs(server)` | No | The server's blob store, as `transportBlobs` makes it. Without it, attachment values travel without their content and `attachments` is undefined. |
-| `content(server, project)` | No | Two durable stores, `pending` and `cache`, as `IndexedDbBlobCache` keeps content. Without it, content is kept in memory, and content saved but not committed is lost when the page goes. |
+| `content(server, project, branch)` | No | Two durable stores, `pending` and `cache`, as `IndexedDbBlobCache` keeps content. Without it, content is kept in memory, and content saved but not committed is lost when the page goes. |
 | `history(server)` | No | The server's [version history](#version-history), a `VellumHistorySource`. Without it, `history` is undefined. |
 | `policy` | No | The merge policy for Update and Sync; `AbortOnHardConflict` by default, so a conflict is the user's to decide |
-| `branch` | No | The branch whose announcements count; `trunk` by default |
+| `branch` | No | The branch documents open on; `trunk` by default |
+| `branchCopies` | No | Gives documents [branches](#branches): where to keep what the engine records of each branch's local copy |
 | `checkoutOnOpen`, `shareOnNew` | No | Both `true` by default (below) |
 | `keySettings` | No | Makes [key policies](#elements-with-the-same-key) stricter than the model says, or gives keys to a reference that has none |
 | `localMetamodels` | No | Where to keep the metamodel of projects that exist only locally, so they reopen after a page reload |
@@ -159,6 +160,55 @@ With `blobs`, attachment content is a Vellum blob named by its SHA-256 digest, a
 With `history`, a shared document's `history` lists its commits and opens past versions (ON-06). Build it from `@emf-vellum/client`: `history` is the `HistoryGateway`'s, and `getChanges` and `checkoutVersion` are the `RepositoryEndpoint`'s. `getCommits()` lists the commits, newest first, `getChanged(commit)` gives the elements one changed, and `open(commit)` opens the model as that commit left it, read-only.
 
 Each version opens with the metamodel it was stored under, so register your app's older metamodel versions too. A version whose metamodel the app doesn't have fails with [EDOC-201](../reference/errors.md#edoc-201). One from before a [model upgrade](#model-upgrades) whose metamodel the server didn't record, because the upgrade ran on a server older than Vellum 1.3.0, fails with [EDOC-301](../reference/errors.md#edoc-301).
+
+A commit that merged another branch names the commit it merged in `mergedFrom`.
+
+## Branches
+
+People can work apart on branches and merge later (ON-06), as [on the desktop](../guides/vellum.md#branches). Each branch has a local copy of its own in the browser, with its own uncommitted changes, so your app has to keep them apart:
+
+```ts
+import { connectMergeCoreWorker, workspaceFacade } from "@emf-vellum/client";
+import { type VellumBranchCopies, type VellumWorkspace } from "@humanfactor/bindery-web-vellum";
+
+// bundleScripts, baseUrl and sessionId: as for an app without branches
+async function workspace(server: string, project: string, branch: string): Promise<VellumWorkspace> {
+  const worker = new Worker("/engine/worker.js");
+  const rpc = await connectMergeCoreWorker(worker, { projectId: project, branch, bundleScripts, baseUrl, sessionId });
+  return Object.assign(workspaceFacade(rpc), { close: () => worker.terminate() }) as unknown as VellumWorkspace;
+}
+
+const branchCopies: VellumBranchCopies = {
+  get: (server, project) => JSON.parse(localStorage.getItem(`branches:${server}/${project}`) ?? "null"),
+  set: (server, project, copies) => localStorage.setItem(`branches:${server}/${project}`, JSON.stringify(copies)),
+};
+```
+
+- **`close()` matters.** A worker holds the branch's storage until it ends, so without it the document can't come back to a branch it left.
+- With `content`, keep a `pending` store for each `branch`. If branches share one, `removeUnused()` on one of them drops content that another hasn't sent yet.
+
+`document.branches` then lists, makes, switches and merges branches:
+
+```ts
+const { branches } = document;
+if (branches) {
+  await branches.switchTo(await branches.createBranch("draft"));
+  edit(document);                          // and commit, any number of times
+  await document.commit("Draft");
+
+  await branches.switchTo("trunk");
+  await branches.merge("draft");           // fails with EDOC-702 if there are conflicts to resolve
+  await document.commit("Merge the draft");
+}
+```
+
+- `switchTo` saves first and leaves the uncommitted changes on the branch they were made on. The document then has another root, resource and editing domain, as after Save As..., so show it again. A branch it has been on needs no server.
+- `createBranch(name, commit)` starts at a past commit from `history`, and otherwise at the version the local copy is based on. Uncommitted changes aren't in the new branch. A name in use fails with [EDOC-107](../reference/errors.md#edoc-107).
+- `merge` brings in what the other branch did since the two last met, as uncommitted changes. Conflicts and [duplicate keys](#elements-with-the-same-key) are decided as after an Update, with this branch's side as mine.
+- Commit a merge even if it changed nothing, so that the next one brings only what is newer. Until then, merging a third branch fails with [EDOC-709](../reference/errors.md#edoc-709).
+- `engines.open(uri, { branch: "draft" })` opens on a branch, and one the project doesn't have fails with [EDOC-106](../reference/errors.md#edoc-106). One document is open for a project, whichever branch it is on.
+
+`branches` is null for a document that isn't shared or is closed, and undefined without `branchCopies`.
 
 ## Model upgrades
 

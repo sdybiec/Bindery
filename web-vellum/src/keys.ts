@@ -67,6 +67,8 @@ export class VellumKeys {
   readonly #policies: EDocumentKeyPolicies;
   /** Elements the user chose to keep though they share a key, by ID. */
   #kept: { readonly reference: EReference; readonly ids: ReadonlySet<string> }[] = [];
+  /** What the merge of another branch that waits to be committed wrote (ON-06), as `addBrought` names it. */
+  #brought: ReadonlySet<string> = new Set();
 
   constructor(code: EDocumentKeySettingsProvider | null) {
     this.#policies = new EDocumentKeyPolicies({ code });
@@ -79,9 +81,49 @@ export class VellumKeys {
     }
   }
 
-  /** Forgets what the user chose to keep: it was committed, or the document shows another project. */
+  /** Forgets what the user chose to keep and what was merged: it was committed, or the document shows another project. */
   forget(): void {
     this.#kept = [];
+    this.#brought = new Set();
+  }
+
+  /**
+   * Remembers what a merge of another branch wrote, so that it is theirs in a duplicate though it isn't committed on
+   * this branch yet.
+   */
+  setBrought(brought: Iterable<string>): void {
+    this.#brought = new Set(brought);
+  }
+
+  /**
+   * Adds what a merge wrote to that of an earlier one that waits to be committed too: the operations pending after it
+   * that weren't before it.
+   * @returns all of it: the ID of each element, and the feature written, unless it was written whole
+   */
+  addBrought(before: readonly unknown[], after: readonly unknown[]): string[] {
+    const had = new Set((flatten(before) as WireOperation[]).map(signature));
+    const written = new Set(this.#brought);
+    for (const operation of flatten(after) as WireOperation[]) {
+      if (had.has(signature(operation))) {
+        continue;
+      }
+      for (const { id } of operation.elements ?? []) {
+        written.add(String(id));
+      }
+      if (typeof operation.child === "string") {
+        written.add(operation.child);
+      }
+      if (typeof operation.element === "string") {
+        written.add(`${operation.element} ${String(operation.feature)}`);
+      }
+    }
+    this.#brought = written;
+    return [...written].sort();
+  }
+
+  #isBrought(element: EObject, keys: readonly EAttribute[]): boolean {
+    const id = idOf(element);
+    return this.#brought.has(id) || keys.some((key) => this.#brought.has(`${id} ${key.name}`));
   }
 
   /**
@@ -100,9 +142,13 @@ export class VellumKeys {
     const committed = new CommittedKeys(pending);
     const found: Found[] = [];
     for (const duplicate of duplicates) {
-      const mine = duplicate.getNew((element) => committed.key(duplicate, element));
+      const { reference, keys, onDuplicate } = duplicate.policy;
+      let mine = duplicate.getNew((element) => committed.key(duplicate, element));
+      const merged = mine.filter((element) => this.#isBrought(element, keys));
+      if (merged.length > 0) {
+        mine = duplicate.elements.filter((element) => !merged.includes(element)); // committed on this branch or not
+      }
       if (mine.length > 0) {
-        const { reference, keys, onDuplicate } = duplicate.policy;
         found.push({
           duplicate,
           conflict: Object.freeze({
@@ -228,6 +274,11 @@ interface WireOperation extends Operation {
   readonly oldParent?: unknown;
   readonly oldFeature?: unknown;
   readonly newParent?: unknown;
+}
+
+/** What tells an operation from the others: not where in a list it puts something, which a merge moves. */
+function signature({ op, isDelete, isAdd, elements, element, feature, child, newParent, values, newValue }: WireOperation): string {
+  return JSON.stringify([op, isDelete, isAdd, elements?.map(({ id }) => id), element, feature, child, newParent, values, newValue]);
 }
 
 /** What elements' keys were at the version the local copy is based on: as they are now, with `pending` undone. */

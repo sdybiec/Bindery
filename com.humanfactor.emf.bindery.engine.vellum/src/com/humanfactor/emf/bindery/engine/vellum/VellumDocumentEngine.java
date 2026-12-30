@@ -904,14 +904,18 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 
 	// --- Upgrading (SPI-05) ---
 
-	/** Vellum's refusal, whose parentheses hold what the operator wrote; the exception has no field for it. */
+	/** The refusal of a server older than Vellum 1.10.0, which has what the operator wrote only here, in parentheses. */
 	private static final Pattern MAINTENANCE_REASON = Pattern
 			.compile(" is closed for maintenance \\((.+)\\)\\. Nothing was changed", Pattern.DOTALL);
 
 	/** @return what the operator wrote when closing the project, without a final period, or that it is closed */
-	static String maintenanceReason(String message) {
-		Matcher matcher = MAINTENANCE_REASON.matcher(String.valueOf(message));
-		String reason = matcher.find() ? matcher.group(1).strip() : "";
+	private static String maintenanceReason(ProjectInMaintenanceException closed) {
+		String reason = closed.reason();
+		if (reason == null) {
+			Matcher matcher = MAINTENANCE_REASON.matcher(String.valueOf(closed.getMessage()));
+			reason = matcher.find() ? matcher.group(1) : "";
+		}
+		reason = reason.strip();
 		reason = reason.endsWith(".") ? reason.substring(0, reason.length() - 1) : reason;
 		return reason.isEmpty() ? "the project is closed for maintenance" : reason;
 	}
@@ -1152,9 +1156,9 @@ public final class VellumDocumentEngine implements EDocumentEngine {
 			}
 		}
 		for (Throwable t = e; t != null; t = t.getCause()) {
-			if (t instanceof ProjectInMaintenanceException) {
+			if (t instanceof ProjectInMaintenanceException closed) {
 				return diagnostic(EDocumentError.IN_MAINTENANCE, uri).value("server", address.server())
-						.value("detail", maintenanceReason(t.getMessage())).cause(e).toException();
+						.value("detail", maintenanceReason(closed)).cause(e).toException();
 			}
 			if (t instanceof ModelUpgradedException) {
 				return diagnostic(otherwise, uri).value("detail", "its metamodel was upgraded on the server since your"

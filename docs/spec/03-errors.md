@@ -63,6 +63,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-404 | Attachment not saved | Error | All | Attachment {name} could not be stored with {uri}. | Retry, or remove the attachment |
 | EDOC-405 | Invalid model | Error | All | {uri} has {count} validation {count:error/errors} and was not saved. | Fix the errors, then save |
 | EDOC-406 | Content not removed | Error | FS | {count} unused {count:attachment/attachments} of {uri} could not be removed. | Retry |
+| EDOC-407 | Other unsaved changes | Warning | EMFStore | {documents} {count:has/have} unsaved changes that must be {action} too. | Agree, or cancel |
 
 ## Access (5xx)
 

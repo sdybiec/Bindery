@@ -39,6 +39,7 @@ import org.eclipse.emf.cdo.common.revision.CDOIDAndVersion;
 import org.eclipse.emf.cdo.common.revision.CDORevision;
 import org.eclipse.emf.cdo.common.revision.delta.CDOFeatureDelta;
 import org.eclipse.emf.cdo.common.revision.delta.CDORevisionDelta;
+import org.eclipse.emf.cdo.eresource.CDOResource;
 import org.eclipse.emf.cdo.eresource.CDOResourceNode;
 import org.eclipse.emf.cdo.net4j.CDONet4jSession;
 import org.eclipse.emf.cdo.net4j.CDONet4jSessionConfiguration;
@@ -640,20 +641,27 @@ final class CdoOfflineSupport implements CdoOffline {
 			if (document.getRoot() != null) { // null if an Update brought in its deletion (SPI-11)
 				documents.add(document.getRoot().eResource());
 			}
-			CDOChangeSetData changes = copy.workspace.getLocalChanges();
-			for (List<? extends CDOIDAndVersion> changed : List.of(changes.getNewObjects(), changes.getChangedObjects())) {
-				for (CDOIDAndVersion each : changed) {
-					if (object(view, each.getID()) instanceof CDOObject object && !(object instanceof CDOResourceNode)
-							&& object.cdoResource() != null) {
-						documents.add(object.cdoResource());
-					}
-				}
-			}
+			documents.addAll(changedResources());
 			Set<EObject> all = new LinkedHashSet<>();
 			for (Resource each : documents) {
 				EcoreUtil.getAllContents(each.getContents()).forEachRemaining(element -> all.add((EObject) element));
 			}
 			return keys.find(view, all, all, this::committed);
+		}
+
+		@Override
+		public Set<CDOResource> changedResources() {
+			Set<CDOResource> resources = new LinkedHashSet<>();
+			CDOChangeSetData changes = copy.workspace.getLocalChanges();
+			for (List<? extends CDOIDAndVersion> changed : List.of(changes.getNewObjects(), changes.getChangedObjects())) {
+				for (CDOIDAndVersion each : changed) {
+					if (object(document.view(), each.getID()) instanceof CDOObject object
+							&& !(object instanceof CDOResourceNode) && object.cdoResource() != null) {
+						resources.add(object.cdoResource());
+					}
+				}
+			}
+			return resources;
 		}
 
 		private static CDOObject object(CDOView view, CDOID id) {

@@ -10,16 +10,20 @@ Running the server is covered in [EMFStore server](../operate/emfstore-server.md
 
 ## Addresses
 
-An EMFStore document is a whole project, named by the global ID the server gives it when it is shared. The port is left out when it is 8080 (SPI-02).
+An EMFStore project holds documents in folders. A document's address has the project's global ID, which the server gives it when it is shared, then the folders and the document's name. The port is left out when it is 8080 (SPI-02, DIR-01).
 
 | Form | Use | Example |
 | --- | --- | --- |
-| `emfstore://<host>[:port]/<projectId>` | A shared project | `emfstore://models.example.com/_2HLeMPqPEfGNpMb1aG0G3w` |
-| `emfstore://<host>[:port]/new/<name>` | New and Save As...: the project to create | `emfstore://models.example.com/new/orders` |
-| `emfstore://<host>[:port]/local/<localId>` | A project in the local workspace that isn't shared yet | `emfstore://models.example.com/local/<localId>` |
+| `emfstore://<host>[:port]/<projectId>/<path>` | A document; New and Save As... add it to that project | `emfstore://models.example.com/_2HLeMPqPEfGNpMb1aG0G3w/sales/Orders` |
+| `emfstore://<host>[:port]/new/<project name>/<path>` | New and Save As...: a document in a project to create | `emfstore://models.example.com/new/shop/sales/Orders` |
+| `emfstore://<host>[:port]/new/<name>` | New and Save As...: a project to create with one document of the same name | `emfstore://models.example.com/new/orders` |
+| `emfstore://<host>[:port]/local/<localId>/<path>` | A document of a project that isn't shared yet | `emfstore://models.example.com/local/<localId>/orders` |
+| `emfstore://<host>[:port]/<projectId>` | A project, a container in the namespace | `emfstore://models.example.com/_2HLeMPqPEfGNpMb1aG0G3w` |
 | `emfstore://<host>[:port]` | A server, a namespace root | `emfstore://localhost:47803` (the showcase's demo server) |
 
-After New, the document's URI is the one with the project's global ID, so read it from `getURI()`. Renaming a project keeps its URI. Any other form fails with EDOC-102. The display name is the project's name.
+After New in a new project, the document's URI is the one with the project's global ID, so read it from `getURI()`. Any other form fails with EDOC-102. The display name is the document's name.
+
+**Projects made before folders** hold one document, named after the project. Open still takes the project's own address while it holds that one document, so saved addresses go on working. Once it holds several, that address fails with EDOC-102. Update Bindery for everyone who uses a project before you add a second document to it: an older version shows the folders as if they were the model.
 
 ## Bundles
 
@@ -28,7 +32,7 @@ After New, the document's URI is the one with the project's global ID, so read i
 | `com.humanfactor.emf.bindery.engine.emfstore` | The engine, registered for `emfstore` |
 | `com.humanfactor.emf.bindery.engine.emfstore.ui` | The Checkout and Share commands ([Commands and overlays](#commands-and-overlays)) |
 
-None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product by bundle ID. The engine requires the fork's client bundles, from its p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.11.2/`. To upgrade stored projects, add the fork's `org.eclipse.emf.emfstore.migration.cambium` too ([Upgrading](#upgrading)).
+None is in `com.humanfactor.emf.bindery.feature` yet; add them to your product by bundle ID. The engine requires the fork's client bundles and `org.eclipse.emf.emfstore.client.directory`, from its p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.12.0/`. To upgrade stored projects, add the fork's `org.eclipse.emf.emfstore.migration.cambium` too ([Upgrading](#upgrading)).
 
 ## Setting up the client
 
@@ -46,22 +50,35 @@ try (InputStream pem = Files.newInputStream(certificateFile)) {
 
 EMFStore has one client workspace per runtime. `EmfStoreDocumentEngine.setWorkspaceFolder(path)` chooses its folder, and must be called before the engine first reaches EMFStore; by default it is the engine bundle's data area.
 
+## Several documents in one project
+
+Documents of one project share one local copy (DIR-04). Each has its own editor, undo history and unsaved changes.
+
+| Acts on the document | Acts on the project |
+| --- | --- |
+| Save, Undo, Close, Discard | Commit, Update, Sync, Share, Checkout |
+
+- **Commit** saves the document, then sends every saved change in the project. Unsaved changes in other open documents stay with you. `getSynchronization().getPendingDocuments()` names the documents it would send.
+- **Unsaved changes that belong together.** If you link Orders to a product you just added to Products, saving Orders alone would leave the link without a target. Save then asks to save Products too, with [EDOC-407](../reference/errors.md#edoc-407). Update, Sync and Share ask to save the project's other open documents first, because EMFStore merges saved and unsaved changes alike. Cancel changes nothing.
+- **Links** between documents of a project are kept when you rename or move either one.
+- **Editing domain.** `AdapterFactoryEditingDomain.getEditingDomainFor(element)` can't tell the documents of a project apart, because they share a resource. Use `document.getEditingDomain()`. If you pass your own adapter factory, make it an `IEditingDomainProvider` that returns that domain.
+
 ## Actions
 
 EMFStore records every change as an operation. Save writes the local copy with its operations and commits nothing; saved changes stay pending until Commit.
 
 | Action | On the EMFStore engine |
 | --- | --- |
-| New | Creates a project in the local workspace with a copy of the root element and shares it. With sharing on New off, it stays local. If sharing fails, the new project is deleted |
+| New | In an existing project, adds the document to the local copy, and the next Commit sends it. Under `new/`, creates a project in the local workspace with a copy of the root element and shares it. With sharing on New off, it stays local. If sharing fails, the new project is deleted |
 | Open | Resumes the local copy, with its saved changes pending, or checks the project out. A local copy opens without the server when it can't be reached. Open never updates the copy |
 | Save | Writes the local copy; commits nothing |
-| Save As... | Creates a project named by `new/<name>` on the same server with a copy of the model, unsaved and uncommitted changes included. Another server's URI fails with EDOC-102: use Save On... |
-| Close | Save writes the local copy; Discard undoes the operations since the last Save. Close never commits |
-| Commit | `EmfStoreDocument.commit`: saves, then sends the pending changes, with `EDocument.OPTION_COMMIT_COMMENT`. A copy behind the server fails with EDOC-703 |
+| Save As... | As New, with a copy of the model, unsaved and uncommitted changes included, in this project or another on the same server. Another server's URI fails with EDOC-102: use Save On... |
+| Close | Save writes the local copy; Discard undoes the document's operations since its last Save. Close never commits |
+| Commit | `EmfStoreDocument.commit`: saves, then sends the project's saved changes, with `EDocument.OPTION_COMMIT_COMMENT`. A copy behind the server fails with EDOC-703 |
 | Update | `EmfStoreDocument.update`: brings in the server's newer versions and saves the local copy. A conflict leaves the copy untouched and fails with EDOC-702 |
 | Sync | `EmfStoreDocument.sync`: Update, then Commit, with no other user's commit in between |
 | Checkout | `EmfStoreDocumentEngine.checkout(uri, options, monitor)`: checks the project out and opens it; a local copy already there is replaced after asking (EDOC-103) |
-| Share | `EmfStoreDocument.share`: publishes a local-only document as a new project; its URI then names the project by global ID |
+| Share | `EmfStoreDocument.share`: publishes a local-only project with its documents; their URIs then name the project by global ID |
 
 Edits made since the last Save are lost if the application stops without closing the document. Update and Checkout fetch large change sets in pages of at most 10,000 operations (OFF-07).
 
@@ -91,7 +108,7 @@ EMFStore's server always asks for a sign-in. The first call to a server asks the
 
 `getHistory()` returns an `EDocumentHistory` for a shared document (ON-06, OFF-05), built from the server's versions of the project. It is null for a project that was never shared, for a closed document, and for a document showing an upgraded copy. Each call asks the server.
 
-- `getCommits(monitor)` lists every version from the one the local copy is based on back to the first, newest first. Run Update to see versions other users committed since. Each `EDocumentCommit` has the version number as its ID, the time the server recorded it, the user name, and the comment: `OPTION_COMMIT_COMMENT`, "Committed by Bindery" if Commit had none, or EMFStore's "Initial commit" for the version Share or New made.
+- `getCommits(monitor)` lists the versions that changed the document, from the one the local copy is based on back to the one that added it, newest first. Run Update to see versions other users committed since. Each `EDocumentCommit` has the version number as its ID, the time the server recorded it, the user name, and the comment: `OPTION_COMMIT_COMMENT`, "Committed by Bindery" if Commit had none, or EMFStore's "Initial commit" for the version Share or New made.
 - `getCommits(element, monitor)` lists the versions that created the element or changed one of its features, and `getChanged(commit, monitor)` the document's elements a version created or changed, as they are now.
 - `open(commit, options, monitor)` fetches that version from the server and opens it as a second, read-only document, which you close. It isn't a local copy, and Open of the same URI still returns the document you have. Update leaves it at its version.
 - `getCounterpart(element, other)` finds the same element in another version, by EMFStore's model element ID, so you can compare a past version with now.
@@ -139,10 +156,12 @@ The editor tab shows the Pending commit, Out of date and Conflict overlays, and 
 
 | Code | When |
 | --- | --- |
-| [EDOC-102](../reference/errors.md#edoc-102) | A URI form the action doesn't take, or Save As... to another server |
+| [EDOC-102](../reference/errors.md#edoc-102) | A URI form the action doesn't take, the address of a project with several documents, or Save As... to another server |
+| [EDOC-111](../reference/errors.md#edoc-111) | Deleting a document that others in the project link to |
 | [EDOC-108](../reference/errors.md#edoc-108) | Open with checking out on Open off, and no local copy |
 | [EDOC-301](../reference/errors.md#edoc-301) | A local copy can't be upgraded, so EMFStore's workspace doesn't start |
 | [EDOC-404](../reference/errors.md#edoc-404) | Attachment content isn't at hand, or didn't upload |
+| [EDOC-407](../reference/errors.md#edoc-407) | Other open documents of the project have unsaved changes, and nothing said to save or discard them too |
 | [EDOC-501](../reference/errors.md#edoc-501) | The sign-in was refused or not given |
 | [EDOC-503](../reference/errors.md#edoc-503) | The session ended, and the server refused the kept password |
 | [EDOC-601](../reference/errors.md#edoc-601) | The server can't be reached |
@@ -153,7 +172,7 @@ The editor tab shows the Pending commit, Out of date and Conflict overlays, and 
 | [EDOC-707](../reference/errors.md#edoc-707) | Another user was syncing the whole time Sync or Commit could wait |
 | [EDOC-706](../reference/errors.md#edoc-706) | Commit, Update or Sync of a document that isn't shared yet |
 | [EDOC-708](../reference/errors.md#edoc-708) | Commit or Sync would send a duplicate key that the key policy doesn't let through |
-| [EDOC-804](../reference/errors.md#edoc-804) | The document links to documents outside its project, and nothing said to leave the links out |
+| [EDOC-804](../reference/errors.md#edoc-804) | The document links to documents outside its project, and nothing said to add them or leave the links out |
 
 ## See also
 

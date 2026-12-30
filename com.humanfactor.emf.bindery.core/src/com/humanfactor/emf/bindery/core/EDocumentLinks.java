@@ -247,7 +247,10 @@ public final class EDocumentLinks {
 		if (original != null) {
 			origins.add(original.getURI());
 		}
-		if (this.root.eResource() != null && this.root.eResource().getURI() != null) {
+		EDocumentEngine.Location location = locate(this.root);
+		if (location != null) {
+			origins.add(location.document());
+		} else if (this.root.eResource() != null && this.root.eResource().getURI() != null) {
 			origins.add(documentOf(this.root.eResource().getURI()));
 		}
 	}
@@ -492,13 +495,15 @@ public final class EDocumentLinks {
 		if (inside != null) {
 			return inside;
 		}
-		EObject top = EcoreUtil.getRootContainer(element);
+		EDocumentEngine.Location location = locate(element);
+		EObject top = location != null ? location.root() : EcoreUtil.getRootContainer(element);
 		Resource resource = top.eResource();
 		if (resource == null || resource.getURI() == null || isInstalled(resource.getURI(), top)) {
 			return target; // not a document: whatever the engine makes of it
 		}
 		outside.add(target);
-		if (origins.contains(documentOf(resource.getURI()))) {
+		URI uri = location != null ? location.document() : documentOf(resource.getURI());
+		if (origins.contains(uri)) {
 			// A linked document's link back, to its own copy of the document.
 			EObject own = counterpart(element, root, unsaved);
 			if (own == null) {
@@ -506,9 +511,10 @@ public final class EDocumentLinks {
 			}
 			return own;
 		}
-		Linked document = documents.get(documentOf(resource.getURI()));
+		Linked document = documents.get(uri);
 		if (document == null) {
-			document = linked(resource, top);
+			document = location != null ? new Linked(uri, engines.getOpen(uri).orElse(null), top, null)
+					: linked(resource, top);
 			documents.put(document.uri, document);
 			if (document.problem == null) {
 				toScan.add(document);
@@ -524,6 +530,13 @@ public final class EDocumentLinks {
 					+ "Save it first.";
 		}
 		return own;
+	}
+
+	/** @return where {@code element} is stored, if its resource doesn't tell; otherwise null */
+	private EDocumentEngine.Location locate(EObject element) {
+		Resource resource = element.eResource();
+		return resource == null || resource.getURI() == null || resource.getURI().scheme() == null ? null
+				: engines.findEngine(resource.getURI().scheme()).map(engine -> engine.locate(element)).orElse(null);
 	}
 
 	/** @return the address of the document that the resource at {@code uri} is, or is a part of */

@@ -36,12 +36,12 @@ public final class ContractModel {
 	static final EClass TRACKER;
 	static final EClass ISSUE;
 	static final EReference ISSUES;
-	static final EAttribute TITLE;
+	public static final EAttribute TITLE;
 	static final EAttribute SCREENSHOT;
-	static final EReference BLOCKS;
+	public static final EReference BLOCKS;
 	static final EReference BLOCKED_BY;
 	/** One-way. */
-	static final EReference RELATED;
+	public static final EReference RELATED;
 
 	static {
 		EcoreFactory f = EcoreFactory.eINSTANCE;
@@ -101,11 +101,11 @@ public final class ContractModel {
 	}
 
 	@SuppressWarnings("unchecked")
-	static List<EObject> list(EObject object, EReference reference) {
+	public static List<EObject> list(EObject object, EReference reference) {
 		return (List<EObject>) object.eGet(reference);
 	}
 
-	static EObject issue(EDocument document, int index) {
+	public static EObject issue(EDocument document, int index) {
 		return list(document.getRoot(), ISSUES).get(index);
 	}
 
@@ -113,11 +113,15 @@ public final class ContractModel {
 		return titles(list(document.getRoot(), ISSUES));
 	}
 
-	static List<String> titles(List<EObject> issues) {
+	public static List<String> titles(EObject tracker) {
+		return titles(list(tracker, ISSUES));
+	}
+
+	public static List<String> titles(List<EObject> issues) {
 		return issues.stream().map(issue -> (String) issue.eGet(TITLE)).toList();
 	}
 
-	static void set(EDocument document, EObject object, EStructuralFeature feature, Object value) {
+	public static void set(EDocument document, EObject object, EStructuralFeature feature, Object value) {
 		document.getEditingDomain().getCommandStack()
 				.execute(SetCommand.create(document.getEditingDomain(), object, feature, value));
 	}
@@ -134,7 +138,7 @@ public final class ContractModel {
 		add(document, issue(document, blocking), BLOCKS, issue(document, blocked));
 	}
 
-	static void add(EDocument document, EObject owner, EStructuralFeature feature, Object value) {
+	public static void add(EDocument document, EObject owner, EStructuralFeature feature, Object value) {
 		document.getEditingDomain().getCommandStack()
 				.execute(AddCommand.create(document.getEditingDomain(), owner, feature, value));
 	}

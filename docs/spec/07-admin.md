@@ -117,6 +117,7 @@ There is no size: neither Vellum nor CDO keeps one, and measuring means reading 
 
 **Other users** aren't asked, because no server says who has a local copy.
 
+- **A document in an EMFStore project's folders.** Deleting it is a commit, so it reaches another user with their next Update or Sync. Their open document is then empty, listeners hear `deleted` as on CDO, and Save fails with EDOC-101. If they changed the document, the deletion is a conflict (SH-09) and their copy stays as it was. It fails with EDOC-111 while other documents link to it ([09-model-folders.md](09-model-folders.md)). The rest of this list is about whole projects.
 - **Vellum and EMFStore.** Their copies stay on their machines, and an open document stays open with its changes. Their next Update or Sync, or a Commit with changes, fails with EDOC-101 and sends nothing. The model is still whole, so Save On... to another address keeps their work.
 - **CDO.** The deletion reaches an open document at once and empties it, so the user can't reach unsaved changes to it any more. EDOC-110 can't say whether anyone has it open. An application should warn that others may.
 - **A new document at the same address.** An EMFStore address names a project's own ID, so it is never reused. A Vellum address can be. An old Vellum copy must then be refused with EDOC-705, never merged into the new document or replaced by it.

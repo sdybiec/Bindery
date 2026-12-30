@@ -9,16 +9,11 @@
  */
 package com.humanfactor.emf.bindery.engine.emfstore.tests;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.emfstore.client.ESLocalProject;
-import org.eclipse.emf.emfstore.internal.client.model.ESWorkspaceProviderImpl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 
@@ -29,7 +24,7 @@ import com.humanfactor.emf.bindery.core.tests.contract.LinkedDocumentsContract;
 import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
 import com.humanfactor.emf.bindery.engine.xmi.XmiDocumentEngine;
 
-/** The question about linked documents (DIR-05) on EMFStore, where a project holds one document. */
+/** The question about linked documents (DIR-05) on EMFStore, whose projects hold documents in folders. */
 class EmfStoreLinkedDocumentsTest extends LinkedDocumentsContract {
 
 	private static final AtomicInteger COUNT = new AtomicInteger();
@@ -43,13 +38,12 @@ class EmfStoreLinkedDocumentsTest extends LinkedDocumentsContract {
 
 	@AfterEach
 	void removeCopies() throws Exception {
-		for (ESLocalProject local : ESWorkspaceProviderImpl.getInstance().getWorkspace().getLocalProjects()) {
-			local.delete(new NullProgressMonitor());
-		}
+		TestServer.deleteLocalCopies();
 	}
 
 	@Override
-	protected EDocumentEngines connect() {
+	protected EDocumentEngines connect() throws Exception {
+		server.newUser();
 		EDocumentEngines engines = new EDocumentEngines();
 		EmfStoreDocumentEngine engine = new EmfStoreDocumentEngine(() -> engines);
 		engine.setPollInterval(Duration.ZERO);
@@ -70,21 +64,14 @@ class EmfStoreLinkedDocumentsTest extends LinkedDocumentsContract {
 						TestServer.SUPER_USER, TestServer.SUPER_PASSWORD.toCharArray()));
 	}
 
+	/** In an existing project, so that the documents that are added have an address before the project has. */
 	@Override
 	protected URI newUri() {
-		return server.uri().appendSegment("new").appendSegment("Linked " + COUNT.incrementAndGet());
-	}
-
-	/** New names a project that has no address yet. */
-	@Override
-	protected void assertStoredNothing(URI target) throws Exception {
-		assertTrue(server.server().getRemoteProjects(server.superUser()).stream()
-				.noneMatch(project -> project.getProjectName().equals(URI.decode(target.lastSegment()))));
-		assertTrue(ESWorkspaceProviderImpl.getInstance().getWorkspace().getLocalProjects().isEmpty());
-	}
-
-	@Override
-	protected boolean addsDocuments() {
-		return false;
+		try {
+			return server.newProject("Linked " + COUNT.incrementAndGet())
+					.appendSegments(new String[] { "sales", "Orders" });
+		} catch (Exception e) {
+			throw new IllegalStateException(e);
+		}
 	}
 }

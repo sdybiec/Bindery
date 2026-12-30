@@ -24,7 +24,7 @@ The demo servers listen on these addresses. Vellum and EMFStore ask you to sign 
 | --- | --- | --- |
 | Vellum | 47801 | `vellum://localhost:47801/<name>/<name>` |
 | CDO | 47802 | `cdo://localhost:47802/library/<name>` |
-| EMFStore | 47803 | `emfstore://localhost:47803/new/<name>`; once shared, the project's ID |
+| EMFStore | 47803 | `emfstore://localhost:47803/new/<name>`; once shared, the project's ID and `<name>` |
 
 Things to try:
 

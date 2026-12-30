@@ -7,7 +7,7 @@ Every document is named by a URI (SPI-02). The URI's scheme picks the engine, so
 | XMI | `file:<path>` | `file:/home/dana/models/orders.library` |
 | XMI | `platform:/resource/<project>/<path>` | `platform:/resource/Showcase/classics.library` |
 | Vellum | `vellum://<server>/<project>/<model>` | `vellum://models.example.com/orders/orders` |
-| EMFStore | `emfstore://<host>[:port]/<projectId>` | `emfstore://models.example.com/_2HLeMPqPEfGNpMb1aG0G3w` |
+| EMFStore | `emfstore://<host>[:port]/<projectId>/<path>` | `emfstore://models.example.com/_2HLeMPqPEfGNpMb1aG0G3w/sales/Orders` |
 | CDO | `cdo://<server>/<repository>/<path>` | `cdo://models.example.com/repo/orders` |
 
 In Java, make them with EMF's `URI` class: `URI.createFileURI(path)`, `URI.createPlatformResourceURI(path, true)`, or `URI.createURI(text)` for the others.
@@ -18,7 +18,7 @@ In Java, make them with EMF's `URI` class: `URI.createFileURI(path)`, `URI.creat
 
 **Vellum.** The server's host, and its port if not 8080, then the project ID and the model, each segment percent-encoded. For now a document is a whole project holding one model, and the model segment is the project ID, as in `vellum://models.example.com/orders/orders`; any other model segment fails with [EDOC-101](../reference/errors.md#edoc-101). The engine reaches `vellum://<server>` at `http://<server>`; an application can connect another way, such as over HTTPS, with a `VellumDocumentEngine.Connector` ([Vellum](../guides/vellum.md)).
 
-**EMFStore.** A document is a whole project. The last segment is the project's global ID, which the server assigns when the project is shared; renaming the project keeps its URI. New and Save As... take `emfstore://<host>[:port]/new/<name>`, which names the project to create, and once it's created the document's URI is the one with its global ID. A project in the local workspace that isn't shared yet is `emfstore://<host>[:port]/local/<localId>` until Share ([EMFStore](../guides/emfstore.md)).
+**EMFStore.** A project holds documents in folders. The first segment is the project's global ID, which the server assigns when the project is shared; the rest are the folders and the document's name. New and Save As... also take `emfstore://<host>[:port]/new/<project name>/<path>`, which names a project to create, and once it's created the document's URI is the one with its global ID. A project in the local workspace that isn't shared yet is `emfstore://<host>[:port]/local/<localId>` until Share ([EMFStore](../guides/emfstore.md)).
 
 **CDO.** The server's host and port, the repository name, then the resource's path in the repository's resource tree, each segment percent-encoded. The namespace is that tree of folders and resources ([CDO](../guides/cdo.md)).
 

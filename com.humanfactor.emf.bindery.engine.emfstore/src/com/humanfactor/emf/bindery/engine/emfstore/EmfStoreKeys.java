@@ -74,11 +74,12 @@ final class EmfStoreKeys {
 	}
 
 	/** Elements the user chose to keep though they share a key, by ID. */
-	private record Kept(EReference reference, Set<String> ids) {
+	record Kept(EReference reference, Set<String> ids) {
 	}
 
 	private final EDocumentKeyPolicies policies;
-	private final Set<Kept> kept = new HashSet<>();
+	/** What the user chose to keep, for every document of the project, since Commit sends them all. */
+	private Set<Kept> kept = new HashSet<>();
 
 	EmfStoreKeys(Map<String, ?> options) {
 		policies = new EDocumentKeyPolicies(null, EDocumentKeyPolicies.codeFrom(options));
@@ -100,6 +101,11 @@ final class EmfStoreKeys {
 		kept.add(new Kept(found.conflict().reference(), ids(found.duplicate(), project)));
 	}
 
+	/** Uses the choices of another project, or of this one's other documents. */
+	void share(Set<Kept> kept) {
+		this.kept = kept;
+	}
+
 	/** Forgets what the user chose to keep: it was committed, or the document shows another project. */
 	void forget() {
 		kept.clear();
@@ -109,17 +115,19 @@ final class EmfStoreKeys {
 	 * The duplicates to decide in the model as it is now.
 	 *
 	 * @param project the local copy, with the pending changes
-	 * @param pending the changes the server hasn't received, or null
+	 * @param roots   the root element of each document in it; {@link Scope#DOCUMENT} is within one of them
 	 */
-	List<Found> find(ESLocalProject project) {
+	List<Found> find(ESLocalProject project, List<EObject> roots) {
 		if (project.getUncommittedOperationCount() == 0) {
 			return List.of();
 		}
 		List<EDocumentDuplicateKey> duplicates = new ArrayList<>();
-		for (EDocumentDuplicateKey each : new EDocumentKeyCheck(policies).check(project.getModelElements())) {
-			if (each.policy().onDuplicate() == OnDuplicate.REJECT || each.policy().onDuplicate() == OnDuplicate.CONFLICT
-					&& !isKept(each, project)) {
-				duplicates.add(each);
+		for (EObject root : roots) {
+			for (EDocumentDuplicateKey each : new EDocumentKeyCheck(policies).check(List.of(root))) {
+				if (each.policy().onDuplicate() == OnDuplicate.REJECT
+						|| each.policy().onDuplicate() == OnDuplicate.CONFLICT && !isKept(each, project)) {
+					duplicates.add(each);
+				}
 			}
 		}
 		if (duplicates.isEmpty()) {

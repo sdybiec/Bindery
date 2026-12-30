@@ -125,7 +125,7 @@ class EmfStoreSynchronizationTest extends SynchronizationContract {
 	protected EDocument open(EDocumentEngine engine, URI uri, Map<String, Object> options) throws Exception {
 		for (ESRemoteProject remote : server.server().getRemoteProjects(server.superUser())) {
 			if (uri.segment(0).equals(remote.getGlobalProjectId().getId())) {
-				ESLocalProject copy = remote.checkout("copy", server.superUser(), new NullProgressMonitor());
+				ESLocalProject copy = remote.checkout(remote.getProjectName(), server.superUser(), new NullProgressMonitor());
 				copies.add(copy);
 				ProjectSpace space = ((ESLocalProjectImpl) copy).toInternalAPI();
 				RunESCommand.run(() -> {

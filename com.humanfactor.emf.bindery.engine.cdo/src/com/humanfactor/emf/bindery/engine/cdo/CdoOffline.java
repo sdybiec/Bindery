@@ -12,8 +12,10 @@ package com.humanfactor.emf.bindery.engine.cdo;
 import java.io.File;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.eclipse.emf.cdo.CDOObject;
+import org.eclipse.emf.cdo.eresource.CDOResource;
 import org.eclipse.emf.cdo.net4j.CDONet4jSession;
 import org.eclipse.emf.cdo.view.CDOView;
 import org.eclipse.emf.common.util.Monitor;
@@ -84,6 +86,9 @@ interface CdoOffline {
 
 		/** @return whether there are saved or unsaved changes the server doesn't have */
 		boolean isCommitNeeded();
+
+		/** @return the resources that saved changes the server doesn't have are in, of any document (DIR-04) */
+		Set<CDOResource> changedResources();
 
 		/** @return whether the server has commits the local copy hasn't taken */
 		boolean isOutOfDate();

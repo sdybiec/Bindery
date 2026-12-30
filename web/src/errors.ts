@@ -44,6 +44,7 @@ export type EDocumentCode =
   | "EDOC-404"
   | "EDOC-405"
   | "EDOC-406"
+  | "EDOC-407"
   | "EDOC-501"
   | "EDOC-502"
   | "EDOC-503"
@@ -449,6 +450,18 @@ export const EDocumentError = {
     message: "{count} unused {count:attachment/attachments} of {uri} could not be removed.",
     recovery: "Retry",
     placeholders: ["count", "uri"],
+    retryable: false,
+  },
+  OTHER_UNSAVED_CHANGES: {
+    code: "EDOC-407",
+    constant: "OTHER_UNSAVED_CHANGES",
+    name: "Other unsaved changes",
+    category: "Saving",
+    severity: "warning",
+    engines: ["emfstore"],
+    message: "{documents} {count:has/have} unsaved changes that must be {action} too.",
+    recovery: "Agree, or cancel",
+    placeholders: ["action", "count", "documents"],
     retryable: false,
   },
   SIGN_IN_NEEDED: {

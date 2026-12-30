@@ -10,6 +10,7 @@
 package com.humanfactor.emf.bindery.engine.emfstore;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -20,6 +21,7 @@ import org.eclipse.emf.emfstore.client.ESReplica;
 import org.eclipse.emf.emfstore.client.ESReplicaChange;
 import org.eclipse.emf.emfstore.client.ESReplicaListener;
 import org.eclipse.emf.emfstore.client.ESReplicaModel;
+import org.eclipse.emf.emfstore.client.directory.Element;
 import org.eclipse.emf.emfstore.common.model.ESModelElementId;
 import org.eclipse.emf.emfstore.common.model.ESModelElementIdFactory;
 import org.eclipse.emf.emfstore.server.exceptions.ESException;
@@ -33,7 +35,7 @@ import com.humanfactor.emf.bindery.core.EDocumentReplicaChange;
 import com.humanfactor.emf.bindery.core.EDocumentReplicaListener;
 import com.humanfactor.emf.bindery.core.EDocumentReplicaModel;
 
-/** A replica of a project, on EMFStore's own (02-engines.md, Replicas). */
+/** A replica of a document, on EMFStore's own of its project (02-engines.md, Replicas). */
 final class EmfStoreReplica implements EDocumentReplica, ESReplicaListener {
 
 	private final EmfStoreDocumentEngine engine;
@@ -44,6 +46,11 @@ final class EmfStoreReplica implements EDocumentReplica, ESReplicaListener {
 	private volatile ESReplica replica;
 	/** The last problem of EMFStore's replica and what it is here, so that asking again gives the same exception. */
 	private volatile Problem problem;
+	/** The document's root element, by its ID, and its node in the folders, if it is in one; null until found. */
+	private volatile Place place;
+
+	private record Place(String rootId, String entryId) {
+	}
 
 	private record Problem(ESException theirs, EDocumentException ours) {
 	}
@@ -158,12 +165,47 @@ final class EmfStoreReplica implements EDocumentReplica, ESReplicaListener {
 		}
 	}
 
-	/** What one read sees. */
-	private record Model(ESReplicaModel model) implements EDocumentReplicaModel {
+	/** @return how many documents the project holds, for the message when it isn't one */
+	int countDocuments() {
+		return read(model -> ((Model) model).folders().getDocuments().size());
+	}
+
+	/** What one read sees: the whole project, and in it the document, which is followed when it is moved. */
+	private final class Model implements EDocumentReplicaModel {
+
+		private final ESReplicaModel model;
+
+		Model(ESReplicaModel model) {
+			this.model = model;
+		}
+
+		EmfStoreFolders folders() {
+			return EmfStoreFolders.of(model, name);
+		}
 
 		@Override
 		public EObject getRoot() {
-			return model.getModelElements().isEmpty() ? null : model.getModelElements().get(0);
+			Place known = place;
+			if (known != null) {
+				return known.entryId != null && getElement(known.entryId) instanceof Element entry ? entry.getContent()
+						: getElement(known.rootId);
+			}
+			EmfStoreFolders.Item found = null;
+			List<EmfStoreFolders.Item> documents = folders().getDocuments();
+			if (address.path().isEmpty()) {
+				found = documents.size() == 1 ? documents.get(0) : null;
+			} else {
+				found = folders().find(address.path());
+				if (found == null && address.path().size() == 1) {
+					// In a project without folders the document has the project's name, which a replica isn't told.
+					found = documents.stream().filter(item -> item.node() == null).findFirst().orElse(null);
+				}
+			}
+			if (found == null || found.isFolder()) {
+				return null;
+			}
+			place = new Place(getID(found.root()), found.node() == null ? null : getID(found.node()));
+			return found.root();
 		}
 
 		@Override

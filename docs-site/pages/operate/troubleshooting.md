@@ -49,7 +49,7 @@ failures without Bindery's dialogs logs them with `EDocumentDialogs.log`. A few 
 | Code | Likely cause | Check |
 | --- | --- | --- |
 | [EDOC-104](../reference/errors.md#edoc-104) No engine for scheme | The engine bundle for the address's scheme isn't installed or didn't resolve | The installation has `com.humanfactor.emf.bindery.engine.<id>` and its dependencies; see [Install](install.md) |
-| [EDOC-102](../reference/errors.md#edoc-102) Invalid URI | The address doesn't follow the engine's form, or Save As... named another server | `vellum://<server>/<project>/<project>`, `emfstore://<host>[:port]/<projectId>`, `cdo://<server>/<repository>/<path>` |
+| [EDOC-102](../reference/errors.md#edoc-102) Invalid URI | The address doesn't follow the engine's form, or Save As... named another server | `vellum://<server>/<project>/<project>`, `emfstore://<host>[:port]/<projectId>/<path>`, `cdo://<server>/<repository>/<path>` |
 | [EDOC-101](../reference/errors.md#edoc-101) Not found | The document, project or resource doesn't exist, or was renamed | The namespace browser; on EMFStore, the project's global ID |
 | [EDOC-108](../reference/errors.md#edoc-108) No local copy | Checking out on Open is off, and this machine has no local copy | The user runs Checkout |
 | [EDOC-109](../reference/errors.md#edoc-109) Offline unavailable | The CDO offline fragment isn't installed, the repository isn't set up for offline work, a branch other than `MAIN` was asked for, or the document needs an upgrade | [Run a CDO server](cdo-server.md#repository-settings) |

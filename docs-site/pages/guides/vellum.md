@@ -170,6 +170,7 @@ The editor tab shows the Vellum engine icon with the Pending commit, Conflict an
 | [EDOC-705](../reference/errors.md#edoc-705) | The local copy isn't a copy of what the server holds |
 | [EDOC-706](../reference/errors.md#edoc-706) | Commit, Update or Sync of a document that isn't shared yet |
 | [EDOC-708](../reference/errors.md#edoc-708) | Commit or Sync would send a duplicate key that the key policy doesn't let through |
+| [EDOC-804](../reference/errors.md#edoc-804) | The document links to documents outside its project, and nothing said to leave the links out |
 
 ## See also
 

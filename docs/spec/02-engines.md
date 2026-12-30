@@ -483,6 +483,26 @@ Other users aren't asked, because no server says who has a copy.
 - **Anything else** that keeps the server from making the change is EDOC-506.
 - **Local copies stay.** A user whose role was taken away can still open theirs. Commit, Update and Sync fail with EDOC-502, or on EMFStore with EDOC-101, because it doesn't list the project to them.
 
+## Linked documents
+
+A document can link to an element of another document. On a shared engine that works inside a project, which on CDO is a repository. A link to a file, another server or another project would be lost, or stored as an address that only works on this user's computer. [09-model-folders.md](09-model-folders.md) has the design this belongs to and the reasons behind it.
+
+| ID | Requirement |
+| --- | --- |
+| DIR-05 | When a document is stored on a shared engine and links to documents outside its project, offers to add them to the project, and never drops or breaks a link without asking. |
+
+- **When.** New, Save As..., Save On... and Share ask EDOC-804 if the document links to one outside the target project. An ordinary Save, Commit or Sync asks if such a link was added since. Links that were stored as an address before Bindery asked aren't asked about again, except by Save As... and Save On....
+- **What it finds.** Bindery follows links from the document, then from each document found that can be added, until there are no more. It leaves out content of the installed application (`platform:/plugin`, registered packages) and documents already in the target project.
+- **Whom it asks.** `EDocumentLinkHandler.OPTION_LINK_HANDLER` passes the handler, which gets each document's address, where its copy would go, and why it can't be added if it can't. It answers `ADD`, `LEAVE_OUT` or `CANCEL`. Without one, the warning handler gets EDOC-804, where Continue leaves the links out. Without either, or with `CANCEL`, the action fails with EDOC-804 and nothing is stored. `ADD` when no document can be added counts as `CANCEL`.
+- **Leaving out** removes the links to outside documents, and stores the rest.
+- **Adding, on CDO.** Copies of the documents, with their attachments, are stored in the same commit as the document, so all are stored or none is, and the links lead to the copies. The originals stay as they were.
+  - *Names.* Documents keep their places relative to each other, and one that would fall outside the repository goes to the document's folder. A copy's name drops the file's extension unless the document's own name ends with the same one: `Products.library` becomes `Products` beside `Orders`. A taken name gets a number, `Products (2)`.
+  - *Open documents* are copied as they are on screen. If unsaved changes make it uncertain which element a link means, the document can't be added until it is saved.
+  - *Not added,* with the reason shown and the links to it left out: a document that can't be read, one with several root elements, and a partitioned XMI document (FS-03) that isn't open.
+- **Adding, on Vellum and EMFStore,** isn't possible yet, because a project there holds one document. The question offers only to leave the links out or cancel.
+- **Undo.** In an open document, the change to its links is one step in the undo history. Undoing it brings the outside links back, and the next Save asks again.
+- **The dialog** lists the documents with Add Documents, Save Without Links and Cancel.
+
 ## Replicas
 
 `EDocumentEngine.getReplicas()` returns an `EDocumentReplicas` on Vellum and EMFStore, and null on XMI and CDO. A replica is a read-only copy of a stored document in the application's memory that follows the newest version by itself. It isn't an `EDocument`: it has no Save, undo, conflicts or editing domain. [08-replicas.md](08-replicas.md) has the rules every engine keeps and the reasons behind them.
@@ -547,6 +567,7 @@ Close never discards changes silently. When a document has unsaved changes, Clos
 | Details and deletion of stored documents (ADM-01, ADM-02) | No | Yes | Yes | On the server, through the online mode | Yes; not who changed it last |
 | Roles of a stored document's users (ADM-03) | No | Yes | Yes | No | No |
 | Replicas (REP-01 to REP-05) | No | Yes | Yes | No | No |
+| Asks about links to documents outside the project (DIR-05) | Not needed | Yes; can only leave them out | Yes; can only leave them out | Yes; can add them | Yes; can add them |
 | Version history | No | Yes, up to the local copy's version, with past versions checked out read-only (ON-06) | Yes, up to the local copy's version, with past versions fetched read-only (ON-06) | On the server, through the online mode | Yes, through audit views (ON-06) |
 | Branches | No | Not specified | Not specified | `MAIN` only | Yes (ON-06) |
 | Queries run on the server | No | Not specified | No | No | Yes, in OCL (ON-05) |

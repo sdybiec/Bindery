@@ -242,10 +242,12 @@ public final class EDocumentEngines {
 	 * changes, which the new document has; its stored document is left as it was. If closing fails,
 	 * {@code source} stays open and the new document is still returned: the copy is made. Before copying, it
 	 * asks the warning handler about each of {@code source}'s {@link EDocument#getFeatures() features}, which
-	 * the copy leaves behind (EDOC-801).
+	 * the copy leaves behind (EDOC-801). A shared engine also asks about the documents outside its project that
+	 * {@code source} links to (EDOC-804, {@link EDocumentLinkHandler}).
 	 *
 	 * @throws EDocumentException EDOC-105 if this registry has a document at {@code target} open; EDOC-801 if
-	 *                            leaving a feature behind was cancelled; otherwise the target
+	 *                            leaving a feature behind was cancelled; EDOC-804 if the
+	 *                            question about linked documents was; otherwise the target
 	 *                            engine's own error, such as EDOC-103 if a document already exists at
 	 *                            {@code target}, EDOC-404 if it cannot store an attachment's content, or
 	 *                            EDOC-802 if the move failed for another reason. {@code source} stays open,
@@ -264,6 +266,8 @@ public final class EDocumentEngines {
 		// The target stores the content of every attachment value from the original's (FS-04).
 		Map<String, Object> createOptions = options == null ? new HashMap<>() : new HashMap<>(options);
 		createOptions.put(EDocumentAttachments.OPTION_CONTENT_SOURCE, source.getAttachments());
+		// A shared engine asks about links to other documents, which the copy doesn't have in full (DIR-05).
+		createOptions.put(EDocumentLinks.OPTION_ORIGINAL, source);
 		EDocument created;
 		try {
 			created = created(engine.create(target, copy, createOptions, monitor));

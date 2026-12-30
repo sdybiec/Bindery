@@ -14,6 +14,7 @@ Defined in `com.humanfactor.emf.bindery.core`, read by every engine where they a
 | Constant | Actions | Value | Default | What it does |
 | --- | --- | --- | --- | --- |
 | `EDocument.OPTION_WARNING_HANDLER` | Every action | `EDocumentWarningHandler` | None: every warning cancels the action | Answers warnings partway through an action, such as EDOC-103 or EDOC-202, with Continue or Cancel |
+| `EDocumentLinkHandler.OPTION_LINK_HANDLER` | New, Save, Save As..., Save On..., Share, Commit, Sync (shared engines) | `EDocumentLinkHandler` | None: the warning handler is asked instead | Decides what happens to documents outside the project that the document links to: add copies of them (CDO), leave the links out, or cancel (EDOC-804, DIR-05) |
 | `EDocument.OPTION_READ_ONLY` | Open | `Boolean` | Not read-only | `TRUE` opens the document read-only: Save fails with EDOC-402. A document that needs an upgrade opens upgraded in memory without asking (SPI-05) |
 | `EDocument.OPTION_CREDENTIAL_PROVIDER` | New, Open, Save On... (shared engines) | `EDocumentCredentialProvider` | None: a server that asks for a sign-in fails with EDOC-501 | Asked for a user name and secret when the server needs a sign-in or a session expired (SH-07) |
 | `EDocument.OPTION_ADAPTER_FACTORY_PROVIDER` | New, Open | `AdapterFactoryProvider` | EMF's global registry of item providers | The adapter factory the editing domain uses (SPI-06) |

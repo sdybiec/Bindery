@@ -933,7 +933,7 @@ final class CdoOfflineSupport implements CdoOffline {
 			}
 			Monitor progress = CdoDocumentEngine.monitor(monitor);
 			if (offline.document.isSaveNeeded()) {
-				offline.document.save(null, progress);
+				offline.document.save(offline.document.handlers(), progress);
 			}
 			offline.merge(byId, progress);
 			offline.document.flushStack();

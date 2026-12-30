@@ -40,6 +40,8 @@ public final class ContractModel {
 	static final EAttribute SCREENSHOT;
 	static final EReference BLOCKS;
 	static final EReference BLOCKED_BY;
+	/** One-way. */
+	static final EReference RELATED;
 
 	static {
 		EcoreFactory f = EcoreFactory.eINSTANCE;
@@ -59,9 +61,10 @@ public final class ContractModel {
 		SCREENSHOT = attribute("screenshot", BinderyTypes.ATTACHMENT);
 		BLOCKS = issues("blocks");
 		BLOCKED_BY = issues("blockedBy");
+		RELATED = issues("related");
 		BLOCKS.setEOpposite(BLOCKED_BY);
 		BLOCKED_BY.setEOpposite(BLOCKS);
-		ISSUE.getEStructuralFeatures().addAll(List.of(TITLE, SCREENSHOT, BLOCKS, BLOCKED_BY));
+		ISSUE.getEStructuralFeatures().addAll(List.of(TITLE, SCREENSHOT, BLOCKS, BLOCKED_BY, RELATED));
 		EPackage.Registry.INSTANCE.put(NS_URI, PACKAGE);
 	}
 
@@ -98,7 +101,7 @@ public final class ContractModel {
 	}
 
 	@SuppressWarnings("unchecked")
-	private static List<EObject> list(EObject object, EReference reference) {
+	static List<EObject> list(EObject object, EReference reference) {
 		return (List<EObject>) object.eGet(reference);
 	}
 

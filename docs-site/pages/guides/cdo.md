@@ -132,6 +132,7 @@ The editor tab shows the CDO engine icon with the Locked by you and Locked by so
 | [EDOC-703](../reference/errors.md#edoc-703) | Offline Commit from a copy behind the server |
 | [EDOC-704](../reference/errors.md#edoc-704) | Another user holds a lock on an element |
 | [EDOC-708](../reference/errors.md#edoc-708) | A commit would store a duplicate key that the key policy doesn't let through |
+| [EDOC-804](../reference/errors.md#edoc-804) | The document links to documents outside its project, and nothing said to add them or leave the links out |
 
 ## See also
 

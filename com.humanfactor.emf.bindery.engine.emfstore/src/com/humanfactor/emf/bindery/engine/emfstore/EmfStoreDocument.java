@@ -92,6 +92,7 @@ import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentKeyConflict;
+import com.humanfactor.emf.bindery.core.EDocumentLinks;
 import com.humanfactor.emf.bindery.core.EDocumentListener;
 import com.humanfactor.emf.bindery.core.EDocumentListeners;
 import com.humanfactor.emf.bindery.core.EDocumentObjectState;
@@ -147,6 +148,8 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	/** The elements the last Update or Sync conflicted over (SH-09), until they are resolved or the copy moves on. */
 	private List<EmfStoreConflicts.Found> conflicts = List.of();
 	private final EmfStoreKeys keys;
+	/** The addresses outside the project it stores since before Bindery asked about them (DIR-05). */
+	private final Set<URI> storedLinks;
 	/** Whether an Update, Sync, Commit or resolution found duplicates to decide (SH-10), until there are none left. */
 	private boolean keysToDecide;
 	/** The duplicates to decide, and the operation count they were worked out at; null until asked. */
@@ -208,6 +211,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		keys.report(rootView);
 		provide();
 		this.savedOperations = operationCount();
+		this.storedLinks = EDocumentLinks.addresses(storedRoot());
 	}
 
 	@Override
@@ -417,6 +421,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	@Override
 	public void save(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
+		leaveOutLinks(options);
 		attachments.store(getRoot());
 		keep();
 		listeners.fire(l -> l.saved(this));
@@ -443,7 +448,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 			throw engine.diagnostic(EDocumentError.INVALID_URI, newUri).value("engine", engine.getName())
 					.toException();
 		}
-		EmfStoreDocument copy = engine.createProject(target, EcoreUtil.copy(getRoot()),
+		EmfStoreDocument copy = engine.createProject(target, engine.storable(newUri, getRoot(), options),
 				options == null ? this.options : options, attachments, monitor);
 		adopt(copy);
 		listeners.fire(l -> l.saved(this));
@@ -534,6 +539,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 		if (project.isShared()) {
 			return;
 		}
+		leaveOutLinks(options);
 		attachments.store(getRoot());
 		keep();
 		ESUsersession session = connect(options);
@@ -564,6 +570,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	public void commit(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		checkShared();
+		leaveOutLinks(options);
 		attachments.store(getRoot());
 		keep();
 		checkKeys();
@@ -692,6 +699,7 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	public void sync(Map<String, ?> options, Monitor monitor) throws EDocumentException {
 		checkWritable();
 		checkShared();
+		leaveOutLinks(options);
 		attachments.store(getRoot());
 		keep();
 		checkKeys();
@@ -992,6 +1000,16 @@ public final class EmfStoreDocument implements EDocument, EDocumentSynchronizati
 	}
 
 	/** Writes the local copy, and marks the document saved. */
+	/**
+	 * Asks about links to other documents, which a project here can't hold yet, and takes them out (DIR-05).
+	 *
+	 * @throws EDocumentException EDOC-804 if the user doesn't agree
+	 */
+	private void leaveOutLinks(Map<String, ?> options) throws EDocumentException {
+		EDocumentLinks.leaveOut(engine.getEngines(), this, storedLinks, options,
+				engine.diagnostic(EDocumentError.LINKED_DOCUMENTS, getURI()));
+	}
+
 	private void keep() throws EDocumentException {
 		try {
 			project.save();

@@ -61,6 +61,8 @@ import org.eclipse.emf.spi.cdo.InternalCDOTransaction;
 import org.eclipse.net4j.util.concurrent.IRWLockManager.LockType;
 import com.humanfactor.emf.bindery.core.EDocumentConflict;
 import com.humanfactor.emf.bindery.core.EDocumentConflicts;
+import com.humanfactor.emf.bindery.core.EDocumentLinkHandler;
+import com.humanfactor.emf.bindery.core.EDocumentLinks;
 import com.humanfactor.emf.bindery.core.EDocumentLocks;
 import java.util.List;
 import java.util.Map;
@@ -278,17 +280,22 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	}
 
 	void create(EObject root, Monitor monitor) throws EDocumentException {
-		if (options.get(EDocumentAttachments.OPTION_CONTENT_SOURCE) instanceof EDocumentAttachments source) {
-			// Save On... (SPI-09): the content of the model's attachments comes from the original (SH-05).
-			attachments.setSource(source);
-		}
 		CDOTransaction transaction = transaction();
 		try {
+			EDocumentLinks.Copy copy = links(transaction, address, root, options)
+					.copy(engine.diagnostic(EDocumentError.LINKED_DOCUMENTS, uri));
+			// Save On... (SPI-09): the content of the model's attachments comes from the original (SH-05).
+			attachments.setSource(copy.content());
 			CDOResource resource = transaction.getOrCreateResource(address.path());
 			List<Resource> others = new ArrayList<>(resourceSet.getResources());
 			others.remove(resource);
 			resource.getContents().clear();
-			resource.getContents().add(root);
+			resource.getContents().add(copy.root());
+			for (CDOResourceNode added : CdoProject.add(copy.added(), transaction)) {
+				if (added instanceof Resource other) {
+					others.add(other);
+				}
+			}
 			rootResource = resource;
 			commitTransaction(transaction, monitor);
 			forget(others);
@@ -299,6 +306,22 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			attachments.setSource(null);
 		}
 		open = true;
+	}
+
+	/** The handlers given to New or Open, for a save that Resolve makes, which takes no options. */
+	Map<String, ?> handlers() {
+		Map<String, Object> handlers = new HashMap<>();
+		for (String key : List.of(OPTION_WARNING_HANDLER, EDocumentLinkHandler.OPTION_LINK_HANDLER)) {
+			if (options.get(key) != null) {
+				handlers.put(key, options.get(key));
+			}
+		}
+		return handlers;
+	}
+
+	/** The links of a document being stored at {@code target} (DIR-05). */
+	private EDocumentLinks links(CDOTransaction transaction, CdoAddress target, EObject root, Map<String, ?> options) {
+		return new EDocumentLinks(engine.getEngines(), new CdoProject(transaction, target), root, options);
 	}
 
 	/**
@@ -555,12 +578,34 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		if (offline == null) { // offline, saving doesn't commit
 			checkKeys();
 		}
+		List<EObject> changed = new ArrayList<>();
+		transaction.getNewObjects().values().forEach(each -> changed.add(CDOUtil.getEObject(each)));
+		transaction.getDirtyObjects().values().forEach(each -> changed.add(CDOUtil.getEObject(each)));
+		EDocumentLinks.Redirection links = links(transaction, address, getRoot(), options).redirect(changed,
+				engine.diagnostic(EDocumentError.LINKED_DOCUMENTS, uri));
 		// The commit's comment, which the history shows (ON-06).
 		Object comment = options == null ? null : options.get(OPTION_COMMIT_COMMENT);
 		transaction.setCommitComment(comment instanceof String text && !text.isEmpty() ? text : null);
+		List<CDOResourceNode> added = List.of();
 		try {
+			if (links != null) {
+				links.apply();
+				added = CdoProject.add(links.getAdded(), transaction);
+				attachments.setSource(links.getContent());
+			}
 			commitTransaction(transaction, CdoDocumentEngine.monitor(monitor));
+			if (links != null) {
+				stack().execute(links.toCommand());
+				stack().saveIsDone();
+			}
+		} catch (EDocumentException | RuntimeException e) {
+			if (links != null) {
+				links.undo();
+				added.forEach(EcoreUtil::remove);
+			}
+			throw e;
 		} finally {
+			attachments.setSource(null);
 			transaction.setCommitComment(null);
 		}
 		endMerge(); // Commit keeps this branch's value of each conflict still open (ON-06)
@@ -735,17 +780,23 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		if (node(view, target.path()) instanceof CDOResource) {
 			EDocumentWarningHandler.confirm(options, engine.diagnostic(EDocumentError.ALREADY_EXISTS, newUri).build());
 		}
-		EObject copy = EcoreUtil.copy(getRoot());
 		CDOTransaction other = session.openTransaction(new ResourceSetImpl());
+		long committed;
 		try {
+			EDocumentLinks.Copy copy = links(other, target, getRoot(), options)
+					.copy(engine.diagnostic(EDocumentError.LINKED_DOCUMENTS, newUri));
 			CDOResource resource = other.getOrCreateResource(target.path());
 			resource.getContents().clear();
-			resource.getContents().add(copy);
+			resource.getContents().add(copy.root() == getRoot() ? EcoreUtil.copy(getRoot()) : copy.root());
+			CdoProject.add(copy.added(), other);
+			attachments.setSource(copy.content());
 			commitTransaction(other, CdoDocumentEngine.monitor(monitor));
+			committed = other.getLastCommitTime();
 		} catch (EDocumentException | RuntimeException e) {
 			other.rollback();
 			throw e;
 		} finally {
+			attachments.setSource(null);
 			other.close();
 		}
 		URI oldUri = uri;
@@ -760,6 +811,8 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			rollbackTransaction(transaction());
 		}
 		forgetKeys();
+		// CDO tells this view about the other transaction's commit in another thread.
+		view.waitForUpdate(committed, CATCH_UP_TIMEOUT);
 		rootResource = (CDOResource) view.getResource(target.path());
 		upgradedCopy = null;
 		upgradeNeeded = false;

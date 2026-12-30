@@ -29,6 +29,7 @@ import com.humanfactor.emf.bindery.core.EDocumentConflicts;
 import com.humanfactor.emf.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
+import com.humanfactor.emf.bindery.core.EDocumentLinkHandler;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler.Decision;
 import com.humanfactor.emf.bindery.ui.EDocumentCloseConfirmer;
@@ -56,7 +57,8 @@ public final class EDocumentDialogs {
 			EDocumentError.CHANGES_NOT_CARRIED, "Open Read-Only",
 			EDocumentError.UNRESOLVED_REFERENCES, "Open Anyway",
 			EDocumentError.CHANGED_ELSEWHERE, "Overwrite",
-			EDocumentError.FEATURE_NOT_CARRIED, "Continue Without It");
+			EDocumentError.FEATURE_NOT_CARRIED, "Continue Without It",
+			EDocumentError.LINKED_DOCUMENTS, LinkedDocumentsDialog.LEAVE_OUT);
 
 	private EDocumentDialogs() {
 	}
@@ -72,6 +74,25 @@ public final class EDocumentDialogs {
 			Display display = Display.getDefault();
 			Runnable ask = () -> decision[0] = warningDialog(shell.get(), warning).open() == 0 ? Decision.CONTINUE
 					: Decision.CANCEL;
+			if (Display.getCurrent() == display) {
+				ask.run();
+			} else {
+				display.syncExec(ask);
+			}
+			return decision[0];
+		};
+	}
+
+	/**
+	 * @return a link handler (DIR-05, EDOC-804) that lists the linked documents, with the buttons Add Documents, where
+	 *         the engine can, Save Without Links and Cancel. It may be called from any thread: it asks on the display's
+	 *         thread.
+	 */
+	public static EDocumentLinkHandler linkHandler(Supplier<Shell> shell) {
+		return (question, documents) -> {
+			EDocumentLinkHandler.Decision[] decision = { EDocumentLinkHandler.Decision.CANCEL };
+			Display display = Display.getDefault();
+			Runnable ask = () -> decision[0] = new LinkedDocumentsDialog(shell.get(), question, documents).ask();
 			if (Display.getCurrent() == display) {
 				ask.run();
 			} else {

@@ -63,7 +63,8 @@ export type EDocumentCode =
   | "EDOC-707"
   | "EDOC-708"
   | "EDOC-801"
-  | "EDOC-802";
+  | "EDOC-802"
+  | "EDOC-804";
 
 /** One entry of the error catalog, as docs/spec/03-errors.md lists it. */
 export interface EDocumentErrorInfo {
@@ -688,6 +689,18 @@ export const EDocumentError = {
     message: "{uri} could not be moved to {target}: {detail}.",
     recovery: "Retry; the original is unchanged",
     placeholders: ["detail", "target", "uri"],
+    retryable: false,
+  },
+  LINKED_DOCUMENTS: {
+    code: "EDOC-804",
+    constant: "LINKED_DOCUMENTS",
+    name: "Linked documents",
+    category: "Moving between engines",
+    severity: "warning",
+    engines: ["vellum", "emfstore", "cdo"],
+    message: "{uri} links to {count} {count:document/documents} outside {target}.",
+    recovery: "Add them, save without the links, or cancel",
+    placeholders: ["count", "target", "uri"],
     retryable: false,
   },
 } as const satisfies Record<string, EDocumentErrorInfo>;

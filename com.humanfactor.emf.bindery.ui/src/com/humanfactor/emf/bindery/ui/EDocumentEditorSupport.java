@@ -9,6 +9,7 @@
  */
 package com.humanfactor.emf.bindery.ui;
 
+import java.util.Collection;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -166,6 +167,18 @@ public class EDocumentEditorSupport {
 		}
 
 		@Override
+		public void locksLost(EDocument changed, Collection<? extends EObject> elements) {
+			Consumer<String> line = statusLine;
+			if (line != null) {
+				onDisplay(() -> {
+					if (changed.isOpen()) {
+						line.accept(locksLostMessage(changed.getDisplayName(), elements.size()));
+					}
+				});
+			}
+		}
+
+		@Override
 		public void deleted(EDocument gone) {
 			stateChanged();
 			Consumer<String> line = statusLine;
@@ -281,6 +294,12 @@ public class EDocumentEditorSupport {
 	public static String connectionMessage(String document, boolean connected) {
 		return connected ? document + " is connected to its server again."
 				: document + " lost the connection to its server. You can keep editing, and save once it is back.";
+	}
+
+	/** @return the notice that the user lost the locks on {@code count} elements of {@code document} (SPI-11, ON-10) */
+	public static String locksLostMessage(String document, int count) {
+		return "You no longer have the lock on " + (count == 1 ? "an element" : count + " elements") + " of " + document
+				+ ". Another user changed or locked " + (count == 1 ? "it" : "them") + " while the connection was lost.";
 	}
 
 	/** @return the notice that another user deleted {@code document}, which emptied it (SPI-11) */

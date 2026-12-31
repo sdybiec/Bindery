@@ -1353,8 +1353,11 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 				// The lock is the news; who holds it is a courtesy.
 			}
 		}
-		return "another user";
+		return UNKNOWN_USER;
 	}
+
+	/** For the user of a session that signed in without one. */
+	static final String UNKNOWN_USER = "another user";
 
 	/**
 	 * Rolls {@code transaction} back. After the connection dropped (EDOC-602), the server has already released the
@@ -1498,7 +1501,6 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	}
 
 	private boolean hasLock(boolean mine) {
-		int me = session.getSessionID();
 		for (CDOLockState state : lockStates.values()) {
 			List<CDOLockOwner> owners = new ArrayList<>(state.getReadLockOwners());
 			if (state.getWriteLockOwner() != null) {
@@ -1508,12 +1510,16 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 				owners.add(state.getWriteOptionOwner());
 			}
 			for (CDOLockOwner owner : owners) {
-				if ((owner.getSessionID() == me) == mine) {
+				if (isMine(owner) == mine) {
 					return true;
 				}
 			}
 		}
 		return false;
+	}
+
+	private boolean isMine(CDOLockOwner owner) {
+		return session instanceof CdoSession s ? s.isMine(owner) : owner.getSessionID() == session.getSessionID();
 	}
 
 	private void sessionEvent(IEvent event) {
@@ -1522,6 +1528,17 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		}
 		if (event instanceof CdoKeeper.ConnectionEvent) {
 			fire(l -> l.connectionChanged(this));
+		}
+		if (event instanceof CdoLostLocks.LocksEvent locks && locks.view == view) {
+			Set<CDOID> ids = new HashSet<>(lockStates.keySet());
+			ids.addAll(locks.locked);
+			for (CDOID id : ids) {
+				lockStates.put(id, locks.view.getSession().getLockStateCache().getLockState(view.getBranch(), id));
+			}
+			fire(l -> l.locksChanged(this));
+			if (!locks.lost.isEmpty()) {
+				fire(l -> l.locksLost(this, locks.lost));
+			}
 		}
 	}
 
@@ -1552,7 +1569,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			}
 			boolean yours = false;
 			for (CDOLockOwner owner : owners(state)) {
-				if (owner.getSessionID() != session.getSessionID()) {
+				if (!isMine(owner)) {
 					return LockState.OTHERS;
 				}
 				yours = true;
@@ -1613,6 +1630,9 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			List<CDOObject> objects = new ArrayList<>();
 			for (EObject element : elements) {
 				CDOObject cdo = inView(element);
+				if (cdo != null && session instanceof CdoSession s && view instanceof CDOTransaction transaction) {
+					s.unlocking(transaction, cdo.cdoID());
+				}
 				if (cdo != null && getLockState(element) == LockState.YOURS) {
 					objects.add(cdo);
 				}

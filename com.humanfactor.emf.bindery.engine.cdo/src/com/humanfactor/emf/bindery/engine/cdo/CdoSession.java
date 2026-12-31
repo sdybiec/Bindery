@@ -56,8 +56,13 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 	private final Supplier<IConnector> connect;
 	private final Runnable signInRefused;
 	private volatile boolean connected = true;
+	/**
+	 * Guards {@link #current} and what the session talks to. A lost connection is noticed by the transport's thread and
+	 * by the call that waited for it, at the same moment: without this, the one could close what the other just made.
+	 */
+	private final Object protocolLock = new Object();
 	/** The protocol of the current connection. */
-	private volatile CDOSessionProtocol current;
+	private CDOSessionProtocol current;
 
 	private CdoSession(Supplier<IConnector> connect, Runnable signInRefused) {
 		this.connect = connect;
@@ -97,8 +102,10 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 		}
 		// Not on the transport's thread: the next call that needs the server reconnects (handle). Until then the
 		// session talks to a protocol that fails every call as a lost transport, so each one reaches the handler.
-		connected = false;
-		setSessionProtocol(disconnected());
+		synchronized (protocolLock) {
+			connected = false;
+			setSessionProtocol(disconnected());
+		}
 	}
 
 	/**
@@ -107,18 +114,22 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 	 */
 	@Override
 	public void setSessionProtocol(CDOSessionProtocol protocol) {
-		current = protocol;
-		if (!connected && protocol instanceof ILifecycle lifecycle && !Proxy.isProxyClass(protocol.getClass())) {
-			lifecycle.addListener(new LifecycleEventAdapter() {
-				@Override
-				protected void onDeactivated(ILifecycle lost) {
-					if (current == lost) {
-						sessionProtocolDeactivated();
+		synchronized (protocolLock) {
+			current = protocol;
+			if (!connected && protocol instanceof ILifecycle lifecycle && !Proxy.isProxyClass(protocol.getClass())) {
+				lifecycle.addListener(new LifecycleEventAdapter() {
+					@Override
+					protected void onDeactivated(ILifecycle lost) {
+						synchronized (protocolLock) {
+							if (current == lost) {
+								sessionProtocolDeactivated();
+							}
+						}
 					}
-				}
-			});
+				});
+			}
+			super.setSessionProtocol(protocol);
 		}
-		super.setSessionProtocol(protocol);
 	}
 
 	/** @return a session protocol that answers every call that needs the server with a lost transport */
@@ -148,12 +159,33 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 		try {
 			recover();
 		} catch (RuntimeException e) {
+			dropConnection();
 			if (CdoDocumentEngine.isSignInFailure(e)) {
 				signInRefused.run();
 			}
 			throw new ConnectionLostException(e);
 		}
 		connected = true;
+	}
+
+	/**
+	 * Lets go of the connection of a reconnect that failed. CDO keeps the one it made even if the server refused the
+	 * sign-in: with no session behind it, the next call would wait for an answer until it times out. It is closed in the
+	 * background, because Net4j takes 10 seconds to close a connection on which the server refused something.
+	 */
+	private void dropConnection() {
+		CDOSessionProtocol failed;
+		synchronized (protocolLock) {
+			failed = current;
+			if (!isActive() || Proxy.isProxyClass(failed.getClass())) {
+				return;
+			}
+			super.setSessionProtocol(null); // or CDO would close it here, and wait
+			sessionProtocolDeactivated();
+		}
+		Thread closer = new Thread(() -> LifecycleUtil.deactivate(failed), "Close failed CDO connection");
+		closer.setDaemon(true);
+		closer.start();
 	}
 
 	/** @return whether {@code exception} says the connection is gone, rather than the server refusing the call */

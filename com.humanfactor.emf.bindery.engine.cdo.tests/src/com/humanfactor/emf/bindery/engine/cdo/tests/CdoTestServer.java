@@ -353,7 +353,7 @@ final class CdoTestServer implements AutoCloseable {
 				});
 	}
 
-	/** Ends {@code user}'s sessions, as an administrator can; their connections hold. */
+	/** Ends {@code user}'s sessions, as an administrator can. */
 	void endSessions(String repository, String user) {
 		for (InternalSession session : ((InternalRepository) CDOServerUtil.getRepository(container, repository))
 				.getSessionManager().getSessions()) {

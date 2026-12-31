@@ -148,6 +148,18 @@ public interface EDocument {
 	}
 
 	/**
+	 * Whether the document has the connection to its server that it needs, as far as its engine last heard, without
+	 * asking the server. An online CDO document without one stays open with its uncommitted changes; what needs the
+	 * server, such as Save, fails with EDOC-602 until the connection is back (02-engines.md, CDO engine, Connection
+	 * lost). Listeners hear {@link EDocumentListener#connectionChanged}.
+	 *
+	 * @return true for documents that work without a server: files, and local copies
+	 */
+	default boolean isConnected() {
+		return true;
+	}
+
+	/**
 	 * @return the document's attachments (FS-04), which create attachment values and read their content
 	 */
 	EDocumentAttachments getAttachments();

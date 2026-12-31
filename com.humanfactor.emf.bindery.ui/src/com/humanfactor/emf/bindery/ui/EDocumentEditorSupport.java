@@ -153,6 +153,19 @@ public class EDocumentEditorSupport {
 		}
 
 		@Override
+		public void connectionChanged(EDocument changed) {
+			stateChanged();
+			Consumer<String> line = statusLine;
+			if (line != null) {
+				onDisplay(() -> {
+					if (changed.isOpen()) {
+						line.accept(connectionMessage(changed.getDisplayName(), changed.isConnected()));
+					}
+				});
+			}
+		}
+
+		@Override
 		public void deleted(EDocument gone) {
 			stateChanged();
 			Consumer<String> line = statusLine;
@@ -262,6 +275,12 @@ public class EDocumentEditorSupport {
 		return count == 1
 				? "The oldest change to " + document + " can no longer be undone, to save memory."
 				: "The " + count + " oldest changes to " + document + " can no longer be undone, to save memory.";
+	}
+
+	/** @return the notice that {@code document} lost the connection to its server, or has it back (SPI-11, EDOC-602) */
+	public static String connectionMessage(String document, boolean connected) {
+		return connected ? document + " is connected to its server again."
+				: document + " lost the connection to its server. You can keep editing, and save once it is back.";
 	}
 
 	/** @return the notice that another user deleted {@code document}, which emptied it (SPI-11) */

@@ -48,7 +48,7 @@ class EDocumentImagesTest {
 			"commit", "update", "sync");
 	static final List<String> OVERLAYS = List.of("ovr_unsaved", "ovr_read_only", "ovr_upgrade", "ovr_new",
 			"ovr_changed", "ovr_conflict", "ovr_not_loaded", "ovr_locked_by_you", "ovr_locked_by_others",
-			"ovr_pending_commit", "ovr_out_of_date");
+			"ovr_pending_commit", "ovr_out_of_date", "ovr_disconnected");
 	static final String CDO_UI = "com.humanfactor.emf.bindery.engine.cdo.ui";
 	static final String VELLUM_UI = "com.humanfactor.emf.bindery.engine.vellum.ui";
 	static final String EMFSTORE_UI = "com.humanfactor.emf.bindery.engine.emfstore.ui";
@@ -171,7 +171,7 @@ class EDocumentImagesTest {
 		// A stub document: open, saved, writable, with an upgrade Open made and no save has written yet.
 		EDocument upgraded = (EDocument) java.lang.reflect.Proxy.newProxyInstance(EDocument.class.getClassLoader(),
 				new Class<?>[] { EDocument.class }, (proxy, method, args) -> switch (method.getName()) {
-				case "isOpen", "isUpgradeNeeded" -> true;
+				case "isOpen", "isConnected", "isUpgradeNeeded" -> true;
 				case "isSaveNeeded", "isReadOnly" -> false;
 				case "getEngine" -> engine("xmi");
 				case "getSynchronization" -> null;
@@ -189,7 +189,7 @@ class EDocumentImagesTest {
 	void anEnginesOverlayProviderAddsItsOverlays() {
 		EDocument locked = (EDocument) java.lang.reflect.Proxy.newProxyInstance(EDocument.class.getClassLoader(),
 				new Class<?>[] { EDocument.class }, (proxy, method, args) -> switch (method.getName()) {
-				case "isOpen" -> true;
+				case "isOpen", "isConnected" -> true;
 				case "isSaveNeeded", "isReadOnly", "isUpgradeNeeded" -> false;
 				case "getEngine" -> engine("locking");
 				case "getSynchronization" -> null;
@@ -213,7 +213,7 @@ class EDocumentImagesTest {
 	void conflictOutranksUpgradeNeededAndPendingCommitSharesNoCorner() {
 		EDocument document = (EDocument) java.lang.reflect.Proxy.newProxyInstance(EDocument.class.getClassLoader(),
 				new Class<?>[] { EDocument.class }, (proxy, method, args) -> switch (method.getName()) {
-				case "isOpen", "isUpgradeNeeded" -> true;
+				case "isOpen", "isConnected", "isUpgradeNeeded" -> true;
 				case "isSaveNeeded", "isReadOnly" -> false;
 				case "getEngine" -> engine("offline");
 				case "getSynchronization" -> null;
@@ -236,7 +236,7 @@ class EDocumentImagesTest {
 	void outOfDateOutranksUpgradeNeededAndConflictOutranksOutOfDate() {
 		EDocument document = (EDocument) java.lang.reflect.Proxy.newProxyInstance(EDocument.class.getClassLoader(),
 				new Class<?>[] { EDocument.class }, (proxy, method, args) -> switch (method.getName()) {
-				case "isOpen", "isUpgradeNeeded" -> true;
+				case "isOpen", "isConnected", "isUpgradeNeeded" -> true;
 				case "isSaveNeeded", "isReadOnly" -> false;
 				case "getEngine" -> engine("offline");
 				case "getSynchronization" -> null;
@@ -314,6 +314,7 @@ class EDocumentImagesTest {
 		boolean saveNeeded;
 		final EDocument document = proxy(EDocument.class, (proxy, method, args) -> switch (method.getName()) {
 		case "isOpen" -> open;
+		case "isConnected" -> true;
 		case "isReadOnly" -> readOnly;
 		case "isSaveNeeded" -> saveNeeded;
 		case "isUpgradeNeeded" -> false;

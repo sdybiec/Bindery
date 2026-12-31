@@ -63,6 +63,8 @@ class EDocumentEditorOverlaysTest {
 	final Map<EObject, EDocumentObjectState> states = new HashMap<>();
 	final List<Image> titles = new ArrayList<>();
 	final EDocumentImages images = EDocumentImages.getDefault();
+	/** What the document answers for {@link EDocument#isConnected()}. */
+	boolean connected = true;
 	/** The listeners the support added to the document, which the test tells of lock changes. */
 	final List<EDocumentListener> listeners = new ArrayList<>();
 	/** What the XMI engine's overlay provider answers in {@link #spi11_theTabRedrawsWhenLocksChange}. */
@@ -96,6 +98,9 @@ class EDocumentEditorOverlaysTest {
 		InvocationHandler handler = (proxy, method, args) -> {
 			if (method.getName().equals("getObjectState")) {
 				return states.get(args[0]);
+			}
+			if (method.getName().equals("isConnected")) {
+				return connected;
 			}
 			if (method.getName().equals("addListener")) {
 				listeners.add((EDocumentListener) args[0]);
@@ -238,6 +243,30 @@ class EDocumentEditorOverlaysTest {
 		assertEquals(2, titles.size(), "another user committed");
 		ImageDescriptor engine = images.getEngineImage(document);
 		assertTrue(samePixels(images.decorate(engine, DocumentOverlay.OUT_OF_DATE), titles.get(1)));
+	}
+
+	@Test
+	void edoc602_theTabAndTheStatusLineShowThatTheConnectionIsLost() throws Exception {
+		images.registerOverlayProvider("xmi", document -> java.util.Set.of(DocumentOverlay.CONFLICT));
+		EDocument document = sharedDocument("Hello");
+		List<String> notices = new ArrayList<>();
+		support.setStatusLine(notices::add);
+		support.setDocument(document);
+		support.setTitleImageListener(titles::add);
+		String name = document.getDisplayName();
+
+		connected = false;
+		listeners.forEach(listener -> listener.connectionChanged(document));
+		ImageDescriptor engine = images.getEngineImage(document);
+		assertTrue(samePixels(images.decorate(engine, DocumentOverlay.DISCONNECTED), titles.get(1)),
+				"outranks the others in its corner");
+		assertEquals(List.of(
+				name + " lost the connection to its server. You can keep editing, and save once it is back."), notices);
+
+		connected = true;
+		listeners.forEach(listener -> listener.connectionChanged(document));
+		assertTrue(samePixels(images.decorate(engine, DocumentOverlay.CONFLICT), titles.get(2)));
+		assertEquals(name + " is connected to its server again.", notices.get(1));
 	}
 
 	@Test

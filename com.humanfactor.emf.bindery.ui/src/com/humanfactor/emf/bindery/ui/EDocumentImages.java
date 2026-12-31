@@ -67,6 +67,8 @@ public final class EDocumentImages {
 		OUT_OF_DATE("ovr_out_of_date", IDecoration.TOP_RIGHT, 1),
 		/** An Update found conflicts still to resolve (offline engines, SH-09); outranks {@link #OUT_OF_DATE}. */
 		CONFLICT("ovr_conflict", IDecoration.TOP_RIGHT, 2),
+		/** The connection to the server was lost (CDO, EDOC-602); outranks the others in its corner. */
+		DISCONNECTED("ovr_disconnected", IDecoration.TOP_RIGHT, 3),
 		/** Saved locally, not yet committed (offline engines). */
 		PENDING_COMMIT("ovr_pending_commit", IDecoration.BOTTOM_RIGHT, 1),
 		/** You hold a lock in the document (CDO). */
@@ -243,7 +245,10 @@ public final class EDocumentImages {
 		if (document.isUpgradeNeeded()) {
 			choose(chosen, DocumentOverlay.UPGRADE_NEEDED);
 		}
-		// Where two compete for a corner the higher rank is drawn: Conflict over Out of date over Upgrade needed, and
+		if (!document.isConnected()) {
+			choose(chosen, DocumentOverlay.DISCONNECTED);
+		}
+		// Where two compete for a corner the higher rank is drawn: Disconnected over Conflict over Out of date over Upgrade needed, and
 		// Locked by someone else over Locked by you, since it is the lock that refuses a commit (EDOC-704).
 		EDocumentSynchronization synchronization = document.getSynchronization();
 		if (synchronization != null && synchronization.hasLocalCopy()) {

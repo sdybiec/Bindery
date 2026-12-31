@@ -136,6 +136,11 @@ const ICONS = {
     size: [7, 8], title: 'Out of date',
     body: c => `<path d="M0.75 1h5.5M3.5 3v4.25M1.5 5.25l2 2 2-2" fill="none" stroke="${c.thread}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`,
   },
+  // CDO's Disconnected: a broken line, two ends in the thread color with a gap between them.
+  ovr_disconnected: {
+    size: [7, 8], title: 'Disconnected',
+    body: c => `<path d="M0.75 6.75l1.75-1.75M6.25 1.25L4.5 3M1.25 1.75l4.5 4.5" fill="none" stroke="${c.thread}" stroke-width="1.3" stroke-linecap="round"/>`,
+  },
   // Offline engines' Pending commit: saved locally, waiting to go up; an ink arrow rising to a bar.
   ovr_pending_commit: {
     size: [7, 8], title: 'Pending commit',

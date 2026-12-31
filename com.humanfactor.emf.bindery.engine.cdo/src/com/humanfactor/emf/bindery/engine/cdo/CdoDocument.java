@@ -1520,6 +1520,15 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		if (event instanceof CDOSessionInvalidationEvent invalidation && invalidation.getLocalTransaction() == null) {
 			lastCommitter = invalidation.getUserID();
 		}
+		if (event instanceof CdoKeeper.ConnectionEvent) {
+			fire(l -> l.connectionChanged(this));
+		}
+	}
+
+	/** Whether the document has its connection to the server (EDOC-602); an offline document needs none. */
+	@Override
+	public boolean isConnected() {
+		return !(session instanceof CdoSession s) || s.isConnected();
 	}
 
 	/** @return the CDO object of {@code element} in this document's view, or null */

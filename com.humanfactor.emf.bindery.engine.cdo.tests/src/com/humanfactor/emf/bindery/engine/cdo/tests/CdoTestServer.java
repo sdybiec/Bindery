@@ -19,6 +19,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -41,6 +42,7 @@ import org.eclipse.emf.cdo.spi.server.InternalSessionManager;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.net4j.Net4jUtil;
 import org.eclipse.net4j.jvm.JVMUtil;
+import org.eclipse.net4j.tcp.TCPUtil;
 import org.eclipse.net4j.channel.IChannel;
 import org.eclipse.net4j.protocol.IProtocol;
 import org.eclipse.net4j.signal.SignalProtocol;
@@ -351,35 +353,45 @@ final class CdoTestServer implements AutoCloseable {
 				});
 	}
 
+	/** Ends {@code user}'s sessions, as an administrator can; their connections hold. */
+	void endSessions(String repository, String user) {
+		for (InternalSession session : ((InternalRepository) CDOServerUtil.getRepository(container, repository))
+				.getSessionManager().getSessions()) {
+			if (user.equals(session.getUserID())) {
+				LifecycleUtil.deactivate(session);
+			}
+		}
+	}
+
+	/** @return how many sessions the repository has open */
+	int sessions(String repository) {
+		return ((InternalRepository) CDOServerUtil.getRepository(container, repository)).getSessionManager()
+				.getSessions().length;
+	}
+
 	/** Drops every client's connection and accepts no new ones, keeping the repositories (EDOC-602). */
 	void disconnect() {
 		LifecycleUtil.deactivate(JVMUtil.getAcceptor(container, name));
 	}
 
-	/** Lets the server take {@code millis} longer for the next commit of {@code user}; the connection stays up. */
-	void delayNextCommit(String repository, String user, long millis) {
-		InternalRepository repo = (InternalRepository) CDOServerUtil.getRepository(container, repository);
-		repo.addHandler(new IRepository.WriteAccessHandler() {
-			@Override
-			public void handleTransactionBeforeCommitting(ITransaction transaction,
-					IStoreAccessor.CommitContext commit, OMMonitor monitor) {
-				if (user.equals(commit.getUserID())) {
-					repo.removeHandler(this);
-					ConcurrencyUtil.sleep(millis);
-				}
-			}
-
-			@Override
-			public void handleTransactionAfterCommitted(ITransaction transaction,
-					IStoreAccessor.CommitContext commit, OMMonitor monitor) {
-				// Nothing to do.
-			}
-		});
-	}
-
 	/** Accepts connections again after {@link #disconnect()}. */
 	void reconnect() {
 		JVMUtil.getAcceptor(container, name);
+	}
+
+	/** Accepts TCP connections too. @return the port */
+	int listen() {
+		TCPUtil.prepareContainer(container);
+		for (int port = 20000 + ThreadLocalRandom.current().nextInt(10000);; port++) {
+			try {
+				TCPUtil.getAcceptor(container, "localhost:" + port);
+				return port;
+			} catch (RuntimeException e) {
+				if (port > 31000) {
+					throw e;
+				}
+			}
+		}
 	}
 
 	@Override

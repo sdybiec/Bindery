@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
@@ -70,6 +71,7 @@ class CdoLostAnswerTest {
 				run.run();
 			}
 		});
+		engine.setCheckInterval(Duration.ZERO); // only calls connect again; CdoKeeperTest is about the rest
 		other = new CdoDocumentEngine(() -> engines, CdoTestServer.JVM);
 		uri = server.uri("repo/Orders.tracker");
 		doc = engine.create(uri, Tracker.newTracker("Orders", titles), as("sam"), null);

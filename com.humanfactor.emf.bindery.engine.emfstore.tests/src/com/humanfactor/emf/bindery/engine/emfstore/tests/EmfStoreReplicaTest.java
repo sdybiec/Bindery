@@ -196,7 +196,7 @@ class EmfStoreReplicaTest extends ReplicaContract {
 
 	@Override
 	protected void damage(Path folder) throws Exception {
-		Path file = folder.resolve("replica.bin");
+		Path file = folder.resolve("replica.xmi.gz");
 		byte[] bytes = Files.readAllBytes(file);
 		bytes[0] ^= 1; // so it can't even be decompressed
 		Files.write(file, bytes);

@@ -206,6 +206,8 @@ public Page status() {
 
 A replica never upgrades a document (SPI-05). After an operator [upgrades it on the server](../operate/upgrades.md), a running replica keeps showing the old version until your application is updated.
 
+When you update the application, open its replicas while the server is running: a folder saved under the older version isn't used, so the model has to be loaded. On EMFStore, an application with the bundle `org.eclipse.emf.emfstore.migration.cambium` upgrades the folder instead, and can start with it before the server is upgraded. EMFStore 2.13.2 also saves the folder in a new format, so the first start after moving to it needs the server.
+
 ## Check before you deploy
 
 - **Memory.** The whole document is loaded, about 350 bytes for each small element, and more for a time while a Vellum replica loads. A replica isn't a way to read a very large model.

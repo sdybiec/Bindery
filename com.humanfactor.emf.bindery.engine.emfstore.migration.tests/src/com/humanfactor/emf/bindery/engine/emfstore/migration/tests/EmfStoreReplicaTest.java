@@ -10,13 +10,16 @@
 package com.humanfactor.emf.bindery.engine.emfstore.migration.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -33,6 +36,7 @@ import org.eclipse.emf.emfstore.migration.cambium.CambiumUpgraders;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
@@ -144,6 +148,34 @@ class EmfStoreReplicaTest {
 		assertEquals(List.of(), changes);
 		assertEquals(EDocumentError.NEWER_VERSION,
 				assertThrows(EDocumentException.class, () -> open(olderApplication, uri)).getError());
+	}
+
+	/** The migrator that upgrades projects on the server also upgrades a saved replica, if the application has it. */
+	@Test
+	void rep05_aFolderOfAnOlderVersionIsUpgraded(@TempDir Path folder) throws Exception {
+		URI uri = share(old, "Saved", "One", "Two");
+		Map<String, Object> saved = new HashMap<>(options);
+		saved.put(EDocumentReplicas.OPTION_FOLDER, folder.toFile());
+		engine(upgraderOfAnOlderApplication()).getReplicas().open(uri, saved, null, null).close();
+
+		// the application is updated before the server
+		EDocumentReplica replica = engine(tracker.upgrader()).getReplicas().open(uri, saved, null, null);
+
+		assertEquals(List.of("Committed", "Two"), currentTitles(replica));
+		EDocumentException e = assertThrows(EDocumentException.class, () -> replica.refresh(null));
+		assertEquals(EDocumentError.UPGRADE_NEEDED, e.getError(), e.getMessage());
+		assertEquals(EDocumentError.UPGRADE_NEEDED, replica.getProblem().getError());
+		assertEquals(List.of("Committed", "Two"), currentTitles(replica));
+
+		server.migrate();
+		replica.refresh(null);
+
+		assertNull(replica.getProblem());
+		assertEquals(List.of("Committed", "Two"), currentTitles(replica));
+	}
+
+	private static List<Object> currentTitles(EDocumentReplica replica) {
+		return replica.<List<Object>, RuntimeException>read(model -> current.titlesOf(model.getRoot()));
 	}
 
 	/** An upgrader that knows the tracker up to 1.0.0, and that 2.0.0 is newer. */

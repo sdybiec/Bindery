@@ -213,6 +213,14 @@ export class VellumHistory implements EDocumentHistory {
     return pkg;
   }
 
+  /** @internal The version `commit` is, to start a branch from. Rejects with an `Error` if it isn't in the history. */
+  async versionOf(commit: EDocumentCommit): Promise<string> {
+    if (!(await this.#chain()).some((row) => row.id === commit.id)) {
+      throw new Error(`Not a commit of ${this.#host.displayName}: ${commit.id}`);
+    }
+    return commit.id;
+  }
+
   /** The versions from the one the document shows back to the first, newest first (EDOC-705 if it isn't there). */
   async #chain(): Promise<VellumVersionRow[]> {
     const rows = await this.#source.history(this.#host.project, this.#host.branch);
@@ -356,6 +364,7 @@ function commitOf(row: VellumVersionRow): EDocumentCommit {
     time: Number.isNaN(time.getTime()) ? new Date(0) : time,
     user: row.author ?? "",
     comment: row.message ?? "",
+    ...(row.mergedFrom ? { mergedFrom: [row.mergedFrom] } : {}),
   };
 }
 

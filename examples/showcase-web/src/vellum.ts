@@ -72,7 +72,7 @@ export class VellumSessions {
 
   engine(): VellumDocumentEngine {
     return new VellumDocumentEngine({
-      workspace: (server, project) => this.#workspace(server, project),
+      workspace: (server, project, branch) => this.#workspace(server, project, branch),
       metamodel: async (server, project) => (await (await this.client(server)).projects.details(project)).metamodel,
       copyMetamodels: {
         get: (server, project) => localStorage.getItem(`bindery.metamodel:${server}/${project}`),
@@ -81,6 +81,11 @@ export class VellumSessions {
           if (nsUri === null) localStorage.removeItem(key);
           else localStorage.setItem(key, nsUri);
         },
+      },
+      branchCopies: {
+        get: (server, project) => JSON.parse(localStorage.getItem(`bindery.branches:${server}/${project}`) ?? "null"),
+        set: (server, project, copies) =>
+          localStorage.setItem(`bindery.branches:${server}/${project}`, JSON.stringify(copies)),
       },
       watch: (server, project, onVersion) => {
         let stream: { close(): void } | null = null;
@@ -103,8 +108,8 @@ export class VellumSessions {
       },
       // Content saved but not committed lives as long as the page; an app would keep it in IndexedDB
       // (@emf-vellum/client's IndexedDbBlobCache).
-      content: (server, project) => {
-        const key = `${server}/${project}`;
+      content: (server, project, branch) => {
+        const key = `${server}/${project}@${branch}`;
         let content = this.#content.get(key);
         if (content === undefined) {
           content = { pending: new MemoryContentStore(), cache: new MemoryContentStore() };
@@ -115,16 +120,18 @@ export class VellumSessions {
     });
   }
 
-  async #workspace(server: string, project: string): Promise<VellumWorkspace> {
+  async #workspace(server: string, project: string, branch: string): Promise<VellumWorkspace> {
     const client = await this.client(server);
     const worker = new Worker(new URL(`${import.meta.env.BASE_URL}engine/worker.js`, location.href));
     const rpc = await connectMergeCoreWorker(worker, {
       bundleScripts: ENGINE_BUNDLES.map((path) => new URL(import.meta.env.BASE_URL + path, location.href).href),
       projectId: project,
+      branch,
       baseUrl: client.baseUrl(),
       sessionId: client.session(),
       author: "demo",
     });
-    return workspaceFacade(rpc) as unknown as VellumWorkspace;
+    // The worker holds the branch's local copy until it ends, so the engine ends it once no document uses it.
+    return Object.assign(workspaceFacade(rpc), { close: () => worker.terminate() }) as unknown as VellumWorkspace;
   }
 }

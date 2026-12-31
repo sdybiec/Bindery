@@ -97,6 +97,21 @@ describe("SH-09 choosing element by element", () => {
     expect(head).not.toContain("Bob's second");
   });
 
+  it("keeps an edit made while the user decided", async () => {
+    const { ana, bob } = setUp();
+    const { mine, theirs } = await shared(ana, bob);
+    retitle(theirs, 0, "Bob's first");
+    await theirs.commit("Bob");
+    retitle(mine, 0, "Ana's first");
+    await rejects(mine.update(), "EDOC-702");
+    retitle(mine, 1, "While deciding");
+    await mine.resolve("KEEP_MINE");
+    expect(books(mine).slice(0, 2).map(titleOf)).toEqual(["Ana's first", "While deciding"]);
+    await mine.commit("Ana");
+    await theirs.update();
+    expect(books(theirs).slice(0, 2).map(titleOf)).toEqual(["Ana's first", "While deciding"]);
+  });
+
   it("an element another user deleted can only keep theirs, and stays deleted", async () => {
     const { ana, bob } = setUp();
     const { mine, theirs } = await shared(ana, bob);

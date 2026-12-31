@@ -82,6 +82,7 @@ Options every action takes, in the XMI and Vellum engines.
 | `readOnly` | Open | `boolean` | Not read-only | Opens the document read-only: Save fails with EDOC-402 |
 | `contentSource` | New | `EDocumentAttachments` | None | Holds the content of the attachment values in the new model (FS-04). Save On... sets it to the original's |
 | `evictionBudget` | Open of a partitioned XMI document | `number` | `0`: the document is loaded whole | How many partitions to keep in memory; Open then loads only the root partition |
+| `branch` | New, Open, Checkout on an engine with branches | `string` | The engine's: `trunk` on Vellum | The branch the document is on, as the desktop's `OPTION_BRANCH` (ON-06) |
 
 ### `XmiDocumentEngineOptions` (`@humanfactor/bindery-web`)
 
@@ -100,13 +101,14 @@ Given to the browser `VellumDocumentEngine`. `workspace` and `metamodel` are req
 
 | Field | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `workspace(server, project)` | Function | Required | Returns a new, unopened `@emf-vellum/client` workspace for a project |
+| `workspace(server, project, branch)` | Function | Required | Returns a new, unopened `@emf-vellum/client` workspace for a project's branch |
 | `metamodel(server, project)` | Function | Required | Returns the metamodel namespace URI the server records for a project, or null (EDOC-201) |
 | `policy` | `string` | `AbortOnHardConflict` | The merge policy Update and Sync use |
 | `watch(server, project, onVersion)` | Function | None: no Out of date notices | Watches a project's version events |
-| `branch` | `string` | `trunk` | The branch documents work on |
+| `branch` | `string` | `trunk` | The branch documents open on, unless `branch` in the options of one says another |
+| `branchCopies` | `VellumBranchCopies` | None: `branches` is undefined | Where the engine records each branch's local copy (ON-06) |
 | `blobs(server)` | Function | None: attachment values travel without their content | The server's blob store (SH-05) |
-| `content(server, project)` | Function | In memory: content saved but not committed is lost when the page goes | Where attachment content waits on the device |
+| `content(server, project, branch)` | Function | In memory: content saved but not committed is lost when the page goes | Where attachment content waits on the device |
 | `checkoutOnOpen` | `boolean` | `true` | As the desktop's `OPTION_CHECKOUT_ON_OPEN` |
 | `shareOnNew` | `boolean` | `true` | As the desktop's `OPTION_SHARE_ON_NEW` |
 | `keySettings` | `EDocumentKeySettingsProvider` | None | As the desktop's `EDocumentKeyPolicies.OPTION_KEY_SETTINGS`: makes a reference's key policy stricter, or gives keys to one that has none (SH-10) |

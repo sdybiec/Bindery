@@ -31,6 +31,7 @@ import { EDocumentEngines, XmiDocumentEngine } from "@humanfactor/bindery-web";
 import {
   MemoryContentStore,
   type VellumBlobs,
+  type VellumBranchCopies,
   type VellumContent,
   VellumDocumentEngine,
   type VellumDocumentEngineOptions,
@@ -76,12 +77,33 @@ export class Browser {
     this.schema = schema;
   }
 
-  workspace(server: string, project: string): VellumWorkspace {
+  /** What the engine records of this browser's local copies, as an app keeps it in its storage: as text. */
+  readonly #copies = new Map<string, string>();
+  readonly branchCopies: VellumBranchCopies = {
+    get: (server, project) => JSON.parse(this.#copies.get(`${server}/${project}`) ?? "null"),
+    set: (server, project, copies) => void this.#copies.set(`${server}/${project}`, JSON.stringify(copies)),
+  };
+  /** The workspaces in use, by server, project and branch: a worker holds its store, so there is one at a time. */
+  readonly inUse = new Set<string>();
+  /** Whether the servers can't be reached. */
+  offline = false;
+
+  /** A workspace for a branch that nothing else in this browser uses, until it is closed. */
+  branchWorkspace(server: string, project: string, branch: string): VellumWorkspace {
+    const slot = `${server}/${project}@${branch}`;
+    if (this.inUse.has(slot)) {
+      throw new Error(`${slot} is in use`);
+    }
+    this.inUse.add(slot);
+    return Object.assign(this.workspace(server, project, branch), { close: () => void this.inUse.delete(slot) });
+  }
+
+  workspace(server: string, project: string, branch = DEFAULT_BRANCH): VellumWorkspace {
     const backend = this.servers.get(server);
     if (backend === undefined) {
       throw Object.assign(new Error(`${server} can't be reached`), { name: "NetworkError" });
     }
-    const key = `${server}/${project}`;
+    const key = `${server}/${project}@${branch}`;
     let durable = this.#storage.get(key);
     if (durable === undefined) {
       durable = { store: new MemoryWorkspaceStore(), pendingLog: new MemoryPendingLogStore() };
@@ -97,11 +119,16 @@ export class Browser {
             return async (id: string) => this.schema(await target.conformanceSchema(id));
           }
           const value = Reflect.get(target, name, target);
-          return typeof value === "function" ? value.bind(target) : value;
+          return typeof value !== "function" ? value : (...args: unknown[]) => {
+            if (this.offline) {
+              throw Object.assign(new Error(`${server} can't be reached`), { name: "NetworkError" });
+            }
+            return value.apply(target, args);
+          };
         },
       }),
       projectId: project,
-      branch: DEFAULT_BRANCH,
+      branch,
       author: this.author,
       newCommitToken: () => `token-${++tokens}`,
     } as never);
@@ -130,8 +157,8 @@ export class Browser {
   }
 
   /** This browser's durable attachment content for a project. */
-  content(server: string, project: string): VellumContent {
-    const key = `${server}/${project}`;
+  content(server: string, project: string, branch = DEFAULT_BRANCH): VellumContent {
+    const key = `${server}/${project}@${branch}`;
     let content = this.#content.get(key);
     if (content === undefined) {
       content = { pending: new MemoryContentStore(), cache: new MemoryContentStore() };
@@ -165,7 +192,7 @@ export class Browser {
       metamodel: () => (options.metamodel === undefined ? LIBRARY : options.metamodel),
       watch: options.realtime === undefined ? undefined : (_server, project, onVersion) => this.watch(options.realtime!, project, onVersion),
       blobs,
-      content: blobs === undefined ? undefined : (server, project) => this.content(server, project),
+      content: blobs === undefined ? undefined : (server, project, branch) => this.content(server, project, branch),
       ...options.vellum,
     });
     const engines = new EDocumentEngines();
@@ -176,8 +203,8 @@ export class Browser {
 }
 
 /** What the server does after a commit: announces the project's new head on its version-event stream. */
-export function announce(realtime: MemoryRealtimeServer, server: MemoryVellumServer, project: string): void {
-  realtime.publishVersion({ projectId: project, branch: DEFAULT_BRANCH, version: server.head(project) });
+export function announce(realtime: MemoryRealtimeServer, server: MemoryVellumServer, project: string, branch = DEFAULT_BRANCH): void {
+  realtime.publishVersion({ projectId: project, branch, version: server.head(project, branch) });
 }
 
 /** Lets the stream mint its ticket and connect, and the document look at its base version. */

@@ -206,7 +206,7 @@ describe("Vellum attachments in a local-only document", () => {
       contentSource: source.attachments,
     })) as VellumDocument;
     // From New on, the local copy names the model's content with File nodes, and holds it on the device.
-    const local = await app.vellum.workspaceFor(SERVER, "library");
+    const local = await app.vellum.workspaceFor({ server: SERVER, project: "library", branch: "trunk" });
     await local.open();
     expect([...namedDigests(await local.project())].sort()).toEqual([COVER_DIGEST, LOG_DIGEST].sort());
     expect(blobs.has(COVER_DIGEST)).toBe(false);

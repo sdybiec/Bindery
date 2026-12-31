@@ -184,6 +184,45 @@ describe("duplicate keys (SH-10)", () => {
     expect(mine.objectState(staff(mine)[0])).toBe("CLEAN");
   });
 
+  it("ON-06 a merge of a branch asks about the keys both branches gave, and the branch's are theirs", async () => {
+    const { mine: own, theirs: shared, server } = await company({ onDuplicate: "conflict" });
+    await Promise.all([own.close(), shared.close()]);
+    const servers = new Map([[SERVER, server]]);
+    const open = async (browser: Browser, branch?: string) => (await browser.engines({
+      metamodel: NS,
+      vellum: {
+        branchCopies: browser.branchCopies,
+        workspace: (at, project, on) => browser.branchWorkspace(at, project, on),
+        keySettings: (reference: EReference) => list(reference, "eKeys").size > 0 ? { onDuplicate: "conflict" } : null,
+      },
+    })).engines.open(URI, { branch }) as Promise<VellumDocument>;
+    const theirs = await open(new Browser(servers, "them"));
+    await theirs.branches!.switchTo(await theirs.branches!.createBranch("draft"));
+    set(theirs, hire(theirs, "Eve"), "badge", 555);
+    await theirs.commit("theirs");
+    const me = new Browser(servers, "me");
+    let mine = await open(me);
+    const eve = hire(mine, "Eve");
+    await mine.commit("mine"); // committed on trunk already, and still mine
+
+    expect(await errorOf(() => mine.branches!.merge("draft"))).toBe("EDOC-702 1");
+    expect(mine.keyConflicts()[0].mine).toEqual([eve]);
+    expect(mine.keyConflicts()[0].theirs).toHaveLength(1); // the draft's, though it isn't committed on trunk
+    expect(await errorOf(() => mine.commit("merge"))).toBe("EDOC-708 1");
+
+    await mine.close("save");
+    mine = await open(me);
+    expect(await errorOf(() => mine.commit("merge"))).toBe("EDOC-708 1");
+    const [conflict] = mine.keyConflicts();
+    expect(conflict.mine).toHaveLength(1);
+    expect(conflict.theirs.map((each) => each.eGet("badge"))).toEqual([555]); // after a Close and an Open too
+    decide(mine, conflict, "KEEP_MINE");
+    await mine.commit("merge");
+    expect(names(mine)).toEqual(["Ann", "Bob", "Eve"]);
+    expect(staff(mine)[2].eGet("badge")).toBe(0); // mine stayed
+    expect((await me.branchCopies.get(SERVER, "company"))!.trunk.merge).toBeUndefined();
+  });
+
   it("the renamed person is mine, whichever comes first", async () => {
     const { mine, theirs } = await company({ onDuplicate: "conflict" });
     set(theirs, staff(theirs)[0], "first", "Eve");

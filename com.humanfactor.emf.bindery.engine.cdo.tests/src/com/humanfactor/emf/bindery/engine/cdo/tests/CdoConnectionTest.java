@@ -178,12 +178,15 @@ class CdoConnectionTest {
 			secured.changePassword("repo", "sam", "changed");
 			secured.disconnect();
 			secured.reconnect();
+			long start = System.nanoTime();
 
 			EDocumentException e = assertThrows(EDocumentException.class, () -> mine.save(null, null));
 			assertEquals(EDocumentError.CONNECTION_LOST, e.getError());
 			assertEquals(1, asked.size());
 			mine.save(null, null);
 
+			assertTrue(System.nanoTime() - start < 5_000_000_000L,
+					"neither save waits for CDO to give up the refused connection, which takes it 10 seconds");
 			assertFalse(mine.isSaveNeeded());
 			assertEquals(2, asked.size());
 			assertEquals("sam", asked.get(1), "offering the user name that signed in");

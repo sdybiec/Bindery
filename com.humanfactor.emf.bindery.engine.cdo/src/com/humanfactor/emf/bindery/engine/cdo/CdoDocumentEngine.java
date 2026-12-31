@@ -191,7 +191,30 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		if (address == null) {
 			throw new IllegalArgumentException("Not a CDO address: " + uri);
 		}
-		repositories.add(new CdoAddress(address.server(), address.repository(), List.of()).toURI());
+		repositories.add(address.repositoryURI());
+	}
+
+	/**
+	 * Tells what a repository offers, such as history and offline work, and which settings it lacks for the rest
+	 * (ON-11). It asks the server, unless a document is open there. For an offline document, too, this is the server's
+	 * repository, not the local copy.
+	 *
+	 * @param uri     the address of the repository, or of anything in it
+	 * @param options those of Open, such as {@link EDocument#OPTION_CREDENTIAL_PROVIDER}
+	 * @throws EDocumentException EDOC-102 if {@code uri} is not a CDO address; EDOC-501, EDOC-601 or EDOC-603 if the
+	 *                            server can't be used
+	 */
+	public CdoRepository getRepository(URI uri, Map<String, ?> options, Monitor monitor) throws EDocumentException {
+		CdoAddress address = CdoAddress.parse(uri);
+		if (address == null) {
+			throw diagnostic(EDocumentError.INVALID_URI, uri).value("engine", getName()).toException();
+		}
+		CDONet4jSession session = session(address, options);
+		try {
+			return CdoRepository.of(address, session.getRepositoryInfo());
+		} finally {
+			release(address);
+		}
 	}
 
 	/**
@@ -350,8 +373,9 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	 * asked whether to replace it (EDOC-103).
 	 *
 	 * @throws EDocumentException EDOC-102 if {@code uri} is not a CDO document address; EDOC-103 if replacing was
-	 *                            cancelled; EDOC-404 if attachment content is not at hand; EDOC-501, EDOC-601 or
-	 *                            EDOC-603 if the server can't be used; EDOC-401 if the commit fails
+	 *                            cancelled; EDOC-404 if attachment content is not at hand; EDOC-408 if the model has
+	 *                            a feature map; EDOC-501, EDOC-601 or EDOC-603 if the server can't be used; EDOC-401
+	 *                            if the commit fails
 	 */
 	@Override
 	public synchronized EDocument create(URI uri, EObject root, Map<String, ?> options, Monitor monitor)
@@ -360,6 +384,7 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 			throw new IllegalArgumentException("A new document needs a root element");
 		}
 		CdoAddress address = checkAddress(uri);
+		CdoFeatureMaps.check(this, uri, root);
 		if (offline(options)) {
 			return createOffline(address, root, options, monitor);
 		}
@@ -586,7 +611,7 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		if (session == null || session.cdo.isClosed()) {
 			session = new Session(openSession(address, provider != null ? provider : lastProvider));
 			sessions.put(address.sessionKey(), session);
-			repositories.add(new CdoAddress(address.server(), address.repository(), List.of()).toURI());
+			repositories.add(address.repositoryURI());
 		}
 		session.users++;
 		return session;

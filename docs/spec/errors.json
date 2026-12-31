@@ -589,6 +589,24 @@
       "retryable": false
     },
     {
+      "code": "EDOC-408",
+      "constant": "MODEL_NOT_SUPPORTED",
+      "name": "Model not supported",
+      "category": "Saving",
+      "severity": "error",
+      "engines": [
+        "cdo"
+      ],
+      "message": "{uri} can't be stored on {engine}, which doesn't support the feature map {feature}.",
+      "placeholders": [
+        "engine",
+        "feature",
+        "uri"
+      ],
+      "recovery": "Choose another engine, or replace the feature map in the metamodel",
+      "retryable": false
+    },
+    {
       "code": "EDOC-501",
       "constant": "SIGN_IN_NEEDED",
       "name": "Sign-in needed",

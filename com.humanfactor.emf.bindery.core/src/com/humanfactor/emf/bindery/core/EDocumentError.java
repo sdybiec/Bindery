@@ -84,6 +84,8 @@ public enum EDocumentError {
 	CONTENT_NOT_REMOVED(406, Severity.ERROR, "Content not removed", new String[] { "xmi" }, false),
 	/** EDOC-407 Other unsaved changes (Saving): {documents} {count:has/have} unsaved changes that must be {action} too. */
 	OTHER_UNSAVED_CHANGES(407, Severity.WARNING, "Other unsaved changes", new String[] { "emfstore" }, false),
+	/** EDOC-408 Model not supported (Saving): {uri} can't be stored on {engine}, which doesn't support the feature map {feature}. */
+	MODEL_NOT_SUPPORTED(408, Severity.ERROR, "Model not supported", new String[] { "cdo" }, false),
 	/** EDOC-501 Sign-in needed (Access): Sign in to {server} to use {uri}. */
 	SIGN_IN_NEEDED(501, Severity.ERROR, "Sign-in needed", new String[] { "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-502 Access denied (Access): You don't have {permission} access to {uri}. */

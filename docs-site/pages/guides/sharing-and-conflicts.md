@@ -236,6 +236,7 @@ Online CDO documents use optimistic control: Bindery takes no locks on its own. 
 - `getLockState(element)` is `NONE`, `YOURS` or `OTHERS`, from the notifications the view receives, without asking the server. `getLockHolder(element)` names the user who holds another user's lock.
 - `lock(elements, monitor)` takes a write lock on each element, not its contents. It waits up to five seconds for a lock another user holds, then fails with [EDOC-704](../reference/errors.md#edoc-704) and takes none.
 - `unlock(elements)` releases your locks. Commit, Rollback and Close release every lock the document holds.
+- A lost connection releases them too. Once it is back, the engine takes them again, except on elements another user changed, deleted or locked meanwhile: listeners hear `locksLost` for those.
 
 A commit that changes an element another user has locked fails at once with EDOC-704, and the transaction keeps its changes.
 
@@ -264,8 +265,9 @@ document.addListener(new EDocumentListener() {
 | `locksChanged` | After a lock on one of the document's elements was taken or released, by anyone (CDO) |
 | `serverChanged` | When the document becomes, or stops being, Out of date |
 | `connectionChanged` | After the connection to the server was lost, or is back and the document has caught up (CDO) |
+| `locksLost` | After the connection is back, for your locks on elements that another user changed, deleted or locked meanwhile (CDO) |
 | `deleted` | After another user deleted the document and that emptied it (CDO) |
 
-Listeners run on the thread that did the work, which for `updating`, `updated`, `locksChanged`, `serverChanged`, `deleted` and `connectionChanged` may not be the UI thread. A listener that throws is logged, and the others are still called.
+Listeners run on the thread that did the work, which for `updating`, `updated`, `locksChanged`, `serverChanged`, `deleted`, `connectionChanged` and `locksLost` may not be the UI thread. A listener that throws is logged, and the others are still called.
 
 The rules for each engine are in [02-engines.md](../../../docs/spec/02-engines.md): Shared engine features, and each engine's Conflict resolution and Change notification sections. The browser's Vellum engine is covered in [Vellum in the browser](../browser/vellum.md).

@@ -9,6 +9,10 @@
  */
 package com.humanfactor.emf.bindery.core;
 
+import java.util.Collection;
+
+import org.eclipse.emf.ecore.EObject;
+
 /**
  * Hears what happens to one open document (SPI-11). Every method does nothing by default. Methods are
  * called after the work is done, except {@link #updating}, which comes before it, on the thread that did it, which for {@link #updating}, {@link #updated},
@@ -77,5 +81,13 @@ public interface EDocumentListener {
 	 * redraws its Disconnected overlay (04-icons.md) when it hears this.
 	 */
 	default void connectionChanged(EDocument document) {
+	}
+
+	/**
+	 * After the connection was lost and is back, the user doesn't have the locks on {@code elements} any more, because
+	 * another user changed, deleted or locked them meanwhile, as on CDO. {@link EDocument#getLocks()} says who has a
+	 * lock now. The engine took the user's other locks again (02-engines.md, CDO engine, Watching the connection).
+	 */
+	default void locksLost(EDocument document, Collection<? extends EObject> elements) {
 	}
 }

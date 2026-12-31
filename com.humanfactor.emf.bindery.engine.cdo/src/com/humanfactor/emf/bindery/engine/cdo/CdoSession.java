@@ -9,17 +9,25 @@
  */
 package com.humanfactor.emf.bindery.engine.cdo;
 
+import java.lang.reflect.Proxy;
 import java.time.Duration;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
+import org.eclipse.emf.cdo.common.branch.CDOBranch;
+import org.eclipse.emf.cdo.common.id.CDOID;
+import org.eclipse.emf.cdo.common.lock.CDOLockOwner;
 import org.eclipse.emf.cdo.common.util.NotAuthenticatedException;
 import org.eclipse.emf.cdo.common.util.TransportException;
 import org.eclipse.emf.cdo.internal.net4j.CDONet4jSessionConfigurationImpl;
 import org.eclipse.emf.cdo.internal.net4j.RecoveringCDOSessionImpl;
 import org.eclipse.emf.cdo.net4j.CDOSessionRecoveryException;
 import org.eclipse.emf.cdo.transaction.CDOTransaction;
+import org.eclipse.emf.internal.cdo.transaction.CDOTransactionImpl;
 import org.eclipse.emf.internal.cdo.view.CDOViewImpl;
+import org.eclipse.emf.spi.cdo.CDOLockStateCache;
 import org.eclipse.emf.spi.cdo.CDOSessionProtocol;
 import org.eclipse.emf.spi.cdo.InternalCDOTransaction;
 import org.eclipse.emf.spi.cdo.InternalCDOView;
@@ -79,12 +87,18 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 	private volatile int attempts;
 	private volatile ConnectionLostException lastFailure;
 	private volatile boolean signInRefused;
+	/** The thread that is opening the session on a new connection. */
+	private volatile Thread opening;
+	private volatile Thread changingOwners;
 	/** The connection whose changes the open documents have all; not the current one while they are brought in. */
 	private volatile CDOSessionProtocol caughtUpWith;
 	/** The keeper's thread while it brings changes in. */
 	private volatile Thread catchingUp;
 	/** The commits on their way to the server: guards {@link #commits}. */
 	private final Object gate = new Object();
+	private final CdoLostLocks locks = new CdoLostLocks(this);
+	/** The connection over which the locks were taken again. */
+	private volatile CDOSessionProtocol locksRestoredOn;
 	private int commits;
 	private volatile boolean heardOfCommit;
 
@@ -181,8 +195,14 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 			signIn.quietly(quietly);
 			try {
 				updateConnectorAndRepositoryName();
-				if (openSession() == null) {
-					throw new NotAuthenticatedException();
+				locks.remember();
+				opening = Thread.currentThread();
+				try {
+					if (openSession() == null) {
+						throw new NotAuthenticatedException();
+					}
+				} finally {
+					opening = null;
 				}
 				connection.openedSession();
 				connection.reopenViews();
@@ -231,13 +251,22 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 					gate.wait();
 				}
 			}
+			tellNewOwners();
 			for (InternalCDOView view : getViews()) {
 				((CDOViewImpl.OptionsImpl) view.options()).recoverView();
+			}
+			boolean isNew = locksRestoredOn != made;
+			if (isNew) {
+				locks.find();
 			}
 			// CDO sets aside a commit it hears of before the refresh is done, until the next one comes.
 			for (int i = 0; i == 0 || heardOfCommit && i < 3; i++) {
 				heardOfCommit = false;
 				refresh(options().isPassiveUpdateEnabled());
+			}
+			if (isNew) {
+				locks.restore();
+				locksRestoredOn = made;
 			}
 			caughtUpWith = made;
 		} catch (InterruptedException e) {
@@ -246,6 +275,20 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 			connection.drop(made);
 		} finally {
 			catchingUp = null;
+		}
+	}
+
+	/** Takes the lock of each transaction, so this is no part of {@link #reconnect}. */
+	private void tellNewOwners() {
+		changingOwners = Thread.currentThread();
+		try {
+			for (InternalCDOView view : getViews()) {
+				if (view instanceof Transaction transaction) {
+					transaction.sessionChanged();
+				}
+			}
+		} finally {
+			changingOwners = null;
 		}
 	}
 
@@ -273,6 +316,7 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 	void check() {
 		CDOSessionProtocol protocol = connection.current();
 		if (protocol == null || ask(protocol) == null) {
+			retryLocks();
 			return;
 		}
 		RuntimeException broken = ask(protocol);
@@ -290,6 +334,94 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 		} finally {
 			reconnecting.unlock();
 		}
+	}
+
+	/** On the keeper's thread, after the documents heard that the connection is back. */
+	void tellLostLocks() {
+		if (isCaughtUp()) {
+			locks.tell();
+		}
+	}
+
+	private void retryLocks() {
+		if (!isConnected() || !isCaughtUp()) {
+			return;
+		}
+		catchingUp = Thread.currentThread();
+		try {
+			locks.retry();
+		} catch (RuntimeException e) {
+			// At the next check.
+		} finally {
+			catchingUp = null;
+		}
+	}
+
+	/**
+	 * CDO opens a session again under the ID it had. The server then takes the new session off its list when it notices
+	 * that the old connection is gone, and sends it no more changes; and after a restart, the ID may be another user's.
+	 * Asking for none gets a new one.
+	 */
+	@Override
+	public int getSessionID() {
+		return opening == Thread.currentThread() ? 0 : super.getSessionID();
+	}
+
+	/** Knows its own locks by the session's ID, which is another one on each connection. */
+	private static final class Transaction extends CDOTransactionImpl {
+		Transaction(CdoSession session, CDOBranch branch) {
+			super(session, branch);
+		}
+
+		void sessionChanged() {
+			if (getLockOwner() != null) {
+				adjustLockOwner();
+			}
+		}
+	}
+
+	/**
+	 * A transaction that learns its new owner would have the cache put it in the old one's place, for good: a server
+	 * that restarted could give the old session's ID to another user, whose locks would then count as this user's.
+	 */
+	@Override
+	public CDOLockStateCache getLockStateCache() {
+		return changingOwners == Thread.currentThread() ? KEEPS_OWNERS : super.getLockStateCache();
+	}
+
+	private static final CDOLockStateCache KEEPS_OWNERS = (CDOLockStateCache) Proxy.newProxyInstance(
+			CdoSession.class.getClassLoader(), new Class<?>[] { CDOLockStateCache.class }, (proxy, method, args) -> {
+				if ("remapOwner".equals(method.getName())) {
+					return null;
+				}
+				throw new UnsupportedOperationException(method.getName());
+			});
+
+	/** @return whether a lock belongs to this session, or did before it had to connect again */
+	boolean isMine(CDOLockOwner owner) {
+		return owner.getSessionID() == getSessionID() || !isCaughtUp() && locks.isFormer(owner.getSessionID());
+	}
+
+	@Override
+	protected InternalCDOTransaction createTransaction(CDOBranch branch) {
+		return new Transaction(this, branch);
+	}
+
+	/** @return whether the server took a commit of {@code transaction} that is still without its answer */
+	boolean isCommitTaken(InternalCDOTransaction transaction) {
+		return connection.isTaken(transaction);
+	}
+
+	/** A commit of {@code transaction} was answered, which released its locks unless it was told not to. */
+	void committed(InternalCDOTransaction transaction) {
+		if (transaction.options().isAutoReleaseLocksEnabled()) {
+			locks.forget(transaction);
+		}
+	}
+
+	/** The user releases the lock on {@code id}. */
+	void unlocking(CDOTransaction transaction, CDOID id) {
+		locks.forget((InternalCDOTransaction) transaction, id);
 	}
 
 	/**
@@ -413,6 +545,12 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 	/** The user gave up the changes of {@code transaction}: it no longer matters whether its last commit arrived. */
 	void forget(CDOTransaction transaction) {
 		connection.forget((InternalCDOTransaction) transaction);
+		locks.forget((InternalCDOTransaction) transaction);
+		if (!isConnected()) {
+			// Nor remember them again if the next attempt to connect fails.
+			getLockStateCache().removeOwner(transaction.getBranch(), transaction.getLockOwner(), null);
+			fireEvent(new CdoLostLocks.LocksEvent(this, (InternalCDOTransaction) transaction, Set.of(), List.of()));
+		}
 	}
 
 	/**

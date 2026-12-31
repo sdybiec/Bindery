@@ -81,6 +81,7 @@ final class CdoKeeper {
 		run(() -> {
 			session.bringUpToDate();
 			announce();
+			session.tellLostLocks();
 			plan();
 		});
 	}

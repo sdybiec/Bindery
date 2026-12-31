@@ -270,6 +270,26 @@ class EDocumentEditorOverlaysTest {
 	}
 
 	@Test
+	void spi11_theStatusLineSaysThatLocksAreLost() throws Exception {
+		EDocument document = sharedDocument("Hello");
+		List<String> notices = new ArrayList<>();
+		support.setStatusLine(notices::add);
+		support.setDocument(document);
+		String name = document.getDisplayName();
+
+		listeners.forEach(listener -> listener.locksLost(document, List.of(document.getRoot())));
+		listeners.forEach(
+				listener -> listener.locksLost(document, List.of(document.getRoot(), document.getRoot())));
+
+		assertEquals(List.of(
+				"You no longer have the lock on an element of " + name
+						+ ". Another user changed or locked it while the connection was lost.",
+				"You no longer have the lock on 2 elements of " + name
+						+ ". Another user changed or locked them while the connection was lost."),
+				notices);
+	}
+
+	@Test
 	void spi11_theStatusLineSaysThatAnotherUserDeletedTheDocument() throws Exception {
 		EDocument document = sharedDocument("Hello");
 		List<String> notices = new java.util.ArrayList<>();

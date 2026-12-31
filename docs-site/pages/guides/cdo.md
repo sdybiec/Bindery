@@ -53,6 +53,8 @@ If the connection drops while Save is committing, the server may already have th
 
 `isConnected()` tells whether the document has its connection, and listeners hear `connectionChanged` when it is lost and when it is back, with other users' changes brought in. The engine checks every 10 seconds that the server still answers; `CdoDocumentEngine.setCheckInterval(Duration)` changes that, and `Duration.ZERO` turns off both the check and connecting in the background. The engine never asks for a password by itself: if the server refuses the one it kept, the next Save asks.
 
+The server releases your locks when the connection drops. Once it is back, the engine takes them again, unless another user changed, deleted or locked the element meanwhile. Listeners hear `locksLost` with those elements, and generated editors say so on the status line. If the server hasn't noticed yet that the old connection is gone, it keeps the locks for it: they show as locked under your own name until the server lets go, and then the engine takes them.
+
 If another user deletes a document you have open, CDO empties it, and changes that weren't committed are lost. Listeners hear `deleted`, `CdoDocument.isDeleted()` is true, and the document stays open until you close it. Save, Save As... and Save On... fail with [EDOC-101](../reference/errors.md#edoc-101). Generated editors say so on the status line.
 
 ## Options

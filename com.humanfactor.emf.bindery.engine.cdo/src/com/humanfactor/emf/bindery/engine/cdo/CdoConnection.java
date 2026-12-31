@@ -267,6 +267,9 @@ final class CdoConnection extends DelegatingSessionProtocol {
 				} finally {
 					session.commitEnds();
 				}
+				if (answer.getRollbackMessage() == null) {
+					session.committed(context.getTransaction());
+				}
 				if (context.getCommitData().isEmpty()) {
 					session.catchUp(context.getTransaction()); // CDO only does so for a commit with changes, and waits
 				}
@@ -292,6 +295,10 @@ final class CdoConnection extends DelegatingSessionProtocol {
 			CommitTransactionResult answer = since.getCommitData().isEmpty() ? earlier.answer()
 					: earlier.answer(server().commitTransaction(since, monitor), context, since);
 			if (answer.getRollbackMessage() == null) {
+				if (since.getCommitData().isEmpty() && transaction.options().isAutoReleaseLocksEnabled()) {
+					// The commit released them, but the session may have taken them again since.
+					server().unlockObjects2(transaction, null, null, false);
+				}
 				forget(transaction);
 				behind = true;
 			}
@@ -332,7 +339,12 @@ final class CdoConnection extends DelegatingSessionProtocol {
 		return null;
 	}
 
-	/** @return whether a commit of {@code transaction} was sent and its answer hasn't come */
+	/** @return whether the server took a commit of {@code transaction} whose answer never came */
+	boolean isTaken(InternalCDOTransaction transaction) {
+		return taken(unanswered(transaction)) != null;
+	}
+
+	/** @return whether a commit of {@code transaction} was sent and its answer never came */
 	boolean isUnanswered(InternalCDOTransaction transaction) {
 		return !unanswered(transaction).isEmpty();
 	}

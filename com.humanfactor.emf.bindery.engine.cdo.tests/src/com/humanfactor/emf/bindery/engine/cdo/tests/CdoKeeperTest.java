@@ -290,8 +290,10 @@ class CdoKeeperTest {
 		assertEquals(List.of("Theirs"), Tracker.titles(doc.getRoot()));
 	}
 
-	/** Two documents saved on two threads while the connection drops again and again: nothing stalls or gets lost. */
-	/** Connections drop at any moment, also while the documents are still catching up after the last time. */
+	/**
+	 * Two documents saved on two threads while the connection drops at any moment, also while the documents are still
+	 * catching up after the last time: nothing stalls or gets lost.
+	 */
 	@Test
 	void edoc602_savesOnSeveralThreadsSurviveManyDrops() throws Exception {
 		EDocument second = engine.create(server.uri("repo/Second.tracker"), Tracker.newTracker("Second"), null, null);
@@ -362,6 +364,33 @@ class CdoKeeperTest {
 		}
 	}
 
+	/** The server notices a dead connection only after the user has a new one, which must not suffer from it. */
+	@Test
+	void on03_changesArriveAfterTheServerNoticesTheOldConnectionToo() throws Exception {
+		try (Relay relay = new Relay(server.listen())) {
+			CdoDocumentEngine remote = new CdoDocumentEngine(() -> engines,
+					(container, name) -> TCPUtil.getConnector(container, "localhost:" + relay.port()));
+			remote.setCheckInterval(Duration.ofMillis(300));
+			try {
+				EDocument mine = remote.open(doc.getURI(), as("sam"), null);
+				session(mine).options().setSignalTimeout(1000);
+				Runnable serverNotices = server.ending("repo", session(mine).getSessionID());
+				relay.swallow(true);
+				await(() -> !mine.isConnected(), "notices");
+				relay.swallow(false);
+				await(mine::isConnected, "connects again");
+
+				serverNotices.run();
+				set(doc, "Theirs");
+				doc.save(null, null);
+
+				await(() -> "Theirs".equals(mine.getRoot().eGet(Tracker.NAME)), "still hears of others' changes");
+			} finally {
+				remote.dispose();
+			}
+		}
+	}
+
 	@Test
 	void edoc602_closingEndsTheWatch() throws Exception {
 		AtomicInteger tries = new AtomicInteger();
@@ -389,7 +418,7 @@ class CdoKeeperTest {
 	}
 
 	/** Passes bytes between clients and a server's port, until told to swallow them. */
-	private static final class Relay implements Closeable {
+	static final class Relay implements Closeable {
 
 		private final ServerSocket accepting = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
 		private final List<Socket> sockets = new CopyOnWriteArrayList<>();

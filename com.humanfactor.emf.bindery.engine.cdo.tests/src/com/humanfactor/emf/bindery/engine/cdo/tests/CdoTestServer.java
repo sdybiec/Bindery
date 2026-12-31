@@ -383,6 +383,13 @@ final class CdoTestServer implements AutoCloseable {
 		}
 	}
 
+	/** @return ends the session that now has {@code id}, as the server does once it notices that nobody is there */
+	Runnable ending(String repository, int id) {
+		InternalSession session = ((InternalRepository) CDOServerUtil.getRepository(container, repository))
+				.getSessionManager().getSession(id);
+		return () -> LifecycleUtil.deactivate(session);
+	}
+
 	/** @return how many sessions the repository has open */
 	int sessions(String repository) {
 		return ((InternalRepository) CDOServerUtil.getRepository(container, repository)).getSessionManager()

@@ -1277,7 +1277,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			throw commitFailure(e, transaction);
 		}
 		if (session instanceof CdoSession s) {
-			s.catchUp();
+			s.catchUp(transaction);
 		}
 		if (transaction == view) {
 			stack().saveIsDone();
@@ -1376,7 +1376,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			transaction.rollback();
 		}
 		if (session instanceof CdoSession s) {
-			s.catchUp(); // with the commit whose answer was lost, if the server took it
+			s.catchUp(transaction); // with the commit whose answer was lost, if the server took it
 		}
 	}
 
@@ -1520,6 +1520,15 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		if (event instanceof CDOSessionInvalidationEvent invalidation && invalidation.getLocalTransaction() == null) {
 			lastCommitter = invalidation.getUserID();
 		}
+		if (event instanceof CdoKeeper.ConnectionEvent) {
+			fire(l -> l.connectionChanged(this));
+		}
+	}
+
+	/** Whether the document has its connection to the server (EDOC-602); an offline document needs none. */
+	@Override
+	public boolean isConnected() {
+		return !(session instanceof CdoSession s) || s.isConnected();
 	}
 
 	/** @return the CDO object of {@code element} in this document's view, or null */

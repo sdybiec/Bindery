@@ -47,9 +47,11 @@ The engine keeps one session per server, repository and user, and each open docu
 | Save As... | Copies the model, with its uncommitted changes, into a new resource in the same repository and commits it. The copies get new object IDs. Another repository's URI fails with EDOC-102: use Save On... |
 | Close | Save commits and Discard rolls back, releasing the document's locks either way; then the transaction closes |
 
-A commit that conflicts with one another user made first is refused with EDOC-701, and the transaction keeps its changes. If the connection drops, the document keeps its changes; Save fails with EDOC-602 until the server can be reached again, and Save On... a local file keeps the edits.
+A commit that conflicts with one another user made first is refused with EDOC-701, and the transaction keeps its changes. If the connection drops, the document keeps its changes and the engine connects again in the background; Save fails with EDOC-602 until the server can be reached again, and Save On... a local file keeps the edits.
 
 If the connection drops while Save is committing, the server may already have the commit. Save asks before it sends anything again, so nothing is committed twice, and your own commit isn't reported as a conflict. After an EDOC-602, just save again: the document counts as unsaved until a Save or Rollback has settled it.
+
+`isConnected()` tells whether the document has its connection, and listeners hear `connectionChanged` when it is lost and when it is back, with other users' changes brought in. The engine checks every 10 seconds that the server still answers; `CdoDocumentEngine.setCheckInterval(Duration)` changes that, and `Duration.ZERO` turns off both the check and connecting in the background. The engine never asks for a password by itself: if the server refuses the one it kept, the next Save asks.
 
 If another user deletes a document you have open, CDO empties it, and changes that weren't committed are lost. Listeners hear `deleted`, `CdoDocument.isDeleted()` is true, and the document stays open until you close it. Save, Save As... and Save On... fail with [EDOC-101](../reference/errors.md#edoc-101). Generated editors say so on the status line.
 
@@ -115,7 +117,7 @@ Locks, history, branches and server queries belong to the online mode: `getLocks
 
 `com.humanfactor.emf.bindery.ui` puts Commit in the File menu and the Bindery toolbar for an open CDO document that isn't read-only, and Update and Sync too for an offline one: see [Commands in the Eclipse UI](sharing-and-conflicts.md#commands-in-the-eclipse-ui). `com.humanfactor.emf.bindery.engine.cdo.ui` adds Rollback after Commit; it asks before discarding the changes. A commit refused with EDOC-701 that left elements in conflict offers Resolve....
 
-The editor tab shows the CDO engine icon with the Locked by you and Locked by someone else overlays. An offline document has no locks; its tab shows Pending commit while the local copy holds changes the server hasn't received, Out of date while the server has commits the local copy hasn't taken, and Conflict until an Update's conflicts are resolved.
+The editor tab shows the CDO engine icon with the Locked by you, Locked by someone else and Disconnected overlays. An offline document has no locks; its tab shows Pending commit while the local copy holds changes the server hasn't received, Out of date while the server has commits the local copy hasn't taken, and Conflict until an Update's conflicts are resolved.
 
 ## Errors you may see
 

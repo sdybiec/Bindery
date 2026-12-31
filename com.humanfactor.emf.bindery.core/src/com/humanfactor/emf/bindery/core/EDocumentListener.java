@@ -70,4 +70,12 @@ public interface EDocumentListener {
 	 */
 	default void deleted(EDocument document) {
 	}
+
+	/**
+	 * After a shared engine whose documents need their server, such as CDO's, lost the connection to it, or connected
+	 * again and brought in what other users changed meanwhile: {@link EDocument#isConnected()} says which. An editor
+	 * redraws its Disconnected overlay (04-icons.md) when it hears this.
+	 */
+	default void connectionChanged(EDocument document) {
+	}
 }

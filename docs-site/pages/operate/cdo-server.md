@@ -88,10 +88,15 @@ A server that creates its repositories in code calls `CdoKeyCheck.install(reposi
 ## Connections
 
 A server that can't be reached fails with [EDOC-601](../reference/errors.md#edoc-601). When a connection drops,
-open documents keep their uncommitted changes. The next call that needs the server connects again once, signs in
-again and reopens the transactions; if the server still can't be reached, it fails at once with
+open documents keep their uncommitted changes, and each client connects again in the background, signs in with the
+password it kept and reopens the transactions. Attempts start within a second and slow down to one every 30 seconds,
+at random moments, so a restarted server isn't met by every client at once. A Save before that fails with
 [EDOC-602](../reference/errors.md#edoc-602), and the user can retry or save a local copy with Save On.... Restarting
 the server therefore doesn't lose users' uncommitted work, as long as their applications stay open.
+
+Each client also sends its session's server a small request every 10 seconds, and connects again if two in a row get no
+answer or the server has ended the session. The traffic keeps idle connections open through firewalls.
+`CdoDocumentEngine.setCheckInterval` changes the interval ([Configuration](configuration.md)).
 
 Sessions receive other users' commits as they happen (CDO passive updates), so documents stay current without
 polling (ON-03).

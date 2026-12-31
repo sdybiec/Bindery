@@ -11,12 +11,14 @@ package com.humanfactor.emf.bindery.engine.cdo;
 
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 import org.eclipse.emf.cdo.common.CDOCommonSession.Options.PassiveUpdateMode;
@@ -85,6 +87,9 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		IConnector connect(IManagedContainer container, String server);
 	}
 
+	/** How often the engine checks that each server still answers, unless {@link #setCheckInterval} says otherwise. */
+	public static final Duration DEFAULT_CHECK_INTERVAL = Duration.ofSeconds(10);
+
 	/** Net4j's TCP transport; {@code TCPUtil} takes {@code host[:port]} and uses CDO's port 2036 by default. */
 	public static final Connector TCP = (container, server) -> TCPUtil.getConnector(container, server);
 
@@ -111,7 +116,8 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	private final Map<URI, CdoDocument> openDocuments = new HashMap<>();
 	private final Set<URI> repositories = new LinkedHashSet<>();
 	/** The user name last used on each server (SH-07), to offer when it asks again. */
-	private final Map<String, String> lastUsers = new HashMap<>();
+	private volatile Duration checkInterval = DEFAULT_CHECK_INTERVAL;
+	private final Map<String, String> lastUsers = new ConcurrentHashMap<>();
 	/** The credential provider New or Open last gave, for the namespace, whose calls take no options. */
 	private EDocumentCredentialProvider lastProvider;
 	private final CdoNamespace namespace = new CdoNamespace(this);
@@ -186,6 +192,26 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 			throw new IllegalArgumentException("Not a CDO address: " + uri);
 		}
 		repositories.add(new CdoAddress(address.server(), address.repository(), List.of()).toURI());
+	}
+
+	/**
+	 * Sets how often the engine checks that each server still answers (02-engines.md, CDO engine, Watching the
+	 * connection); {@link #DEFAULT_CHECK_INTERVAL} at first. {@link Duration#ZERO} turns that off, and connecting again
+	 * in the background too: then only a call that needs the server connects again.
+	 */
+	public synchronized void setCheckInterval(Duration interval) {
+		if (interval == null || interval.isNegative()) {
+			throw new IllegalArgumentException("Not an interval: " + interval);
+		}
+		checkInterval = interval;
+		for (Session session : sessions.values()) {
+			((CdoSession) session.cdo).connectionChanged();
+		}
+	}
+
+	/** @return how often the engine checks that each server still answers */
+	public Duration getCheckInterval() {
+		return checkInterval;
 	}
 
 	synchronized List<URI> repositories() {
@@ -581,9 +607,11 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	private CDONet4jSession openSession(CdoAddress address, EDocumentCredentialProvider provider)
 			throws EDocumentException {
 		URI uri = address.toURI();
+		// Not fetched when connecting again: another thread may hold the engine while it waits for that.
+		IManagedContainer net4jContainer = container();
 		IConnector net4j;
 		try {
-			net4j = connector.connect(container(), address.server());
+			net4j = connector.connect(net4jContainer, address.server());
 		} catch (RuntimeException e) {
 			// Whatever the transport says, failing to connect is failing to reach the server, unless it timed out.
 			EDocumentException failure = failure(e, uri, address.server());
@@ -600,7 +628,7 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 					address.server(), lastUser(address.server()), reason));
 			// The session outlives a dropped connection and connects again when next needed (EDOC-602).
 			CDONet4jSessionConfiguration configuration = CdoSession
-					.configuration(container(), () -> connector.connect(container(), address.server()), asker::forget);
+					.configuration(net4jContainer, () -> connector.connect(net4jContainer, address.server()), asker);
 			configuration.setConnector(net4j);
 			configuration.setRepositoryName(address.repository());
 			configuration.setCredentialsProvider(asker);
@@ -618,6 +646,7 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 				}
 				asker.keeps = true;
 				asker.signedIn = true;
+				((CdoSession) session).keep(() -> checkInterval);
 				return session;
 			} catch (RuntimeException e) {
 				if (asker.given != null && isSignInFailure(e)) {
@@ -638,16 +667,16 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		}
 	}
 
-	private synchronized String lastUser(String server) {
+	private String lastUser(String server) {
 		return lastUsers.get(server);
 	}
 
-	private synchronized void rememberUser(String server, String user) {
+	private void rememberUser(String server, String user) {
 		lastUsers.put(server, user);
 	}
 
 	/** Answers CDO's sign-in challenge with the credential provider (SH-07). */
-	private static final class Asker implements IPasswordCredentialsProvider {
+	private static final class Asker implements IPasswordCredentialsProvider, CdoSession.SignIn {
 		private final EDocumentCredentialProvider provider;
 		private final EDocumentCredentialProvider.Request request;
 		/** The request for signing in again after the connection dropped (EDOC-602), with the last user name. */
@@ -672,8 +701,17 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 			kept = new EDocumentCredentialProvider.Credentials(credentials.getUserName(), credentials.getSecret());
 		}
 
+		/** Whether the session connects again by itself, when the user must not be asked. */
+		private volatile boolean quiet;
+
+		@Override
+		public void quietly(boolean quietly) {
+			quiet = quietly;
+		}
+
 		/** The server refused what was kept, so the next reconnect asks. */
-		synchronized void forget() {
+		@Override
+		public synchronized void refused() {
 			if (kept != null) {
 				kept.clear();
 				kept = null;
@@ -695,6 +733,9 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 				IPasswordCredentials same = kept();
 				if (same != null) {
 					return same;
+				}
+				if (quiet) {
+					return null; // the next call that needs the server asks
 				}
 				// The kept password was refused, or this is an offline copy's session, whose password CDO keeps.
 				EDocumentCredentialProvider.Credentials answer = provider == null ? null : provider.ask(again.get());

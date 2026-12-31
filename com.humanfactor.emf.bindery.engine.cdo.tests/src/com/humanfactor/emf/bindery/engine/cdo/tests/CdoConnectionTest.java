@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +59,7 @@ class CdoConnectionTest {
 		server = new CdoTestServer("repo");
 		engines = new EDocumentEngines();
 		engine = CdoTestServer.engine(engines);
+		engine.setCheckInterval(Duration.ZERO); // only calls connect again; CdoKeeperTest is about the rest
 		other = new CdoDocumentEngine(() -> engines, CdoTestServer.JVM);
 		engines.register(new XmiDocumentEngine(() -> engines), "file");
 		uri = server.uri("repo/Orders.tracker");
@@ -228,5 +230,17 @@ class CdoConnectionTest {
 		server.reconnect();
 		EDocument again = engine.open(uri, null, null);
 		assertEquals("Orders", again.getRoot().eGet(Tracker.NAME));
+	}
+
+	@Test
+	void sh03_closeEndsTheSessionOnTheServer() throws Exception {
+		server.reconnect();
+		doc.save(null, null);
+		assertEquals(1, server.sessions("repo"));
+
+		doc.close(EDocument.UnsavedChanges.DISCARD, null, null);
+
+		Thread.sleep(500);
+		assertEquals(0, server.sessions("repo"));
 	}
 }

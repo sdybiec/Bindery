@@ -59,7 +59,7 @@ Open a CDO resource in a server transaction. Each open document has its own tran
 - **Commit / Save:** Both commit to the server. An optimistic conflict (EDOC-701) refuses the commit but keeps changes open; resolve where offered, or refresh and reapply.
 - **Rollback:** Discards the entire uncommitted transaction after confirmation. The editor cannot undo it.
 - **Locks, queries and history:** Applications can expose explicit element write locks, server-side OCL queries, and audit and branch features where the repository supports them (ON-05, ON-06, ON-10). Locks are not taken automatically; Save, Rollback and Close release them.
-- **Lost connection:** Loaded objects and existing changes remain in the transaction. Retry after reconnecting, or Save On... to XMI if the model is reachable; a disconnected save to CDO fails (EDOC-602).
+- **Lost connection:** The editor tab shows the Disconnected overlay and the status line says so. Loaded objects and existing changes remain in the transaction, and Bindery connects again by itself. Save once it is back, or Save On... to XMI if the model is reachable; a disconnected save to CDO fails (EDOC-602).
 
 ### Offline CDO: local repository copy
 

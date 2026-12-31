@@ -17,12 +17,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.cdo.common.util.TransportException;
 import org.eclipse.emf.cdo.net4j.CDONet4jSession;
 import org.eclipse.emf.cdo.util.CDOUtil;
 import org.eclipse.emf.ecore.EObject;
@@ -70,6 +72,7 @@ class CdoLostAnswerTest {
 				run.run();
 			}
 		});
+		engine.setCheckInterval(Duration.ZERO); // only calls connect again; CdoKeeperTest is about the rest
 		other = new CdoDocumentEngine(() -> engines, CdoTestServer.JVM);
 		uri = server.uri("repo/Orders.tracker");
 		doc = engine.create(uri, Tracker.newTracker("Orders", titles), as("sam"), null);
@@ -363,6 +366,51 @@ class CdoLostAnswerTest {
 
 		// Not by counting commits: the server doesn't tell its handlers of one that took too long.
 		assertServerHasTheEdits();
+	}
+
+	/**
+	 * Save gives up, and the engine connects again by itself while the server is still busy with the commit, so that
+	 * the server announces it to the new session.
+	 */
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void on02_aCommitTakenWhileConnectingInTheBackgroundIsNotAnotherUsers(boolean history) throws Exception {
+		open(history, "One", "Two", "Three");
+		edit();
+		server.cutAtNextCommit("repo", "sam", Cut.DURING);
+		connecting.set(() -> {
+			throw new TransportException("Not yet");
+		});
+		assertThrows(EDocumentException.class, () -> doc.save(null, null));
+
+		engine.setCheckInterval(Duration.ofMillis(200));
+		for (int i = 0; i < 1000 && !doc.isConnected(); i++) {
+			Thread.sleep(10);
+		}
+		assertTrue(doc.isConnected());
+		Thread.sleep(500);
+
+		assertFalse(((CdoDocument) doc).hasConflicts(), "the user's own commit");
+		assertTrue(doc.isSaveNeeded());
+		doc.save(null, null);
+		assertServerHasTheEdits();
+	}
+
+	/** Two Saves get no answer, with an edit between them, and it is the first that the server takes in the end. */
+	@Test
+	void on02_theFirstOfTwoCommitsArrivesLate() throws Exception {
+		open(false, "One", "Two", "Three");
+		edit();
+		server.cutAtNextCommit("repo", "sam", Cut.LATE);
+		assertThrows(EDocumentException.class, () -> doc.save(null, null));
+		CdoDocumentEngineTest.set(doc, doc.getRoot(), Tracker.NAME, "Edited again");
+		assertThrows(EDocumentException.class, () -> doc.save(null, null));
+
+		server.takeLate();
+		doc.save(null, null);
+
+		assertFalse(doc.isSaveNeeded());
+		assertEquals("Edited again", other.open(uri, as("ann"), null).getRoot().eGet(Tracker.NAME));
 	}
 
 	/** The server takes the commit, then ends the user's session instead of answering; the connection holds. */

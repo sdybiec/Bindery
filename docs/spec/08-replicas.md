@@ -28,7 +28,7 @@ In this page a replica is always this copy in memory. It is not a second server 
 
 ## What the engines offer
 
-Checked against EMFStore 2.7.0 and Vellum 1.8.0, whose follower was written for this. Bindery uses EMFStore 2.13.1; its replicas need 2.10.0 or later. Since 2.8.0 its replicas can also keep a second copy of the model, so that readers and updates don't wait for each other, and since 2.9.0 an application can say which metamodel versions they accept.
+Checked against EMFStore 2.7.0 and Vellum 1.8.0, whose follower was written for this. Bindery uses EMFStore 2.13.2; its replicas need 2.10.0 or later. Since 2.8.0 its replicas can also keep a second copy of the model, so that readers and updates don't wait for each other, and since 2.9.0 an application can say which metamodel versions they accept.
 
 | | EMFStore | Vellum |
 | --- | --- | --- |
@@ -190,8 +190,8 @@ An application that needs the other document opens it itself.
 
 A replica takes a document only at the metamodel version the application has. Upgrading in memory, as read-only documents do, would mean upgrading every change as well, which none of the engines does.
 
-- **At `open`:** an older document fails with EDOC-202, a newer one with EDOC-204, and an unknown metamodel with EDOC-201. No warning handler is asked, because no answer would help. The operator upgrades the project on the server, or the application is updated.
-- **While running:** when an operator upgrades the project, the replica keeps the last version it understood and reports the problem. Readers never see elements of another metamodel version, even if the application has it installed. The updated application then opens a new replica. A folder saved under the older version isn't used; the model is loaded from the server.
+- **At `open`:** if the model comes from the server, an older document fails with EDOC-202, a newer one with EDOC-204, and an unknown metamodel with EDOC-201. No warning handler is asked, because no answer would help. The operator upgrades the project on the server, or the application is updated.
+- **While running:** when an operator upgrades the project, the replica keeps the last version it understood and reports the problem. Readers never see elements of another metamodel version, even if the application has it installed. The updated application then opens a new replica. On Vellum, a folder saved under the older version isn't used; the model is loaded from the server. On EMFStore it is upgraded, if the application has the fork's migrator (`org.eclipse.emf.emfstore.migration.cambium`), since 2.13.2. The replica then opens with it even before the server is upgraded, and has EDOC-202 as its problem from when it asks the server until the server is upgraded. Without the migrator it is as on Vellum.
 - **What the engine can compare** is what the application's upgraders know (SPI-05). An application without upgraders has nothing to compare with: any metamodel version it has installed is accepted, and one it doesn't have is EDOC-201.
 
 ## Cost

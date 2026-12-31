@@ -537,7 +537,8 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	/** True while the transaction holds uncommitted changes. Never true for a read-only document. */
 	@Override
 	public boolean isSaveNeeded() {
-		return open && !readOnly && (((CDOTransaction) view).isDirty() || stack().isSaveNeeded());
+		return open && !readOnly && (((CDOTransaction) view).isDirty() || stack().isSaveNeeded()
+				|| isUnanswered(view)); // even if every change was undone: the server may have them
 	}
 
 	@Override
@@ -1268,10 +1269,15 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		try {
 			transaction.commit();
 		} catch (CommitException | RuntimeException e) {
-			for (CDOResourceNode node : stored) {
-				EcoreUtil.remove(node);
+			if (!isUnanswered(transaction)) { // or the server may have them
+				for (CDOResourceNode node : stored) {
+					EcoreUtil.remove(node);
+				}
 			}
 			throw commitFailure(e, transaction);
+		}
+		if (session instanceof CdoSession s) {
+			s.catchUp();
 		}
 		if (transaction == view) {
 			stack().saveIsDone();
@@ -1355,6 +1361,9 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	 * old session's locks, so the rollback doesn't ask it to, and works without the server.
 	 */
 	private void rollbackTransaction(CDOTransaction transaction) {
+		if (session instanceof CdoSession s) {
+			s.forget(transaction);
+		}
 		if (session instanceof CdoSession s && !s.isConnected()) {
 			boolean release = transaction.options().isAutoReleaseLocksEnabled();
 			transaction.options().setAutoReleaseLocksEnabled(false);
@@ -1366,6 +1375,14 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		} else {
 			transaction.rollback();
 		}
+		if (session instanceof CdoSession s) {
+			s.catchUp(); // with the commit whose answer was lost, if the server took it
+		}
+	}
+
+	/** @return whether the last commit's answer was lost, and the server may have it (EDOC-602) */
+	private boolean isUnanswered(CDOView transaction) {
+		return session instanceof CdoSession s && transaction instanceof CDOTransaction t && s.isUnanswered(t);
 	}
 
 	private EDocumentException commitFailure(Exception e, CDOTransaction transaction) {
@@ -1387,7 +1404,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 					// The deletion arrived after Save looked for it.
 					return engine.diagnostic(EDocumentError.NOT_FOUND, uri).cause(e).toException();
 				}
-				String user = lastCommitter;
+				String user = isUnanswered(transaction) ? session.getUserID() : lastCommitter;
 				return engine.diagnostic(EDocumentError.COMMIT_REFUSED, uri)
 						.value("user", user == null || user.isEmpty() ? "another user" : user).cause(e).toException();
 			}

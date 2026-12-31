@@ -9,25 +9,21 @@
  */
 package com.humanfactor.emf.bindery.engine.cdo;
 
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Proxy;
 import java.util.function.Supplier;
 
+import org.eclipse.emf.cdo.common.util.TransportException;
 import org.eclipse.emf.cdo.internal.net4j.CDONet4jSessionConfigurationImpl;
 import org.eclipse.emf.cdo.internal.net4j.RecoveringCDOSessionImpl;
-import org.eclipse.emf.cdo.session.CDOSession;
 import org.eclipse.emf.cdo.net4j.CDOSessionRecoveryException;
+import org.eclipse.emf.cdo.transaction.CDOTransaction;
 import org.eclipse.emf.spi.cdo.CDOSessionProtocol;
+import org.eclipse.emf.spi.cdo.InternalCDOTransaction;
 import org.eclipse.net4j.channel.ChannelException;
 import org.eclipse.net4j.connector.ConnectorException;
 import org.eclipse.net4j.connector.IConnector;
-import org.eclipse.emf.cdo.common.util.TransportException;
 import org.eclipse.net4j.util.container.IManagedContainer;
 import org.eclipse.net4j.util.io.IORuntimeException;
 import org.eclipse.net4j.util.lifecycle.LifecycleException;
-import org.eclipse.net4j.util.lifecycle.LifecycleState;
-import org.eclipse.net4j.util.lifecycle.ILifecycle;
-import org.eclipse.net4j.util.lifecycle.LifecycleEventAdapter;
 import org.eclipse.net4j.util.lifecycle.LifecycleUtil;
 
 /**
@@ -55,19 +51,11 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 
 	private final Supplier<IConnector> connect;
 	private final Runnable signInRefused;
-	private volatile boolean connected = true;
-	/**
-	 * Guards {@link #current} and what the session talks to. A lost connection is noticed by the transport's thread and
-	 * by the call that waited for it, at the same moment: without this, the one could close what the other just made.
-	 */
-	private final Object protocolLock = new Object();
-	/** The protocol of the current connection. */
-	private CDOSessionProtocol current;
+	private CdoConnection connection;
 
 	private CdoSession(Supplier<IConnector> connect, Runnable signInRefused) {
 		this.connect = connect;
 		this.signInRefused = signInRefused;
-		setExceptionHandler(this::handle);
 	}
 
 	/**
@@ -83,8 +71,6 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 			public CdoSession createSession() {
 				CdoSession session = new CdoSession(connect, signInRefused);
 				session.setContainer(container);
-				// The configuration hands its handler to the session it configures; give it the session's own.
-				super.setExceptionHandler(session.getExceptionHandler());
 				return session;
 			}
 		};
@@ -92,108 +78,61 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 
 	/** @return whether the session's connection is up, as far as the session last heard */
 	boolean isConnected() {
-		return connected;
+		return connection != null && connection.isConnected();
 	}
 
-	@Override
-	protected void sessionProtocolDeactivated() {
-		if (!isActive()) {
-			return;
-		}
-		// Not on the transport's thread: the next call that needs the server reconnects (handle). Until then the
-		// session talks to a protocol that fails every call as a lost transport, so each one reaches the handler.
-		synchronized (protocolLock) {
-			connected = false;
-			setSessionProtocol(disconnected());
-		}
-	}
-
-	/**
-	 * Watches the connection a reconnect made. CDO's own listener stays with the first one, so without this the
-	 * session wouldn't notice when a later connection is lost, and would never connect again.
-	 */
+	/** CDO calls this with the protocol of each connection it makes; the session itself talks to one that stays. */
 	@Override
 	public void setSessionProtocol(CDOSessionProtocol protocol) {
-		synchronized (protocolLock) {
-			current = protocol;
-			if (!connected && protocol instanceof ILifecycle lifecycle && !Proxy.isProxyClass(protocol.getClass())) {
-				lifecycle.addListener(new LifecycleEventAdapter() {
-					@Override
-					protected void onDeactivated(ILifecycle lost) {
-						synchronized (protocolLock) {
-							if (current == lost) {
-								sessionProtocolDeactivated();
-							}
-						}
-					}
-				});
-			}
-			super.setSessionProtocol(protocol);
+		if (connection == null) {
+			connection = new CdoConnection(this);
+			super.setSessionProtocol(connection);
 		}
-	}
-
-	/** @return a session protocol that answers every call that needs the server with a lost transport */
-	private CDOSessionProtocol disconnected() {
-		InvocationHandler handler = (proxy, method, args) -> switch (method.getName()) {
-		case "getSession" -> this;
-		case "isActive" -> Boolean.TRUE;
-		case "getLifecycleState" -> LifecycleState.ACTIVE;
-		// The server forgot the old session's views and subscriptions with it: closing them needs no reconnect.
-		case "activate", "deactivate", "addListener", "removeListener", "closeView", "disablePassiveUpdate",
-				"unsubscribeRemoteSessions" -> method.getReturnType() == boolean.class ? Boolean.FALSE : null;
-		case "hashCode" -> System.identityHashCode(proxy);
-		case "equals" -> proxy == args[0];
-		case "toString" -> "Disconnected session protocol";
-		default -> throw new TransportException("The connection to the server was lost");
-		};
-		return (CDOSessionProtocol) Proxy.newProxyInstance(CdoSession.class.getClassLoader(),
-				new Class<?>[] { CDOSessionProtocol.class }, handler);
+		connection.setDelegate(protocol);
 	}
 
 	/** Reconnects once when a call fails for want of a connection; otherwise lets the failure through. */
-	private void handle(CDOSession session, int attempt, Exception exception) throws Exception {
-		if (attempt > 1 || connected && !isTransportFailure(exception)) {
+	void handle(int attempt, Exception exception) throws Exception {
+		if (attempt > 1 || isConnected() && !isTransportFailure(exception)) {
 			throw exception;
 		}
-		connected = false;
+		connection.drop();
 		try {
 			recover();
 		} catch (RuntimeException e) {
-			dropConnection();
+			connection.drop();
 			if (CdoDocumentEngine.isSignInFailure(e)) {
 				signInRefused.run();
 			}
 			throw new ConnectionLostException(e);
 		}
-		connected = true;
-	}
-
-	/**
-	 * Lets go of the connection of a reconnect that failed. CDO keeps the one it made even if the server refused the
-	 * sign-in: with no session behind it, the next call would wait for an answer until it times out. It is closed in the
-	 * background, because Net4j takes 10 seconds to close a connection on which the server refused something.
-	 */
-	private void dropConnection() {
-		CDOSessionProtocol failed;
-		synchronized (protocolLock) {
-			failed = current;
-			if (!isActive() || Proxy.isProxyClass(failed.getClass())) {
-				return;
-			}
-			super.setSessionProtocol(null); // or CDO would close it here, and wait
-			sessionProtocolDeactivated();
-		}
-		Thread closer = new Thread(() -> LifecycleUtil.deactivate(failed), "Close failed CDO connection");
-		closer.setDaemon(true);
-		closer.start();
 	}
 
 	/** @return whether {@code exception} says the connection is gone, rather than the server refusing the call */
-	private boolean isTransportFailure(Exception exception) {
-		CDOSessionProtocol protocol = getSessionProtocol();
+	static boolean isTransportFailure(Throwable exception) {
 		return exception instanceof TransportException || exception instanceof ChannelException
 				|| exception instanceof ConnectorException || exception instanceof IORuntimeException
-				|| exception instanceof LifecycleException || protocol != null && !LifecycleUtil.isActive(protocol);
+				|| exception instanceof LifecycleException;
+	}
+
+	/**
+	 * @return whether the last commit of {@code transaction} was sent and its answer hasn't come, so that the server
+	 *         may have it
+	 */
+	boolean isUnanswered(CDOTransaction transaction) {
+		return connection.isUnanswered((InternalCDOTransaction) transaction);
+	}
+
+	/** The user gave up the changes of {@code transaction}: it no longer matters whether its last commit arrived. */
+	void forget(CDOTransaction transaction) {
+		connection.forget((InternalCDOTransaction) transaction);
+	}
+
+	/** Brings in the changes that a reconnect held back while a commit was without its answer. */
+	void catchUp() {
+		if (isConnected() && connection.takeBehind()) {
+			refresh(options().isPassiveUpdateEnabled());
+		}
 	}
 
 	@Override

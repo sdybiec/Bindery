@@ -12,9 +12,15 @@ package com.humanfactor.emf.bindery.engine.cdo.tests;
 import org.eclipse.emf.cdo.server.ocl.OCLQueryHandler;
 import org.eclipse.emf.cdo.spi.server.InternalRepository;
 import java.util.Collections;
+import java.lang.reflect.Field;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.emf.cdo.server.CDOServerUtil;
@@ -26,6 +32,8 @@ import org.eclipse.emf.cdo.common.security.CDOPermission;
 import org.eclipse.emf.cdo.server.IPermissionManager;
 import org.eclipse.emf.cdo.server.IRepository;
 import org.eclipse.emf.cdo.server.ISession;
+import org.eclipse.emf.cdo.server.ITransaction;
+import org.eclipse.emf.cdo.server.IStoreAccessor;
 import org.eclipse.emf.cdo.server.mem.MEMStoreUtil;
 import org.eclipse.emf.cdo.server.net4j.CDONet4jServerUtil;
 import org.eclipse.emf.cdo.spi.server.InternalSession;
@@ -33,9 +41,14 @@ import org.eclipse.emf.cdo.spi.server.InternalSessionManager;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.net4j.Net4jUtil;
 import org.eclipse.net4j.jvm.JVMUtil;
+import org.eclipse.net4j.channel.IChannel;
+import org.eclipse.net4j.protocol.IProtocol;
+import org.eclipse.net4j.signal.SignalProtocol;
+import org.eclipse.net4j.util.concurrent.ConcurrencyUtil;
 import org.eclipse.net4j.util.container.ContainerUtil;
 import org.eclipse.net4j.util.container.IManagedContainer;
 import org.eclipse.net4j.util.lifecycle.LifecycleUtil;
+import org.eclipse.net4j.util.om.monitor.OMMonitor;
 import org.eclipse.net4j.util.security.UserManager;
 import org.eclipse.net4j.util.security.UserManagerAuthenticator;
 
@@ -63,6 +76,7 @@ final class CdoTestServer implements AutoCloseable {
 
 	final String name = "server" + COUNT.incrementAndGet();
 	private final IManagedContainer container = ContainerUtil.createContainer();
+	private volatile CountDownLatch back;
 
 	/**
 	 * @param users        user names and passwords the server accepts, or empty for no sign-in
@@ -203,6 +217,116 @@ final class CdoTestServer implements AutoCloseable {
 		});
 	}
 
+	/** When the connection is lost, for the server's side of a commit. */
+	enum Cut {
+		/** Before the server takes the commit, which it then doesn't. */
+		BEFORE,
+		/** After it, and before its answer leaves. */
+		AFTER,
+		/** While the server is still busy with the commit, which it takes once the user has connected again. */
+		DURING
+	}
+
+	/**
+	 * Cuts the connections to the server as it handles the next commit of {@code user}. New ones are accepted soon: see
+	 * {@link #awaitBack}.
+	 */
+	void cutAtNextCommit(String repository, String user, Cut when) {
+		InternalRepository repo = (InternalRepository) CDOServerUtil.getRepository(container, repository);
+		repo.addHandler(new IRepository.WriteAccessHandler() {
+			@Override
+			public void handleTransactionBeforeCommitting(ITransaction transaction,
+					IStoreAccessor.CommitContext commit, OMMonitor monitor) {
+				if (when != Cut.AFTER && user.equals(commit.getUserID())) {
+					cut(transaction.getSession());
+					if (when == Cut.BEFORE) {
+						throw new IllegalStateException("Cut before the commit");
+					}
+					while (Stream.of(repo.getSessionManager().getSessions())
+							.noneMatch(s -> s != transaction.getSession() && user.equals(s.getUserID()))) {
+						ConcurrencyUtil.sleep(1);
+					}
+					ConcurrencyUtil.sleep(500); // so that the user asks for the commit, and sends it again
+				}
+			}
+
+			@Override
+			public void handleTransactionAfterCommitted(ITransaction transaction,
+					IStoreAccessor.CommitContext commit, OMMonitor monitor) {
+				if (when == Cut.AFTER && user.equals(commit.getUserID())) {
+					cut(transaction.getSession());
+				}
+			}
+
+			private void cut(ISession session) {
+				repo.removeHandler(this);
+				CountDownLatch cut = new CountDownLatch(1);
+				back = cut;
+				IChannel channel = ((IProtocol<?>) session.getProtocol()).getChannel();
+				if (when == Cut.DURING) {
+					waitForRunningCalls(false); // or nobody could connect before this commit is over
+				}
+				// Elsewhere: closing the connection waits for the calls on it, this one included. Once its channel is
+				// closed, the answer can't leave.
+				new Thread(() -> {
+					disconnect();
+					reconnect();
+					waitForRunningCalls(true);
+					cut.countDown();
+				}, "Cut connection").start();
+				while (LifecycleUtil.isActive(channel)) {
+					ConcurrencyUtil.sleep(1);
+				}
+			}
+		});
+	}
+
+	/**
+	 * Net4j gives calls that are running up to 10 seconds to end before it closes their connection.
+	 *
+	 * @param wait {@code false} to skip that, with the switch Net4j has for its own tests
+	 */
+	private static void waitForRunningCalls(boolean wait) {
+		try {
+			Field testing = SignalProtocol.class.getDeclaredField("testing");
+			testing.setAccessible(true);
+			testing.setBoolean(null, !wait);
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError(e);
+		}
+	}
+
+	/** Waits until the server accepts connections again after {@link #cutAtNextCommit}, if it cut one. */
+	void awaitBack() {
+		CountDownLatch cut = back;
+		try {
+			if (cut != null && !cut.await(30, TimeUnit.SECONDS)) {
+				throw new AssertionError("The server is not back");
+			}
+		} catch (InterruptedException e) {
+			throw new AssertionError(e);
+		}
+	}
+
+	/** @return the users who commit to the repository from now on, one entry for each commit, in order */
+	List<String> commits(String repository) {
+		List<String> users = new CopyOnWriteArrayList<>();
+		CDOServerUtil.getRepository(container, repository).addHandler(new IRepository.WriteAccessHandler() {
+			@Override
+			public void handleTransactionBeforeCommitting(ITransaction transaction,
+					IStoreAccessor.CommitContext commit, OMMonitor monitor) {
+				// Only those that succeed count.
+			}
+
+			@Override
+			public void handleTransactionAfterCommitted(ITransaction transaction,
+					IStoreAccessor.CommitContext commit, OMMonitor monitor) {
+				users.add(commit.getUserID());
+			}
+		});
+		return users;
+	}
+
 	/** Lets {@code user} read the repository and change nothing in it. */
 	void allowOnlyReading(String repository, String user) {
 		((InternalRepository) CDOServerUtil.getRepository(container, repository)).getSessionManager()
@@ -230,6 +354,27 @@ final class CdoTestServer implements AutoCloseable {
 	/** Drops every client's connection and accepts no new ones, keeping the repositories (EDOC-602). */
 	void disconnect() {
 		LifecycleUtil.deactivate(JVMUtil.getAcceptor(container, name));
+	}
+
+	/** Lets the server take {@code millis} longer for the next commit of {@code user}; the connection stays up. */
+	void delayNextCommit(String repository, String user, long millis) {
+		InternalRepository repo = (InternalRepository) CDOServerUtil.getRepository(container, repository);
+		repo.addHandler(new IRepository.WriteAccessHandler() {
+			@Override
+			public void handleTransactionBeforeCommitting(ITransaction transaction,
+					IStoreAccessor.CommitContext commit, OMMonitor monitor) {
+				if (user.equals(commit.getUserID())) {
+					repo.removeHandler(this);
+					ConcurrencyUtil.sleep(millis);
+				}
+			}
+
+			@Override
+			public void handleTransactionAfterCommitted(ITransaction transaction,
+					IStoreAccessor.CommitContext commit, OMMonitor monitor) {
+				// Nothing to do.
+			}
+		});
 	}
 
 	/** Accepts connections again after {@link #disconnect()}. */

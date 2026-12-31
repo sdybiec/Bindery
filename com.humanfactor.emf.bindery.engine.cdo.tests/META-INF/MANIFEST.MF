@@ -22,5 +22,7 @@ Import-Package: org.h2.jdbcx,
  org.junit.jupiter.api;version="5.10.0",
  org.junit.jupiter.api.extension;version="5.10.0",
  org.junit.jupiter.api.function;version="5.10.0",
+ org.junit.jupiter.params;version="5.10.0",
+ org.junit.jupiter.params.provider;version="5.10.0",
  org.junit.jupiter.api.io;version="5.10.0"
 Automatic-Module-Name: com.humanfactor.emf.bindery.engine.cdo.tests

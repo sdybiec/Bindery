@@ -76,6 +76,15 @@ final class CdoKeeper {
 		});
 	}
 
+	/** Brings in what the open documents missed, then tells the listeners. */
+	void catchUp() {
+		run(() -> {
+			session.bringUpToDate();
+			announce();
+			plan();
+		});
+	}
+
 	void stop() {
 		thread.shutdown();
 	}
@@ -106,6 +115,9 @@ final class CdoKeeper {
 
 	private void announce() {
 		boolean now = session.isConnected();
+		if (now && !session.isCaughtUp()) {
+			return; // once it has
+		}
 		if (now != connected) {
 			connected = now;
 			failures = 0;

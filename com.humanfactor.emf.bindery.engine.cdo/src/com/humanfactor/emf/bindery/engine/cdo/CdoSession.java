@@ -10,8 +10,6 @@
 package com.humanfactor.emf.bindery.engine.cdo;
 
 import java.time.Duration;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
@@ -81,9 +79,13 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 	private volatile int attempts;
 	private volatile ConnectionLostException lastFailure;
 	private volatile boolean signInRefused;
-	/** Whether the open documents have what changed while there was no connection, and who is bringing it in. */
-	private volatile boolean caughtUp = true;
-	private final Set<Thread> catchingUp = ConcurrentHashMap.newKeySet();
+	/** The connection whose changes the open documents have all; not the current one while they are brought in. */
+	private volatile CDOSessionProtocol caughtUpWith;
+	/** The keeper's thread while it brings changes in. */
+	private volatile Thread catchingUp;
+	/** The commits on their way to the server: guards {@link #commits}. */
+	private final Object gate = new Object();
+	private int commits;
 	private volatile boolean heardOfCommit;
 
 	private CdoSession(Supplier<IConnector> connect, SignIn signIn) {
@@ -132,24 +134,27 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 
 	/** Reconnects once when a call fails for want of a connection; otherwise lets the failure through. */
 	void handle(int attempt, Exception exception) throws Exception {
+		if (attempt > 1 && isTransportFailure(exception)) {
+			throw new ConnectionLostException(exception); // lost again within the same call
+		}
 		if (attempt > 1 || isConnected() && !isTransportFailure(exception)) {
 			if (isTimeout(exception) && keeper != null) {
 				keeper.suspect();
 			}
 			throw exception;
 		}
-		if (keeper == null || reconnecting.isHeldByCurrentThread() || catchingUp.contains(Thread.currentThread())) {
+		if (keeper == null || reconnecting.isHeldByCurrentThread() || catchingUp == Thread.currentThread()) {
 			throw exception; // the first connection failed, or the new one was lost too
 		}
 		reconnect(connection.failed(), isTimeout(exception), false);
 	}
 
 	/**
-	 * Connects again, signs in and reopens the session's views, then brings in what changed on the server meanwhile.
-	 * If another thread is at it, waits for that and takes its outcome.
+	 * Connects again, signs in and reopens the session's views, then lets the keeper bring in what changed on the
+	 * server meanwhile. If another thread is at it, waits for that and takes its outcome.
 	 * <p>
-	 * Only the first part happens under a lock. Bringing in changes needs the lock of each view, and a thread that has
-	 * one may be waiting here, in the middle of a call that needs the server.
+	 * This never waits for the lock of a view, since the caller may have one, in the middle of a call that needs the
+	 * server.
 	 *
 	 * @param failed the connection that is known to be of no use, if any; with another one there is nothing to do
 	 * @param silent whether the server gave no answer on it
@@ -158,8 +163,6 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 	 */
 	void reconnect(CDOSessionProtocol failed, boolean silent, boolean quietly) {
 		int before = attempts;
-		int mine;
-		CDOSessionProtocol made;
 		reconnecting.lock();
 		try {
 			CDOSessionProtocol old = connection.current();
@@ -185,7 +188,6 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 				connection.reopenViews();
 				lastFailure = null;
 				signInRefused = false;
-				caughtUp = false;
 			} catch (RuntimeException e) {
 				connection.drop();
 				if (isTimeout(e)) {
@@ -197,11 +199,10 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 				lastFailure = new ConnectionLostException(e);
 				throw lastFailure;
 			} finally {
-				mine = ++attempts;
+				attempts++;
 				signIn.quietly(false);
 				connection.connected();
 			}
-			made = connection.current();
 		} finally {
 			reconnecting.unlock();
 		}
@@ -209,8 +210,27 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 			connection.close(); // closed meanwhile
 			return;
 		}
-		catchingUp.add(Thread.currentThread());
+		keeper.catchUp();
+	}
+
+	/**
+	 * Brings in what changed on the server while there was no connection, or was held back. Only the keeper's thread
+	 * does: that takes the lock of each view, so two threads that each have one would wait for each other forever. No
+	 * commit is on its way meanwhile, or its outcome could come in as another user's change.
+	 */
+	void bringUpToDate() {
+		CDOSessionProtocol made = connection.current();
+		if (made == null || caughtUpWith == made && !connection.isBehind()) {
+			return;
+		}
+		catchingUp = Thread.currentThread();
 		try {
+			synchronized (gate) {
+				caughtUpWith = null;
+				while (commits > 0) {
+					gate.wait();
+				}
+			}
 			for (InternalCDOView view : getViews()) {
 				((CDOViewImpl.OptionsImpl) view.options()).recoverView();
 			}
@@ -219,16 +239,19 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 				heardOfCommit = false;
 				refresh(options().isPassiveUpdateEnabled());
 			}
-			if (mine == attempts) {
-				caughtUp = true;
-			}
+			caughtUpWith = made;
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
 		} catch (RuntimeException e) {
 			connection.drop(made);
-			throw new ConnectionLostException(e);
 		} finally {
-			catchingUp.remove(Thread.currentThread());
-			connectionChanged();
+			catchingUp = null;
 		}
+	}
+
+	/** @return whether the open documents have everything from the current connection */
+	boolean isCaughtUp() {
+		return keeper == null || caughtUpWith == connection.current();
 	}
 
 	/**
@@ -287,18 +310,39 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 	}
 
 	/**
-	 * Waits until the changes that another thread is bringing in after connecting again have arrived. CDO would
-	 * otherwise wait in vain for a commit to come back in its turn. Lets go of the view's lock meanwhile, which that
-	 * thread needs.
+	 * Before a commit is sent: waits until the changes that the keeper is bringing in have arrived. Until {@link
+	 * #commitEnds}, it brings in no more.
+	 *
+	 * @throws TransportException if the connection is lost meanwhile
 	 */
-	void awaitCaughtUp(InternalCDOTransaction transaction) {
-		if (caughtUp || catchingUp.contains(Thread.currentThread())) {
-			return;
+	void commitStarts(InternalCDOTransaction transaction) {
+		while (true) {
+			awaitCaughtUp(transaction);
+			synchronized (gate) {
+				if (isCaughtUp()) {
+					commits++;
+					return;
+				}
+			}
 		}
+	}
+
+	void commitEnds() {
+		synchronized (gate) {
+			commits--;
+			gate.notifyAll();
+		}
+	}
+
+	/** Lets go of the view's lock meanwhile, which the keeper needs. */
+	private void awaitCaughtUp(InternalCDOTransaction transaction) {
 		long end = System.nanoTime() + CATCH_UP_LIMIT.toNanos();
 		Object lock = transaction.getViewMonitor();
 		synchronized (lock) {
-			while (!caughtUp && System.nanoTime() < end) {
+			while (!isCaughtUp()) {
+				if (!isActive() || !isConnected() || System.nanoTime() > end) {
+					throw new TransportException("The connection was lost while the document was catching up");
+				}
 				try {
 					lock.wait(20);
 				} catch (InterruptedException e) {
@@ -323,6 +367,7 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 
 	/** Watches the connection until the session is closed. */
 	void keep(Supplier<Duration> interval) {
+		caughtUpWith = connection.current();
 		keeper = new CdoKeeper(this, interval);
 	}
 
@@ -370,10 +415,25 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 		connection.forget((InternalCDOTransaction) transaction);
 	}
 
-	/** Brings in the changes that a reconnect held back while a commit was without its answer. */
-	void catchUp() {
-		if (isConnected() && connection.takeBehind()) {
-			refresh(options().isPassiveUpdateEnabled());
+	/**
+	 * Waits for the changes that the keeper is bringing in, and then for those that were held back while a commit of
+	 * {@code transaction} was without its answer. If the connection is lost meanwhile, they come with the next one.
+	 */
+	void catchUp(CDOTransaction transaction) {
+		if (keeper == null || !isConnected()) {
+			return;
+		}
+		try {
+			awaitCaughtUp((InternalCDOTransaction) transaction);
+			if (connection.isBehind()) {
+				synchronized (gate) {
+					caughtUpWith = null;
+				}
+				keeper.catchUp();
+				awaitCaughtUp((InternalCDOTransaction) transaction);
+			}
+		} catch (TransportException e) {
+			// As above.
 		}
 	}
 

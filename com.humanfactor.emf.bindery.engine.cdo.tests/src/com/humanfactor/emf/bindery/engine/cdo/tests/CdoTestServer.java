@@ -79,6 +79,7 @@ final class CdoTestServer implements AutoCloseable {
 	final String name = "server" + COUNT.incrementAndGet();
 	private final IManagedContainer container = ContainerUtil.createContainer();
 	private volatile CountDownLatch back;
+	private final CountDownLatch late = new CountDownLatch(1);
 
 	/**
 	 * @param users        user names and passwords the server accepts, or empty for no sign-in
@@ -226,7 +227,9 @@ final class CdoTestServer implements AutoCloseable {
 		/** After it, and before its answer leaves. */
 		AFTER,
 		/** While the server is still busy with the commit, which it takes once the user has connected again. */
-		DURING
+		DURING,
+		/** While the server is still busy with the commit, which it takes only after {@link CdoTestServer#takeLate}. */
+		LATE
 	}
 
 	/**
@@ -243,6 +246,10 @@ final class CdoTestServer implements AutoCloseable {
 					cut(transaction.getSession());
 					if (when == Cut.BEFORE) {
 						throw new IllegalStateException("Cut before the commit");
+					}
+					if (when == Cut.LATE) {
+						awaitLate();
+						return;
 					}
 					while (Stream.of(repo.getSessionManager().getSessions())
 							.noneMatch(s -> s != transaction.getSession() && user.equals(s.getUserID()))) {
@@ -265,7 +272,7 @@ final class CdoTestServer implements AutoCloseable {
 				CountDownLatch cut = new CountDownLatch(1);
 				back = cut;
 				IChannel channel = ((IProtocol<?>) session.getProtocol()).getChannel();
-				if (when == Cut.DURING) {
+				if (when == Cut.DURING || when == Cut.LATE) {
 					waitForRunningCalls(false); // or nobody could connect before this commit is over
 				}
 				// Elsewhere: closing the connection waits for the calls on it, this one included. Once its channel is
@@ -288,7 +295,7 @@ final class CdoTestServer implements AutoCloseable {
 	 *
 	 * @param wait {@code false} to skip that, with the switch Net4j has for its own tests
 	 */
-	private static void waitForRunningCalls(boolean wait) {
+	static void waitForRunningCalls(boolean wait) {
 		try {
 			Field testing = SignalProtocol.class.getDeclaredField("testing");
 			testing.setAccessible(true);
@@ -296,6 +303,19 @@ final class CdoTestServer implements AutoCloseable {
 		} catch (ReflectiveOperationException e) {
 			throw new AssertionError(e);
 		}
+	}
+
+	private void awaitLate() {
+		try {
+			late.await(60, TimeUnit.SECONDS);
+		} catch (InterruptedException e) {
+			throw new AssertionError(e);
+		}
+	}
+
+	/** Lets the server take the commit of {@link Cut#LATE}. */
+	void takeLate() {
+		late.countDown();
 	}
 
 	/** Waits until the server accepts connections again after {@link #cutAtNextCommit}, if it cut one. */

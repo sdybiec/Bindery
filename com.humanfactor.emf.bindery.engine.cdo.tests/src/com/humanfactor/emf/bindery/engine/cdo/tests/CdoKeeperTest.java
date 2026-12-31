@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -85,6 +86,7 @@ class CdoKeeperTest {
 
 	@AfterEach
 	void tearDown() {
+		CdoTestServer.waitForRunningCalls(true);
 		engine.dispose();
 		other.dispose();
 		server.close();
@@ -289,10 +291,12 @@ class CdoKeeperTest {
 	}
 
 	/** Two documents saved on two threads while the connection drops again and again: nothing stalls or gets lost. */
+	/** Connections drop at any moment, also while the documents are still catching up after the last time. */
 	@Test
 	void edoc602_savesOnSeveralThreadsSurviveManyDrops() throws Exception {
 		EDocument second = engine.create(server.uri("repo/Second.tracker"), Tracker.newTracker("Second"), null, null);
 		session(doc).options().setSignalTimeout(2000);
+		CdoTestServer.waitForRunningCalls(false);
 		AtomicBoolean done = new AtomicBoolean();
 		AtomicInteger saved = new AtomicInteger();
 		List<CompletableFuture<String>> users = new ArrayList<>();
@@ -316,8 +320,8 @@ class CdoKeeperTest {
 				return last;
 			}));
 		}
-		for (int i = 0; i < 6; i++) {
-			Thread.sleep(700);
+		for (int i = 0; i < 25; i++) {
+			Thread.sleep(ThreadLocalRandom.current().nextInt(50, 700));
 			server.disconnect();
 			server.reconnect();
 		}

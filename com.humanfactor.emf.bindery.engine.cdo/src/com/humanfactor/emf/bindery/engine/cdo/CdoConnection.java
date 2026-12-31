@@ -12,6 +12,7 @@ package com.humanfactor.emf.bindery.engine.cdo;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -65,7 +66,7 @@ final class CdoConnection extends DelegatingSessionProtocol {
 	/** The thread that is connecting again, the only one that can use the new connection until it has signed in. */
 	private Thread connecting;
 	/** The commits sent without an answer, at most one for each transaction. */
-	private final Map<InternalCDOTransaction, CdoSentCommit> unanswered = new LinkedHashMap<>();
+	private final Map<InternalCDOTransaction, List<CdoSentCommit>> unanswered = new LinkedHashMap<>();
 	/** Whether a reconnect held back changes. */
 	private volatile boolean behind;
 	/** The protocol that each thread's last call went to, or {@code null} if there was no connection. */
@@ -259,7 +260,17 @@ final class CdoConnection extends DelegatingSessionProtocol {
 	public CommitTransactionResult commitTransaction(InternalCDOCommitContext context, OMMonitor monitor) {
 		for (int attempt = 1;; attempt++) {
 			try {
-				return commit(context, monitor);
+				CommitTransactionResult answer;
+				session.commitStarts(context.getTransaction());
+				try {
+					answer = commit(context, monitor);
+				} finally {
+					session.commitEnds();
+				}
+				if (context.getCommitData().isEmpty()) {
+					session.catchUp(context.getTransaction()); // CDO only does so for a commit with changes, and waits
+				}
+				return answer;
 			} catch (Exception e) {
 				try {
 					session.handle(attempt, e);
@@ -272,9 +283,8 @@ final class CdoConnection extends DelegatingSessionProtocol {
 
 	private CommitTransactionResult commit(InternalCDOCommitContext context, OMMonitor monitor) {
 		InternalCDOTransaction transaction = context.getTransaction();
-		session.awaitCaughtUp(transaction);
-		CdoSentCommit earlier = unanswered(transaction);
-		if (earlier != null && earlier.isTaken(this)) {
+		CdoSentCommit earlier = taken(unanswered(transaction));
+		if (earlier != null) {
 			InternalCDOCommitContext since = earlier.since(context);
 			if (since == null) {
 				return earlier.refusal(); // until Rollback
@@ -284,22 +294,20 @@ final class CdoConnection extends DelegatingSessionProtocol {
 			if (answer.getRollbackMessage() == null) {
 				forget(transaction);
 				behind = true;
-				if (context.getCommitData().isEmpty()) {
-					session.catchUp(); // CDO only does so for a commit with changes, and waits for it
-				}
 			}
 			return answer;
 		}
 		CdoSentCommit sent = new CdoSentCommit(context);
+		List<CdoSentCommit> before = unanswered(transaction);
 		synchronized (unanswered) {
-			unanswered.put(transaction, sent);
+			unanswered.computeIfAbsent(transaction, key -> new ArrayList<>()).add(sent);
 		}
 		// Only an answer settles it: the server can also fail after it took a commit.
 		CommitTransactionResult answer = server().commitTransaction(context, monitor);
-		if (answer.getRollbackMessage() != null && earlier != null && earlier.isTaken(this)) {
-			// The first one was still on its way to the server when asked.
+		if (answer.getRollbackMessage() != null && taken(before) != null) {
+			// It was still on its way to the server when asked.
 			synchronized (unanswered) {
-				unanswered.put(transaction, earlier);
+				unanswered.put(transaction, new ArrayList<>(before));
 			}
 			return commit(context, monitor);
 		}
@@ -307,15 +315,26 @@ final class CdoConnection extends DelegatingSessionProtocol {
 		return answer;
 	}
 
-	private CdoSentCommit unanswered(InternalCDOTransaction transaction) {
+	/** @return the commits of {@code transaction} that have no answer, oldest first: each Save without one adds one */
+	private List<CdoSentCommit> unanswered(InternalCDOTransaction transaction) {
 		synchronized (unanswered) {
-			return unanswered.get(transaction);
+			return List.copyOf(unanswered.getOrDefault(transaction, List.of()));
 		}
+	}
+
+	/** @return the one that the server took, or {@code null}; it refuses the others, which change the same versions */
+	private CdoSentCommit taken(List<CdoSentCommit> sent) {
+		for (CdoSentCommit each : sent) {
+			if (each.isTaken(this)) {
+				return each;
+			}
+		}
+		return null;
 	}
 
 	/** @return whether a commit of {@code transaction} was sent and its answer hasn't come */
 	boolean isUnanswered(InternalCDOTransaction transaction) {
-		return unanswered(transaction) != null;
+		return !unanswered(transaction).isEmpty();
 	}
 
 	/** The transaction's last commit is settled, or no longer matters. */
@@ -325,11 +344,9 @@ final class CdoConnection extends DelegatingSessionProtocol {
 		}
 	}
 
-	/** @return whether changes were held back since the last call, so that the session has to {@code refresh} */
-	boolean takeBehind() {
-		boolean was = behind;
-		behind = false;
-		return was;
+	/** @return whether changes were held back, so that the session has to {@code refresh} once more */
+	boolean isBehind() {
+		return behind;
 	}
 
 	/**
@@ -360,7 +377,7 @@ final class CdoConnection extends DelegatingSessionProtocol {
 				enablePassiveUpdates);
 		List<CdoSentCommit> open;
 		synchronized (unanswered) {
-			open = List.copyOf(unanswered.values());
+			open = unanswered.values().stream().flatMap(List::stream).toList();
 		}
 		Set<CDOID> held = new HashSet<>();
 		for (CdoSentCommit sent : open) {
@@ -368,10 +385,10 @@ final class CdoConnection extends DelegatingSessionProtocol {
 				held.addAll(sent.elements());
 			}
 		}
-		if (held.isEmpty()) {
+		behind = !held.isEmpty();
+		if (!behind) {
 			return all;
 		}
-		behind = true;
 		RefreshSessionResult rest = new RefreshSessionResult(all.getLastUpdateTime());
 		all.getPackageUnits().forEach(rest::addPackageUnit);
 		for (CDOBranch branch : viewedRevisions.keySet()) {

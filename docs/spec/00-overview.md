@@ -53,7 +53,7 @@ Sapwood is EMF for TypeScript: Ecore models, XMI and change recording in the bro
 - **What a Sapwood app needs.** Two things the check works around, which any Sapwood app reading Bindery's documents also needs. Sapwood's `ResourceSet` doesn't look up registered packages when it resolves a reference, as EMF's does, so references to Ecore's own types (`http://www.eclipse.org/emf/2002/Ecore#//EString`) in a metamodel file stay proxies until the app resolves them through the package registry, before registering the package. Sapwood has no conversion for Bindery's `Attachment` data type, so the app registers one on the types package's factory that keeps the text form the file holds.
 - **Errors and icons.** The `web/` package (`@humanfactor/bindery-web`, npm) has the error catalog as TypeScript, generated from `errors.json` by `tools/make_errors_ts.py`, with message filling that matches `EDocumentMessages` (03-errors.md, Localizable messages), and the icons of 04-icons.md as SVG, which `tools/brand/export_icons.mjs` writes there too. CI checks that the catalog matches `errors.json` and runs the package's tests.
 
-The same package offers browser apps the EDocument API over Sapwood, with an XMI engine, and `web-vellum/` adds a Vellum engine on Vellum's Sapwood binding ([05-browser.md](05-browser.md)).
+The same package offers browser apps the EDocument API over Sapwood, with an XMI engine, `web-vellum/` adds a Vellum engine on Vellum's Sapwood binding, and `web-emfstore/` an EMFStore engine on the EMFStore fork's browser client ([05-browser.md](05-browser.md)).
 
 ## Maven Central
 
@@ -66,12 +66,12 @@ The p2 repository the build writes is how Bindery is installed into Eclipse. Bun
 
 ## npm
 
-The browser packages, `@humanfactor/bindery-web` (`web/`) and `@humanfactor/bindery-web-vellum` (`web-vellum/`), are published to npm, so apps outside a checkout of Bindery can depend on them by version.
+The browser packages, `@humanfactor/bindery-web` (`web/`), `@humanfactor/bindery-web-vellum` (`web-vellum/`) and `@humanfactor/bindery-web-emfstore` (`web-emfstore/`), are published to npm, so apps outside a checkout of Bindery can depend on them by version.
 
 - **What is published.** `releng/npm/stage.mjs` builds each package into `target/npm/<folder>`: its sources compiled to JavaScript in `dist/`, with type declarations and source maps that carry their sources, and for `web/` the icons, beside its README and the license. The published `package.json` exports `dist/`. In the repository the packages keep running from their TypeScript sources, for their tests and for apps that link them from a checkout, and stay marked private, so nothing publishes them from there by mistake.
-- **Versions.** Both packages are published together, at the one version their `package.json` files state; the script refuses when they differ. In the repository each dependency is pinned to one version (Package, and the Vellum engine's Package, in 05-browser.md). The published package asks for a compatible one (`^`), so an app's own copy of Sapwood and Vellum is the one used: two copies of Sapwood's core don't work together. `web-vellum/` links `web/` from the repository; its published package depends on `@humanfactor/bindery-web` at the same version.
-- **Checks.** CI builds both packages, installs their tarballs into an empty project with everything else from npm, imports them in Node, and type-checks an app against their declarations (`stage.mjs --smoke`).
-- **Publishing.** `.github/workflows/npm.yml` runs the tests and the same checks, then publishes `web/` and then `web-vellum/` with provenance, only when started by hand. It skips a package already on npm at that version. Versions on npm are permanent.
+- **Versions.** The packages are published together, at the one version their `package.json` files state; the script refuses when any differs. In the repository each dependency is pinned to one version (each Package in 05-browser.md). The published package asks for a compatible one (`^`), so an app's own copy of Sapwood, Vellum and the EMFStore client is the one used: two copies of Sapwood's core don't work together. `web-vellum/` and `web-emfstore/` link `web/` from the repository; their published packages depend on `@humanfactor/bindery-web` at the same version.
+- **Checks.** CI builds the packages, installs their tarballs into an empty project with everything else from npm, imports them in Node, and type-checks an app against their declarations (`stage.mjs --smoke`).
+- **Publishing.** `.github/workflows/npm.yml` runs the tests and the same checks, then publishes `web/`, then `web-vellum/` and `web-emfstore/`, with provenance, only when started by hand. It skips a package already on npm at that version. Versions on npm are permanent.
 
 ## License
 

@@ -1,0 +1,242 @@
+// Copyright (c) 2026 Bindery contributors.
+//
+// This program and the accompanying materials are made available under the
+// terms of the Eclipse Public License 2.0 which is available at
+// https://www.eclipse.org/legal/epl-2.0/
+//
+// SPDX-License-Identifier: EPL-2.0
+
+// The local copy of a project, which its open documents share (09-model-folders.md, DIR-04).
+import { EDocumentError, EDocumentException, type EDocumentOptions } from "@humanfactor/bindery-web";
+import { type Change, type Conflict, type KeptEdits, type Project, ServerError } from "emfstore-web-client";
+import type { EmfStoreDocument } from "./document.ts";
+import { failure } from "./errors.ts";
+import { EmfStoreFolders } from "./folders.ts";
+
+/** How often Sync starts again because another user committed between its Update and its Commit. */
+const MAX_SYNCS = 5;
+
+/** What the user chose for the conflicts, as element IDs. */
+export interface Decided {
+  readonly theirs: readonly string[];
+  readonly mine: readonly string[];
+}
+
+/** @internal */
+export class EmfStoreProject {
+  readonly server: string;
+  readonly copy: Project;
+  readonly name: string;
+  readonly documents = new Set<EmfStoreDocument>();
+  /** The edits as last saved, which the next Commit sends. */
+  #saved: KeptEdits;
+  #conflicts: readonly Conflict[] = [];
+  #decided: Decided = { theirs: [], mine: [] };
+  #outOfDate = false;
+  #stopFollowing: (() => void) | null = null;
+  /** What the pending edits say about each element, until the next edit. */
+  #states: Map<string, "NEW" | "CHANGED"> | null = null;
+  #busy: Promise<unknown> = Promise.resolve();
+  readonly #release: () => void;
+  isReleased = false;
+
+  constructor(server: string, copy: Project, name: string, release: () => void) {
+    this.server = server;
+    this.copy = copy;
+    this.name = name;
+    this.#saved = copy.keptEdits();
+    this.#release = release;
+    copy.onEdit(() => {
+      this.#states = null;
+    });
+  }
+
+  get folders(): EmfStoreFolders {
+    return new EmfStoreFolders(this.copy, this.name);
+  }
+
+  get isOutOfDate(): boolean {
+    return this.#outOfDate;
+  }
+
+  get conflicts(): readonly Conflict[] {
+    return this.#conflicts;
+  }
+
+  /** Whether there are saved changes that the server hasn't received. */
+  get hasPending(): boolean {
+    return this.#saved.elements.length + this.#saved.deleted.length > 0;
+  }
+
+  /** Runs one action after the other, so that none sees the copy while another changes it. */
+  oneAtATime<T>(action: () => Promise<T>): Promise<T> {
+    const result = this.#busy.then(action);
+    this.#busy = result.catch(() => undefined);
+    return result;
+  }
+
+  add(document: EmfStoreDocument): void {
+    this.documents.add(document);
+    this.#stopFollowing ??= this.copy.follow({
+      hold: true,
+      onWaiting: () => this.setOutOfDate(true),
+      onError: () => undefined, // best effort: the next action that reaches the server says what is wrong
+    });
+  }
+
+  /** The last document's end lets go of the copy, unless it has changes that the server hasn't received. */
+  remove(document: EmfStoreDocument): void {
+    this.documents.delete(document);
+    this.releaseIfUnused();
+  }
+
+  releaseIfUnused(): void {
+    if (this.documents.size > 0) {
+      return;
+    }
+    this.#stopFollowing?.();
+    this.#stopFollowing = null;
+    if (!this.copy.hasEdits && !this.isReleased) {
+      this.isReleased = true;
+      this.#release();
+    }
+  }
+
+  setOutOfDate(outOfDate: boolean): void {
+    if (outOfDate !== this.#outOfDate) {
+      this.#outOfDate = outOfDate;
+      this.documents.forEach((each) => each.fire("serverChanged"));
+    }
+  }
+
+  /** The element's state from the pending edits, saved or not. */
+  stateOf(id: string): "NEW" | "CHANGED" | "CLEAN" {
+    if (this.#states === null) {
+      try {
+        this.#states = new Map(
+          this.copy.keptEdits().elements.map((each) => [each.id, each.isNew === true ? "NEW" : "CHANGED"]),
+        );
+      } catch {
+        return "CHANGED"; // an edit can't be sent as it is, such as a link to an element outside the project; Save says so
+      }
+    }
+    return this.#states.get(id) ?? "CLEAN";
+  }
+
+  hasConflict(id: string): boolean {
+    return this.#conflicts.some((each) => each.ids.includes(id));
+  }
+
+  /** The other open documents with unsaved changes. */
+  othersUnsaved(document: EmfStoreDocument | null): EmfStoreDocument[] {
+    return [...this.documents].filter((each) => each !== document && each.isSaveNeeded);
+  }
+
+  /** EDOC-407 unless the user agrees that the other documents' unsaved changes go the same way. */
+  async confirmOthers(document: EmfStoreDocument | null, action: "saved" | "discarded", options: EDocumentOptions): Promise<void> {
+    const names = this.othersUnsaved(document).map((each) => each.displayName);
+    if (names.length === 0) {
+      return;
+    }
+    const documents = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+    const warning = new EDocumentException(EDocumentError.OTHER_UNSAVED_CHANGES, { documents, count: names.length, action });
+    if (options.confirm === undefined || !(await options.confirm(warning.diagnostic))) {
+      throw warning;
+    }
+  }
+
+  /** Keeps every edit as saved. Sends nothing. */
+  save(uri: string): void {
+    try {
+      this.#saved = this.copy.keptEdits();
+    } catch (e) {
+      throw failure(e, uri, this.server, "write");
+    }
+    this.documents.forEach((each) => each.wasSaved());
+    this.#statesChanged();
+  }
+
+  /** Takes back every edit since the last save. */
+  discard(): void {
+    this.copy.revertTo(this.#saved);
+    this.#states = null;
+    this.documents.forEach((each) => each.showAgain(false));
+    this.#statesChanged();
+  }
+
+  async commit(message: string, uri: string): Promise<void> {
+    if (!this.copy.hasEdits) {
+      return;
+    }
+    let change: Change | null;
+    try {
+      ({ change } = await this.copy.commit(message, { onlyNewest: true }));
+    } catch (e) {
+      if (e instanceof ServerError && e.status === 409) {
+        this.setOutOfDate(true);
+      }
+      throw failure(e, uri, this.server, "write");
+    }
+    // with edits made meanwhile, the copy stays at its version, and what was saved stays what to go back to
+    if (change !== null) {
+      this.#arrived(change);
+    }
+  }
+
+  /** Brings in newer versions, or fails with EDOC-702 and changes nothing if there is something to decide. */
+  async update(document: EmfStoreDocument, decided?: Decided): Promise<void> {
+    this.#decided = {
+      theirs: [...(decided === undefined ? [] : this.#decided.theirs), ...(decided?.theirs ?? [])],
+      mine: [...(decided === undefined ? [] : this.#decided.mine), ...(decided?.mine ?? [])],
+    };
+    let change: Change | null;
+    let conflicts: readonly Conflict[];
+    try {
+      ({ change, conflicts } = await this.copy.update({ ask: true, ...this.#decided }));
+    } catch (e) {
+      throw failure(e, document.uri, this.server, "read");
+    }
+    if (change === null && conflicts.length > 0) {
+      this.#conflicts = conflicts;
+      this.#statesChanged();
+      const count = Math.max(1, conflicts.reduce((sum, each) => sum + each.elements.length, 0));
+      throw new EDocumentException(EDocumentError.MERGE_NEEDED, { uri: document.displayName, count });
+    }
+    this.#arrived(change);
+  }
+
+  async sync(document: EmfStoreDocument, message: string): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+      await this.update(document);
+      try {
+        await this.commit(message, document.uri);
+        return;
+      } catch (e) {
+        if (attempt === MAX_SYNCS || !(e instanceof EDocumentException) || e.code !== EDocumentError.OUT_OF_DATE.code) {
+          throw e;
+        }
+      }
+    }
+  }
+
+  /** After the copy has the newest version. */
+  #arrived(change: Change | null): void {
+    this.#saved = this.copy.keptEdits();
+    this.#states = null;
+    this.#conflicts = [];
+    this.#decided = { theirs: [], mine: [] };
+    if (change !== null) {
+      const { folders } = this;
+      for (const document of [...this.documents]) {
+        document.showAgain(change.reloaded);
+        document.relocate(folders);
+      }
+    }
+    this.setOutOfDate(false);
+    this.#statesChanged();
+  }
+
+  #statesChanged(): void {
+    this.documents.forEach((each) => each.fire("statesChanged"));
+  }
+}

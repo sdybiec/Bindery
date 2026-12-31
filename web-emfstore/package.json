@@ -1,0 +1,32 @@
+{
+  "name": "@humanfactor/bindery-web-emfstore",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bindery's EMFStore engine for browser apps: the EDocument API of @humanfactor/bindery-web over the projects of an EMFStore server, through the browser client of the EMFStore fork; see docs/spec/05-browser.md.",
+  "license": "EPL-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "vitest run --dir test",
+    "test:server": "vitest run --dir server-test"
+  },
+  "dependencies": {
+    "@emf-sapwood/core": "0.5.2",
+    "@emf-sapwood/edit": "0.5.2",
+    "@emf-sapwood/storage": "0.5.2",
+    "@emf-sapwood/xmi": "0.5.2",
+    "@humanfactor/bindery-web": "file:../web",
+    "emfstore-web-client": "2.14.0"
+  },
+  "devDependencies": {
+    "vitest": "2.1.9"
+  }
+}

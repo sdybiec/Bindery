@@ -7,10 +7,10 @@
 // package.json whose exports name dist/. The packages in the repository keep running from their TypeScript sources,
 // for the tests and for apps that link them from a checkout.
 //
-//   node releng/npm/stage.mjs           build both packages and list what each tarball holds
-//   node releng/npm/stage.mjs --smoke   also install both tarballs into an empty project and import them in Node
+//   node releng/npm/stage.mjs           build the packages and list what each tarball holds
+//   node releng/npm/stage.mjs --smoke   also install the tarballs into an empty project and import them in Node
 //
-// Run `npm ci` in releng/npm, web/ and web-vellum/ first.
+// Run `npm ci` in releng/npm, web/, web-vellum/ and web-emfstore/ first.
 
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -23,23 +23,23 @@ const out = join(root, "target/npm");
 const tsc = join(root, "releng/npm/node_modules/typescript/bin/tsc");
 const REPOSITORY = "https://github.com/sdybiec/Bindery";
 
-/** The packages, in publishing order: web-vellum depends on web. */
-export const PACKAGES = ["web", "web-vellum"];
+/** The packages, in publishing order: the others depend on web. */
+export const PACKAGES = ["web", "web-vellum", "web-emfstore"];
 
 function read(path) {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
-/** The version both packages state; they are published together, at one version. */
+/** The version all packages state; they are published together, at one version. */
 export function version() {
   const versions = new Set(PACKAGES.map((folder) => read(join(root, folder, "package.json")).version));
   if (versions.size !== 1) {
-    throw new Error(`web/ and web-vellum/ state different versions (${[...versions].join(", ")}); they are published at one`);
+    throw new Error(`${PACKAGES.join("/, ")}/ state different versions (${[...versions].join(", ")}); they are published at one`);
   }
   return [...versions][0];
 }
 
-/** A dependency as published: Sapwood and Vellum at a compatible version, so an app's own copy is the one used. */
+/** A dependency as published: Sapwood, Vellum and the EMFStore client at a compatible version, so an app's own copy is the one used. */
 function published(name, range, ver) {
   if (range.startsWith("file:")) {
     if (name !== "@humanfactor/bindery-web") {
@@ -59,7 +59,7 @@ function stage(folder, ver) {
   rmSync(target, { recursive: true, force: true });
   mkdirSync(target, { recursive: true });
 
-  // Compiled where the package's own node_modules resolve its imports; web-vellum reads web's staged declarations.
+  // Compiled where the package's own node_modules resolve its imports; the others read web's staged declarations.
   const config = {
     compilerOptions: {
       target: "ES2022",
@@ -75,7 +75,7 @@ function stage(folder, ver) {
       types: [],
       rootDir: join(source, "src"),
       outDir: join(target, "dist"),
-      ...(folder === "web-vellum" ? { paths: { "@humanfactor/bindery-web": [join(out, "web/dist/index.d.ts")] } } : {}),
+      ...(folder !== "web" ? { paths: { "@humanfactor/bindery-web": [join(out, "web/dist/index.d.ts")] } } : {}),
     },
     include: [join(source, "src")],
   };
@@ -122,7 +122,7 @@ function contents(target) {
   return pack.files.map((file) => file.path).sort();
 }
 
-/** Installs both tarballs into an empty project, from npm's registry for everything else, and imports them in Node. */
+/** Installs the tarballs into an empty project, from npm's registry for everything else, and imports them in Node. */
 function smoke(targets) {
   const work = mkdtempSync(join(tmpdir(), "bindery-npm-"));
   try {
@@ -134,26 +134,30 @@ function smoke(targets) {
     writeFileSync(join(work, "smoke.mjs"), `
       const web = await import("@humanfactor/bindery-web");
       const vellum = await import("@humanfactor/bindery-web-vellum");
+      const emfstore = await import("@humanfactor/bindery-web-emfstore");
       if (typeof web.EDocumentEngines !== "function" || typeof web.XmiDocumentEngine !== "function") throw new Error("bindery-web's API is missing");
       if (typeof vellum.VellumDocumentEngine !== "function") throw new Error("bindery-web-vellum's API is missing");
-      console.log("Both packages install from their tarballs and import in Node.");
+      if (typeof emfstore.EmfStoreDocumentEngine !== "function") throw new Error("bindery-web-emfstore's API is missing");
+      console.log("The packages install from their tarballs and import in Node.");
     `);
     execFileSync(process.execPath, ["smoke.mjs"], { cwd: work, stdio: "inherit" });
     // An app type-checks against the declarations, as a bundler would resolve them.
     writeFileSync(join(work, "app.ts"), `
       import { EDocumentEngines, XmiDocumentEngine, type EDocument } from "@humanfactor/bindery-web";
       import { VellumDocumentEngine, type VellumDocumentEngineOptions } from "@humanfactor/bindery-web-vellum";
+      import { EmfStoreDocumentEngine, type EmfStoreDocumentEngineOptions } from "@humanfactor/bindery-web-emfstore";
       const engines: EDocumentEngines = new EDocumentEngines();
       engines.register(new XmiDocumentEngine());
       export const open = (uri: string): Promise<EDocument> => engines.open(uri);
       export const vellum = (options: VellumDocumentEngineOptions) => new VellumDocumentEngine(options);
+      export const emfstore = (options: EmfStoreDocumentEngineOptions) => new EmfStoreDocumentEngine(options);
     `);
     writeFileSync(join(work, "tsconfig.json"), JSON.stringify({
       compilerOptions: { target: "ES2022", lib: ["ES2022", "DOM"], module: "ESNext", moduleResolution: "Bundler", strict: true, noEmit: true, types: [] },
       files: ["app.ts"],
     }));
     execFileSync(process.execPath, [tsc, "-p", join(work, "tsconfig.json")], { cwd: work, stdio: "inherit" });
-    console.log("An app type-checks against both packages' declarations.");
+    console.log("An app type-checks against the packages' declarations.");
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

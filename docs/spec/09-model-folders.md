@@ -226,8 +226,8 @@ EDOC-803 is retired and is not reused. A folder that isn't empty, or a move out 
 **Vellum,** in its EMF client:
 
 1. Open a project with folders in the workspace Bindery uses: keep, resume, offline open, share, commit and conflicts, with one resource for each model. `ResourcePerModelMapper` already maps a project that way, but only for whole-project conversion.
-2. Accept several metamodels in one project. A project records one today, and the server refuses a commit that declares another. Each `Model` node already records its own.
-3. Tell apart classes of the same name in different metamodels. An element carries only its class's simple name, and Vellum refuses to load one that two of its metamodels declare. Two documents of unrelated metamodels that both have a `Library` can't be in one project until this changes.
+2. Accept several metamodels in one project. *Vellum 1.13.0 has this:* `EmfWorkspace.withSeveralModels(EPackage...)` takes the metamodels beside the one the project records. Each must be in the server's metamodel catalogue before the first commit that uses it, every application that opens the project needs all of them, and a project with elements of several can't be upgraded yet. Bindery doesn't use it yet.
+3. Tell apart classes of the same name in different metamodels. *Vellum 1.13.0 has this:* it stores a class of any metamodel but the recorded one as `<nsURI>#<name>`, so two documents of unrelated metamodels that both have a `Library` can be in one project.
 4. Say what a merge does when two users give the same name.
 
 **EMFStore,** in the fork:
@@ -251,7 +251,7 @@ Bindery uses the bundle `org.eclipse.emf.emfstore.client.directory`.
    - **Vellum** sends one document's changes while the other keeps showing its own.
    - **EMFStore** compares the whole model with the server's checksum after a commit, so the other documents' unsaved changes have to be undone and applied again around it. Elements that were added and not saved are different objects afterward. Editors and undo histories that hold them have to be told, or EMFStore changed so that it isn't needed.
    - **On both,** a change that links to an element another document added and hasn't saved can't be sent alone. Vellum refuses it, and EMFStore's checksum check fails. See decision 6.
-2. **Several metamodels don't work on Vellum yet.** Sharing fails when the project's metamodel doesn't lead to the other. From reading: the server records one metamodel for a project, and elements carry only a simple class name. Upgrading one of several couldn't be tried.
+2. **Several metamodels didn't work on Vellum before 1.13.0** (What Vellum and EMFStore need). With 1.13.0 this wasn't tried again. Before it, sharing failed when the project's metamodel doesn't lead to the other. From reading: the server recorded one metamodel for a project, and elements carried only a simple class name. Upgrading one of several couldn't be tried.
 3. **EMFStore's folders work, across an upgrade only since 2.11.2.** Filed documents keep their element IDs and links, one user's move merges with another's edit, and two metamodels in one project work. Up to EMFStore 2.11.1, a server with one filed document of an older metamodel can't be upgraded at all; 2.11.2 fixes that (What Vellum and EMFStore need). How history shows a filed document wasn't tried.
 4. **CDO keeps no file addresses.** Two documents that link to each other, copied together, link to each other inside the repository, and another user can follow both links. This was the copying only, not the offer.
 5. **Loading the whole project is affordable for medium models.** Best of three or four checkouts from a server on the same machine, with small elements:

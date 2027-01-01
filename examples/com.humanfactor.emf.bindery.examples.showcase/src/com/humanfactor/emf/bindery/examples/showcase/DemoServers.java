@@ -89,7 +89,7 @@ public final class DemoServers {
 	}
 
 	/**
-	 * Starts {@code server}, unless it already runs. Fails if another program uses its port.
+	 * Starts {@code server}, unless it already runs. Fails if another program uses one of its ports.
 	 *
 	 * @throws Exception if the server can't start
 	 */
@@ -98,9 +98,11 @@ public final class DemoServers {
 			if (running.containsKey(server)) {
 				return;
 			}
-			if (!isFree(server.port())) {
-				throw new IOException("Port " + server.port() + " is in use, so the " + server.label()
-						+ " demo server can't start. Close the program that uses it, then try again.");
+			for (int port : server.ports()) {
+				if (!isFree(port)) {
+					throw new IOException("Port " + port + " is in use, so the " + server.label()
+							+ " demo server can't start. Close the program that uses it, then try again.");
+				}
 			}
 			Path data = Files.createDirectories(folder.resolve(server.name().toLowerCase()));
 			running.put(server, switch (server) {
@@ -236,7 +238,9 @@ public final class DemoServers {
 			properties.store(out, "The Bindery showcase's EMFStore demo server");
 		}
 		EMFStoreController.runAsNewThread();
-		awaitListening(DemoServer.EMFSTORE.port());
+		for (int port : DemoServer.EMFSTORE.ports()) {
+			awaitListening(port);
+		}
 		if (!emfStoreTrusted) {
 			// The engine trusts the server's own certificate, as an administrator would install it.
 			try (InputStream in = Files.newInputStream(certificate)) {
@@ -246,7 +250,9 @@ public final class DemoServers {
 		}
 		return () -> {
 			EMFStoreController.getInstance().stopServer();
-			awaitClosed(DemoServer.EMFSTORE.port());
+			for (int port : DemoServer.EMFSTORE.ports()) {
+				awaitClosed(port);
+			}
 		};
 	}
 

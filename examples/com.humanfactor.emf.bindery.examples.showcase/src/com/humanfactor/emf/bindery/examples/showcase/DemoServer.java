@@ -9,6 +9,8 @@
  */
 package com.humanfactor.emf.bindery.examples.showcase;
 
+import java.util.List;
+
 import org.eclipse.emf.common.util.URI;
 
 /**
@@ -53,6 +55,11 @@ public enum DemoServer {
 	/** @return the port the server listens on */
 	public int port() {
 		return port;
+	}
+
+	/** @return every port the server listens on, {@link #port()} first */
+	public List<Integer> ports() {
+		return this == EMFSTORE ? List.of(port, EMFSTORE_WEB_PORT) : List.of(port);
 	}
 
 	/** @return the start of every document URI on this server, ending in {@code /} */

@@ -59,12 +59,17 @@ export function App() {
   const [chosen, setChosen] = useState<EDocument | null>(null);
   // A closed document has nothing to show, and its `closed` event comes before the action that closed it ends.
   const document = chosen?.isOpen ? chosen : null;
+  /** The documents that stayed open with unsaved changes when another one was shown. */
+  const [left, setLeft] = useState<readonly EDocument[]>([]);
+  const alsoOpen = left.filter((each) => each.isOpen && each !== document);
+  const isUnsaved = [document, ...alsoOpen].some((each) => each?.isSaveNeeded);
   /**
-   * Shows another document. The one before stays open if it has unsaved changes, and its library's link shows it again.
+   * Shows another document. The one before stays open if it has unsaved changes, and is listed until it is shown again.
    * Otherwise one on EMFStore is closed, since Check Out Again and Remove need that.
    */
   const setDocument = useCallback(async (next: EDocument | null) => {
     setChosen(next);
+    setLeft((before) => [...new Set(document?.isSaveNeeded ? [...before, document] : before)].filter((each) => each.isOpen && each !== next));
     if (document !== next && isEmfStore(document) && !document.isSaveNeeded) await document.close("discard");
   }, [document]);
   const [revision, setRevision] = useState(0);
@@ -113,6 +118,14 @@ export function App() {
     };
   }, [document]);
 
+  // The browser asks before it closes or reloads the page, which loses unsaved changes.
+  useEffect(() => {
+    if (!isUnsaved) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [isUnsaved]);
+
   /** Runs an action, showing what it did or why it failed. */
   const run = useCallback(async (action: () => Promise<string | void>) => {
     setError("");
@@ -121,6 +134,7 @@ export function App() {
       const done = await action();
       if (done) setStatus(done);
     } catch (failure) {
+      setStatus("");
       report(failure);
     } finally {
       await refreshEmfStore().catch(report); // what waits on this device may have changed
@@ -163,9 +177,13 @@ export function App() {
 
   const connectEmfStore = () => run(async () => {
     if (!showcase) return;
-    await showcase.emfstore.online(async () => undefined);
+    await showcase.emfstore.connect();
     return `Connected to ${EMFSTORE_SERVER}.`;
   });
+
+  /** Check Out Again and Remove need the project's libraries closed (EDOC-105). */
+  const isOpenHere = (project: EmfStoreProjectEntry) =>
+    [document, ...alsoOpen].some((each) => each?.uri.startsWith(`${project.uri}/`));
 
   const openProject = (project: EmfStoreProjectEntry) => run(async () => {
     if (!showcase) return;
@@ -341,9 +359,11 @@ export function App() {
                 {project.isOnDevice && (
                   <div className="copy">
                     <span>{project.hasPending ? "Changes to commit on this device" : "On this device"}</span>
-                    <button type="button" className="link" disabled={busy} aria-label={`Check out ${project.name} again`}
+                    <button type="button" className="link" disabled={busy || isOpenHere(project)}
+                      title={isOpenHere(project) ? "Close its libraries first" : undefined} aria-label={`Check out ${project.name} again`}
                       onClick={() => checkOutAgain(project)}>Check Out Again…</button>
-                    <button type="button" className="link" disabled={busy} aria-label={`Remove ${project.name} from this device`}
+                    <button type="button" className="link" disabled={busy || isOpenHere(project)}
+                      title={isOpenHere(project) ? "Close its libraries first" : undefined} aria-label={`Remove ${project.name} from this device`}
                       onClick={() => removeCopy(project)}>Remove</button>
                   </div>
                 )}
@@ -367,6 +387,20 @@ export function App() {
             </p>
           )}
         </section>
+        {alsoOpen.length > 0 && (
+          <section>
+            <h2>Also open</h2>
+            <ul aria-label="Also open">
+              {alsoOpen.map((each) => (
+                <li key={each.uri}>
+                  <button type="button" className="link" disabled={busy} onClick={() => run(() => setDocument(each))}>
+                    {each.displayName}{each.isSaveNeeded ? " (unsaved changes)" : ""}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </aside>
       <main>
         {document && (

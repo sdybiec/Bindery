@@ -36,6 +36,8 @@ export class EmfStoreSession {
   readonly #client = new EmfStoreClient({ url: EMFSTORE_URL, storage: new IndexedDbStorage() });
   readonly #signIn: SignIn;
   #isSignedIn = false;
+  /** The server's projects as last listed, for the user who is signed in. */
+  #onServer: readonly { readonly id: string; readonly name: string }[] = [];
 
   constructor(signIn: SignIn) {
     this.#signIn = signIn;
@@ -67,21 +69,35 @@ export class EmfStoreSession {
     }
     localStorage.setItem(USER_KEY, await this.#client.logIn(credentials.user, credentials.password));
     this.#isSignedIn = true;
+    this.#onServer = [];
     // Otherwise the browser may delete the local copies when the disk is nearly full.
     await navigator.storage?.persist?.();
     return action();
   }
 
-  /** The projects with a local copy, and the server's if the user is signed in and it can be reached. */
+  /** Lists the server's projects again. Unlike `projects`, fails if the server can't be reached. */
+  async connect(): Promise<void> {
+    await this.online(async () => {
+      this.#onServer = await this.#client.projects();
+    });
+  }
+
+  /** The projects with a local copy, and the server's as it has them now, or had them when it last answered. */
   async projects(): Promise<EmfStoreProjectEntry[]> {
     const found = new Map<string, EmfStoreProjectEntry>();
     if (this.#isSignedIn) {
-      for (const { id, name } of await this.#client.projects().catch(() => [])) {
-        const uri = `emfstore://${EMFSTORE_SERVER}/${encodeURIComponent(id)}`;
-        found.set(uri, { uri, name, isOnDevice: false, hasPending: false });
+      try {
+        this.#onServer = await this.#client.projects();
+      } catch (error) {
+        // The action that needs the server next says what is wrong, and asks to sign in again if that is it.
+        if (error instanceof ServerError && error.sessionEnded) this.#isSignedIn = false;
       }
     }
     if (this.#client.user !== null) {
+      for (const { id, name } of this.#onServer) {
+        const uri = `emfstore://${EMFSTORE_SERVER}/${encodeURIComponent(id)}`;
+        found.set(uri, { uri, name, isOnDevice: false, hasPending: false });
+      }
       for (const { uri, name, hasPending } of await this.engine.localCopies(EMFSTORE_SERVER)) {
         found.set(uri, { uri, name, isOnDevice: true, hasPending });
       }

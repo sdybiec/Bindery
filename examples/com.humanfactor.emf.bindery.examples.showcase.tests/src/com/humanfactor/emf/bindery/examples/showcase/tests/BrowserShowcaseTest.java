@@ -10,10 +10,13 @@
 package com.humanfactor.emf.bindery.examples.showcase.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -32,6 +35,7 @@ import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocument;
 import com.humanfactor.emf.bindery.examples.library.Library;
 import com.humanfactor.emf.bindery.examples.library.LibraryPackage;
 import com.humanfactor.emf.bindery.examples.showcase.DemoServer;
+import com.humanfactor.emf.bindery.examples.showcase.ShowcasePlugin;
 
 /**
  * WEB-08, WEB-09: the browser showcase, {@code examples/showcase-web}, edits a library on the desktop showcase's
@@ -92,6 +96,15 @@ class BrowserShowcaseTest {
 				document.close(UnsavedChanges.DISCARD, ShowcaseTest.signedIn(), new BasicMonitor());
 			}
 			ShowcaseTest.stopServers();
+		}
+	}
+
+	@Test
+	void theEmfStoreServerSaysWhichPortIsInUse() throws Exception {
+		try (ServerSocket taken = new ServerSocket(DemoServer.EMFSTORE_WEB_PORT)) {
+			IOException failure = assertThrows(IOException.class, () -> ShowcasePlugin.servers().start(DemoServer.EMFSTORE));
+			assertTrue(failure.getMessage().startsWith("Port " + taken.getLocalPort() + " is in use"), failure::getMessage);
+			assertFalse(ShowcasePlugin.servers().isRunning(DemoServer.EMFSTORE));
 		}
 	}
 

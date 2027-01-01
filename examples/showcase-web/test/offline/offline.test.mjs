@@ -69,6 +69,18 @@ async function signIn(page) {
   await page.getByRole("dialog", { name: /Sign in to localhost:47803/ }).getByRole("button", { name: "Sign In" }).click();
 }
 
+/** Lets the test end the session as the server does when it restarts: the next request has one it doesn't know. */
+function letSessionEnd() {
+  const send = window.fetch;
+  window.fetch = (input, init) => {
+    const headers = new Headers(init?.headers);
+    if (!window.sessionEnds || !headers.has("Authorization")) return send.call(window, input, init);
+    window.sessionEnds = false;
+    headers.set("Authorization", "Bearer ended");
+    return send.call(window, input, { ...init, headers });
+  };
+}
+
 async function commit(page) {
   await page.getByRole("button", { name: "Commit…" }).click();
   await page.getByRole("button", { name: "Commit", exact: true }).click();
@@ -78,6 +90,7 @@ test("web09_aLibraryOnEmfStoreIsEditedWithoutAConnection", async () => {
   // The server's certificate is its own; a person accepts it once in the browser.
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, ignoreHTTPSErrors: true });
   context.setDefaultTimeout(15_000);
+  await context.addInitScript(letSessionEnd);
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -89,11 +102,46 @@ test("web09_aLibraryOnEmfStoreIsEditedWithoutAConnection", async () => {
   await page.locator("section", { hasText: "EMFStore on" }).getByRole("button", { name: "Connect…" }).click();
   await signIn(page);
   await done(page, "Connected to");
+
+  // Without a connection, Refresh says so and the list stays. After the session ended, it asks to sign in again.
+  const section = page.locator("section", { hasText: "EMFStore on" });
+  await context.setOffline(true);
+  await section.getByRole("button", { name: "Refresh" }).click();
+  await page.getByRole("alert").getByText("can't be reached").waitFor();
+  assert.equal(await page.getByText("Connected to").count(), 0);
+  await project.waitFor();
+  await context.setOffline(false);
+  await page.evaluate(() => { window.sessionEnds = true; });
+  await section.getByRole("button", { name: "Refresh" }).click();
+  await signIn(page);
+  await done(page, "Connected to");
+
   await project.click();
   await done(page, `Opened ${PROJECT}`);
   await copy.getByText("On this device").waitFor();
   await page.getByText("Book Moby-Dick").click();
   await page.getByText("Covers on EMFStore show on the desktop only").waitFor();
+
+  for (const name of [`Check out ${PROJECT} again`, `Remove ${PROJECT} from this device`]) {
+    assert.ok(await page.getByRole("button", { name }).isDisabled(), `${name} while its library is open`);
+  }
+
+  // A library with unsaved changes stays in sight when another one is shown, and the page doesn't close without asking.
+  await page.getByLabel("Title").fill("Not saved");
+  await page.getByLabel("Title").press("Enter");
+  await page.getByRole("button", { name: "Create the Classics…" }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Create", exact: true }).click();
+  await done(page, "Created Classics");
+  const asked = page.waitForEvent("dialog");
+  const closing = page.reload().catch(() => undefined);
+  const question = await asked;
+  assert.equal(question.type(), "beforeunload");
+  await question.dismiss();
+  await closing;
+  await page.getByRole("list", { name: "Also open" }).getByRole("button", { name: `${PROJECT} (unsaved changes)` }).click();
+  await page.getByText("Book Not saved").waitFor();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByText("Book Moby-Dick").waitFor();
 
   // No site and no server: a new page comes from the browser, and so does the library.
   await stopSite();

@@ -52,7 +52,7 @@ export interface EmfStoreConflict {
 
 export class EmfStoreDocument implements EDocument {
   readonly engine: EmfStoreDocumentEngine;
-  readonly isReadOnly: boolean;
+  readonly #asReadOnly: boolean;
   readonly #listeners: EDocumentListener[] = [];
   #project: EmfStoreProject;
   #address: EmfStoreAddress;
@@ -66,7 +66,7 @@ export class EmfStoreDocument implements EDocument {
   /** @internal Use the engine's `open` or `create`. */
   constructor(engine: EmfStoreDocumentEngine, project: EmfStoreProject, address: EmfStoreAddress, root: EObject, readOnly: boolean) {
     this.engine = engine;
-    this.isReadOnly = readOnly;
+    this.#asReadOnly = readOnly;
     this.#project = project;
     this.#address = address;
     this.#root = root;
@@ -99,6 +99,14 @@ export class EmfStoreDocument implements EDocument {
 
   get commandStack(): CommandStack {
     return this.#domain.commandStack;
+  }
+
+  /**
+   * Whether it was opened to be read only, or its changes can't be sent any more, because the project's model was
+   * upgraded since (EDOC-206).
+   */
+  get isReadOnly(): boolean {
+    return this.#asReadOnly || this.#project.isReadOnly || this.#project.isUpgraded;
   }
 
   get isOpen(): boolean {
@@ -229,8 +237,9 @@ export class EmfStoreDocument implements EDocument {
     if (address.server !== this.#address.server) {
       throw new EDocumentException(EDocumentError.INVALID_URI, { uri, engine: "EMFStore" });
     }
-    const target = await this.engine.projectAt(address);
     const left = this.#project;
+    left.mustTakeChanges(this.uri); // no project on the server would take the older model
+    const target = await this.engine.projectAt(address);
     try {
       await target.oneAtATime(async () => {
         await this.engine.confirmPlace(target, address, options);
@@ -333,6 +342,12 @@ export class EmfStoreDocument implements EDocument {
     }
   }
 
+  /** @internal After everything was saved: no command can change the model any more. */
+  becameReadOnly(): void {
+    this.commandStack.flush();
+    this.#domain.setReadOnly(this.#project.copy.resource, true);
+  }
+
   /** @internal Takes the address the project's folders give the document now. */
   relocate(folders: EmfStoreFolders): void {
     const item = this.#open ? folders.documents().find((each) => each.root === this.#root) : undefined;
@@ -368,6 +383,7 @@ export class EmfStoreDocument implements EDocument {
   #action(action: () => Promise<void>): Promise<void> {
     return this.#project.oneAtATime(async () => {
       this.#mustBeOpen();
+      this.#project.mustTakeChanges(this.uri);
       if (this.isReadOnly) {
         throw new EDocumentException(EDocumentError.READ_ONLY, { uri: this.displayName });
       }

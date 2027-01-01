@@ -68,8 +68,18 @@ let browsers = 0;
 
 /** What the pages of one browser share: its storage, and whether there is a connection. */
 export class Browser {
-  readonly storage: CopyStorage = "indexedDB" in globalThis ? new IndexedDbStorage(`test-${browsers++}`) : new MapStorage();
+  readonly #kept: CopyStorage = "indexedDB" in globalThis ? new IndexedDbStorage(`test-${browsers++}`) : new MapStorage();
   isOnline = true;
+  isFull = false;
+  /** Whether the server refuses edits because the project's model was upgraded since. */
+  isUpgraded = false;
+  beforeSending: () => void = () => undefined;
+  readonly storage: CopyStorage = {
+    get: (key) => this.#kept.get(key),
+    keys: (prefix) => this.#kept.keys(prefix),
+    put: (values) => this.isFull ? Promise.reject(new DOMException("No space", "QuotaExceededError")) : this.#kept.put(values),
+    lock: (name) => this.#kept.lock(name),
+  };
   /** The client of the page that was opened last. */
   client!: EmfStoreClient;
 }
@@ -107,12 +117,21 @@ class MapStorage implements CopyStorage {
 }
 
 /** An engine as another user's page has it, or as a page of a browser has it that keeps local copies. */
-export async function newPage(browser?: Browser): Promise<EmfStoreDocumentEngine> {
+export async function newPage(browser?: Browser, onStorageError?: (project: string) => void): Promise<EmfStoreDocumentEngine> {
   await registerModel();
   const client = new EmfStoreClient(browser === undefined ? { url: setup.url } : {
     url: setup.url,
     storage: browser.storage,
-    fetch: (input, init) => browser.isOnline ? fetch(input, init) : Promise.reject(new TypeError("No connection")),
+    fetch: async (input, init) => {
+      if (!browser.isOnline) {
+        throw new TypeError("No connection");
+      }
+      const isSending = /\/(commits|merges)$/.test(String(input));
+      if (isSending) {
+        browser.beforeSending();
+      }
+      return browser.isUpgraded && isSending ? new Response("{}", { status: 422 }) : fetch(input, init);
+    },
   });
   if (browser === undefined || browser.isOnline) {
     await client.logIn(setup.user, setup.password);
@@ -122,7 +141,10 @@ export async function newPage(browser?: Browser): Promise<EmfStoreDocumentEngine
   if (browser !== undefined) {
     browser.client = client;
   }
-  const engine = new EmfStoreDocumentEngine({ client: () => client });
+  const engine = new EmfStoreDocumentEngine({
+    client: () => client,
+    ...(onStorageError === undefined ? {} : { onStorageError }),
+  });
   for (const method of ["open", "create"] as const) {
     const original = (engine[method] as (...given: unknown[]) => Promise<EDocument>).bind(engine);
     Object.assign(engine, {

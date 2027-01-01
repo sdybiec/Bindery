@@ -44,6 +44,8 @@ public enum EDocumentError {
 	DELETE_DOCUMENT(110, Severity.WARNING, "Delete document", new String[] { "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-111 Not deleted (Location and identity): {uri} could not be deleted: {detail}. */
 	NOT_DELETED(111, Severity.ERROR, "Not deleted", new String[] { "vellum", "emfstore", "cdo" }, false),
+	/** EDOC-112 Open in another window (Location and identity): {uri} belongs to a project that is open in another window. */
+	OPEN_IN_ANOTHER_WINDOW(112, Severity.WARNING, "Open in another window", new String[] { "emfstore" }, false),
 	/** EDOC-201 Unknown content type (Content type and migration): {uri} uses metamodel {nsUri}, which is not installed. */
 	UNKNOWN_CONTENT_TYPE(201, Severity.ERROR, "Unknown content type", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-202 Upgrade needed (Content type and migration): {uri} uses version {from} of its metamodel. The current version is {to}. */
@@ -53,7 +55,7 @@ public enum EDocumentError {
 	/** EDOC-204 Newer version (Content type and migration): {uri} uses version {version}, newer than this application supports. */
 	NEWER_VERSION(204, Severity.ERROR, "Newer version", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-206 Changes not carried (Content type and migration): Your uncommitted changes to {uri} can't move to version {to} of its metamodel: {detail}. */
-	CHANGES_NOT_CARRIED(206, Severity.WARNING, "Changes not carried", new String[] { "vellum" }, false),
+	CHANGES_NOT_CARRIED(206, Severity.WARNING, "Changes not carried", new String[] { "vellum", "emfstore" }, false),
 	/** EDOC-301 Unreadable (Loading): {uri} could not be read: {detail}. */
 	UNREADABLE(301, Severity.ERROR, "Unreadable", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-302 Missing root (Loading): {uri} has no root element. */

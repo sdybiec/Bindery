@@ -8,7 +8,7 @@
 
 // Bindery's EMFStore engine for browser apps (05-browser.md, EMFStore engine): the EDocument API of
 // @humanfactor/bindery-web over a project of an EMFStore server, through the fork's browser client.
-import type { EObject } from "@emf-sapwood/core";
+import { type EObject, versionOf } from "@emf-sapwood/core";
 import {
   attachmentValues,
   displayName,
@@ -19,11 +19,11 @@ import {
   type EDocumentOptions,
   scheme,
 } from "@humanfactor/bindery-web";
-import { CopyInUseError, type EmfStoreClient, type Project, ServerError } from "emfstore-web-client";
+import { CopyInUseError, type EmfStoreClient, type Project, ServerError, UnknownModelError } from "emfstore-web-client";
 import { type EmfStoreAddress, formatAddress, parseAddress } from "./address.ts";
 import { EmfStoreDocument } from "./document.ts";
 import { failure } from "./errors.ts";
-import { directoryPackage } from "./folders.ts";
+import { directoryPackage, EmfStoreFolders } from "./folders.ts";
 import { EmfStoreProject } from "./project.ts";
 
 export { EmfStoreDocument, type EmfStoreConflict, type EmfStoreConflictFeature, type Resolution } from "./document.ts";
@@ -39,10 +39,16 @@ export interface EmfStoreDocumentEngineOptions {
    * open and save without a connection.
    */
   client(server: string): EmfStoreClient | Promise<EmfStoreClient>;
+  /**
+   * Called when something that came from the server couldn't be kept in the browser's storage, because the disk is full,
+   * say. The action that brought it succeeded, and the document goes on without that. Without it, the browser's
+   * console says so. A Save that fails says so itself (EDOC-401).
+   */
+  onStorageError?(project: string, error: Error): void;
 }
 
-/** A project that has a copy in the browser's storage. */
-export interface EmfStoreLocalProject {
+/** A project that has a local copy in the browser's storage. */
+export interface EmfStoreLocalCopy {
   /** The project's address, for `documents`. */
   readonly uri: string;
   readonly name: string;
@@ -61,6 +67,8 @@ export class EmfStoreDocumentEngine implements EDocumentEngine {
   readonly #projects = new Map<string, Promise<EmfStoreProject>>();
   /** The copies that are being closed, which can only be opened again afterwards. */
   readonly #closing = new Map<string, Promise<void>>();
+  /** The clients of the servers that were used. */
+  readonly #clients = new Set<EmfStoreClient>();
 
   constructor(options: EmfStoreDocumentEngineOptions) {
     this.#options = options;
@@ -98,6 +106,7 @@ export class EmfStoreDocumentEngine implements EDocumentEngine {
     const project = await this.projectAt(address);
     try {
       return await project.oneAtATime(async () => {
+        project.mustTakeChanges(uri);
         await this.confirmPlace(project, address, options);
         await project.confirmOthers(null, "saved", options);
         project.folders.store(address.path, root);
@@ -111,20 +120,20 @@ export class EmfStoreDocumentEngine implements EDocumentEngine {
 
   /**
    * Open: shows a document of the project's local copy, or of the newest version if there is none. A project's own
-   * address opens its document if it has one only (EDOC-102). EDOC-105 if another tab has the local copy, unless the
-   * document is opened read-only.
+   * address opens its document if it has one only (EDOC-102). If another window has the local copy, it asks whether to
+   * open the document read-only from the server (EDOC-112).
    */
   async open(uri: string, options: EDocumentOptions = {}): Promise<EDocument> {
     const address = this.address(uri);
-    const project = await this.projectAt(address, options.readOnly);
+    const project = await this.projectAt(address, async (inUse) => await options.confirm?.(inUse.diagnostic) ?? false);
     try {
       return await project.oneAtATime(async () => {
-        const { folders } = project;
-        const [only, another] = address.path.length === 0 ? folders.documents() : [folders.find(address.path) ?? undefined];
-        if (another !== undefined) {
-          throw new EDocumentException(EDocumentError.INVALID_URI, { uri, engine: this.name });
+        let only = this.#documentAt(project.folders, address);
+        if (only === null && project.documents.size === 0 && !project.hasPending && project.copy.isStored) {
+          await project.refresh(uri); // another user may have added it
+          only = this.#documentAt(project.folders, address);
         }
-        if (only === undefined || only.root === null) {
+        if (only === null) {
           throw new EDocumentException(EDocumentError.NOT_FOUND, { uri: displayName(uri) });
         }
         return [...project.documents].find((each) => each.root === only.root) ??
@@ -135,10 +144,43 @@ export class EmfStoreDocumentEngine implements EDocumentEngine {
     }
   }
 
+  /** The document that an address names, or null. */
+  #documentAt(folders: EmfStoreFolders, address: EmfStoreAddress): { path: string[]; root: EObject } | null {
+    const [only, another] = address.path.length === 0 ? folders.documents() : [folders.find(address.path) ?? undefined];
+    if (another !== undefined) {
+      throw new EDocumentException(EDocumentError.INVALID_URI, { uri: formatAddress(address), engine: this.name });
+    }
+    return only === undefined || only.root === null ? null : { path: [...only.path], root: only.root };
+  }
+
+  /**
+   * Checkout: replaces the project's local copy with the newest version, and opens the document. Asks before it replaces
+   * one, whose saved changes are lost (EDOC-103). EDOC-105 while a document of the project is open.
+   */
+  async checkout(uri: string, options: EDocumentOptions = {}): Promise<EDocument> {
+    const address = this.address(uri);
+    const client = await this.#clientOf(address.server);
+    await this.#mustNotBeOpen(client, address, uri);
+    if (await this.#hasLocalCopy(client, address)) {
+      // the copy is only given up for a document that is there
+      const newest = await this.#fromServer(client, address);
+      try {
+        if (this.#documentAt(new EmfStoreFolders(newest, ""), address) === null) {
+          throw new EDocumentException(EDocumentError.NOT_FOUND, { uri: displayName(uri) });
+        }
+      } finally {
+        await newest.close();
+      }
+      await askToReplace(uri, options);
+      await this.#delete(client, address, uri);
+    }
+    return this.open(uri, options);
+  }
+
   /** The addresses of the documents in a project, whose own address is `emfstore://<server>/<project ID>`. */
   async documents(uri: string): Promise<string[]> {
     const address = this.address(uri);
-    const project = await this.projectAt(address, true);
+    const project = await this.projectAt(address, async () => true);
     try {
       return project.folders.documents().map(({ path }) => formatAddress({ ...address, path }));
     } finally {
@@ -147,17 +189,26 @@ export class EmfStoreDocumentEngine implements EDocumentEngine {
   }
 
   /**
-   * Whether any project in use has saved changes that the server hasn't received. Without a storage, which keeps them,
-   * those of closed documents count too, and an app should warn before its page closes.
+   * Whether any project has saved changes that the server hasn't received, open or not, on the servers that this engine
+   * was used for since the page was loaded. Without a storage they are lost when the page closes, so an app should warn
+   * before.
    */
   async hasPending(): Promise<boolean> {
     const projects = await Promise.allSettled(this.#projects.values());
-    return projects.some((each) => each.status === "fulfilled" && each.value.hasPending);
+    if (projects.some((each) => each.status === "fulfilled" && each.value.hasPending)) {
+      return true;
+    }
+    for (const client of this.#clients) {
+      if (client.user !== null && (await client.storedProjects()).some((each) => each.hasEdits)) {
+        return true;
+      }
+    }
+    return false;
   }
 
-  /** The projects with a local copy in the browser's storage. This needs no server. */
-  async localProjects(server: string): Promise<EmfStoreLocalProject[]> {
-    const client = await this.#options.client(server);
+  /** The projects of a server that have a local copy in the browser's storage. This needs no connection. */
+  async localCopies(server: string): Promise<EmfStoreLocalCopy[]> {
+    const client = await this.#clientOf(server);
     return (await client.storedProjects()).map(({ id, name, hasEdits, savedAt }) => ({
       uri: formatAddress({ server, project: id, path: [] }),
       name,
@@ -167,19 +218,44 @@ export class EmfStoreDocumentEngine implements EDocumentEngine {
   }
 
   /**
-   * Deletes the local copy of a project with its saved changes, which are lost unless they were committed, so an app
-   * should ask first. The next Open loads the newest version. EDOC-105 while a document of the project is open, here
-   * or in another tab.
+   * Deletes the local copy of a project. Asks first if it has changes that the server hasn't received (EDOC-103).
+   * EDOC-105 while a document of the project is open, here or in another window.
    */
-  async deleteLocal(uri: string): Promise<void> {
+  async removeLocalCopy(uri: string, options: EDocumentOptions = {}): Promise<void> {
     const address = this.address(uri);
-    const client = await this.#options.client(address.server);
-    await this.#closing.get(`${address.server}/${address.project}`);
+    const client = await this.#clientOf(address.server);
+    await this.#mustNotBeOpen(client, address, uri);
+    if ((await client.storedProjects()).some((each) => each.id === address.project && each.hasEdits)) {
+      await askToReplace(uri, options);
+    }
+    try {
+      await this.#delete(client, address, uri);
+    } catch (e) {
+      throw (e as EDocumentException).cause instanceof CopyInUseError ? alreadyOpen(uri) : e;
+    }
+  }
+
+  async #delete(client: EmfStoreClient, address: EmfStoreAddress, uri: string): Promise<void> {
+    const key = keyOf(client, address);
+    this.#projects.delete(key); // without a storage, one may be kept for its changes
+    await this.#closing.get(key);
     try {
       await client.deleteStored(address.project);
     } catch (e) {
       throw failure(e, uri, address.server, "write");
     }
+  }
+
+  async #mustNotBeOpen(client: EmfStoreClient, address: EmfStoreAddress, uri: string): Promise<void> {
+    const project = await this.#projects.get(keyOf(client, address))?.catch(() => undefined);
+    if (project !== undefined && project.documents.size > 0) {
+      throw alreadyOpen(uri);
+    }
+  }
+
+  async #hasLocalCopy(client: EmfStoreClient, address: EmfStoreAddress): Promise<boolean> {
+    return this.#projects.has(keyOf(client, address)) ||
+      (await client.storedProjects()).some((each) => each.id === address.project);
   }
 
   /** @internal Fails unless a document can be stored at the address, after asking if there is one (EDOC-103). */
@@ -204,32 +280,35 @@ export class EmfStoreDocumentEngine implements EDocumentEngine {
 
   /**
    * @internal The project's copy, loaded unless it is in use.
-   * @param readOnly whether one that is only read will do, while another tab has the local copy
+   * @param mayOnlyRead whether one from the server will do that can only be read, when another window has the local copy
    */
-  async projectAt(address: EmfStoreAddress, readOnly = false): Promise<EmfStoreProject> {
-    const own = `${address.server}/${address.project}`;
-    for (;;) {
-      let key = own;
+  async projectAt(
+    address: EmfStoreAddress,
+    mayOnlyRead: (inUse: EDocumentException) => Promise<boolean> = async () => false,
+  ): Promise<EmfStoreProject> {
+    const uri = formatAddress(address);
+    const client = await this.#clientOf(address.server);
+    const own = keyOf(client, address);
+    for (let key = own; ;) {
       let loading = this.#projects.get(key);
       if (loading === undefined) {
-        loading = this.#load(address, key, true);
+        loading = this.#load(client, address, key, key !== own);
         this.#projects.set(key, loading);
-      }
-      if (readOnly) {
-        const error = await loading.then(() => null, (e: unknown) => e);
-        if (error instanceof CopyInUseError) {
-          this.#forget(key, loading);
-          key = `${own}?readOnly`;
-          loading = this.#projects.get(key) ?? this.#load(address, key, false);
-          this.#projects.set(key, loading);
-        }
       }
       let project: EmfStoreProject;
       try {
         project = await loading;
       } catch (e) {
         this.#forget(key, loading);
-        throw failure(e, formatAddress(address), address.server, "read", EDocumentError.UNREADABLE);
+        const known = failure(e, uri, address.server, "read", EDocumentError.UNREADABLE);
+        if (e instanceof CopyInUseError && await mayOnlyRead(known)) {
+          key = `${own}?readOnly`;
+          continue;
+        }
+        if (known.code === EDocumentError.UNREADABLE.code && globalThis.isSecureContext === false) {
+          throw e; // the app's mistake: browsers keep copies only for pages loaded with HTTPS
+        }
+        throw known;
       }
       if (!project.isReleased) {
         return project;
@@ -243,29 +322,97 @@ export class EmfStoreDocumentEngine implements EDocumentEngine {
     }
   }
 
-  async #load(address: EmfStoreAddress, key: string, stored: boolean): Promise<EmfStoreProject> {
-    await this.#closing.get(key);
-    const client = await this.#options.client(address.server);
-    if (client.user === null) {
-      throw new ServerError(401, "No user is logged in");
+  async #clientOf(server: string): Promise<EmfStoreClient> {
+    try {
+      const client = await this.#options.client(server);
+      if (client.user === null) {
+        throw new ServerError(401, "No user is logged in");
+      }
+      this.#clients.add(client);
+      return client;
+    } catch (e) {
+      throw failure(e, server, server, "read", EDocumentError.UNREADABLE);
     }
-    const copy: Project = await client.open(address.project, { packages: [directoryPackage()], revertible: true, stored });
+  }
+
+  async #load(client: EmfStoreClient, address: EmfStoreAddress, key: string, isReadOnly: boolean): Promise<EmfStoreProject> {
+    await this.#closing.get(key);
+    const { user } = client;
+    const onStorageError = this.#options.onStorageError?.bind(this.#options, formatAddress({ ...address, path: [] }));
+    const copy = await client.open(address.project, {
+      packages: [directoryPackage()],
+      revertible: true,
+      stored: !isReadOnly,
+      ...(onStorageError === undefined ? {} : { onStorageError }),
+    });
     try {
       const isIt = (each: { readonly id: string }): boolean => each.id === address.project;
       // without a connection, only the local copies can say
       const info = (await client.storedProjects()).find(isIt) ?? (await client.projects()).find(isIt);
-      return new EmfStoreProject(address.server, copy, info?.name ?? "", (closing) => {
-        this.#projects.delete(key);
-        const closed = closing.finally(() => {
-          if (this.#closing.get(key) === closed) {
-            this.#closing.delete(key);
-          }
-        });
-        this.#closing.set(key, closed);
+      return new EmfStoreProject({
+        server: address.server,
+        copy,
+        name: info?.name ?? "",
+        isReadOnly,
+        isSameUser: () => client.user === user,
+        newestVersion: (document) => this.#newestVersion(client, address, document),
+        release: (closing) => {
+          this.#projects.delete(key);
+          const closed = closing.finally(() => {
+            if (this.#closing.get(key) === closed) {
+              this.#closing.delete(key);
+            }
+          });
+          this.#closing.set(key, closed);
+        },
       });
     } catch (e) {
       await copy.close();
       throw e;
     }
+  }
+
+  /** The newest version of a project, which isn't kept. */
+  async #fromServer(client: EmfStoreClient, address: EmfStoreAddress): Promise<Project> {
+    try {
+      return await client.open(address.project, { packages: [directoryPackage()], stored: false });
+    } catch (e) {
+      throw failure(e, formatAddress(address), address.server, "read", EDocumentError.UNREADABLE);
+    }
+  }
+
+  async #newestVersion(client: EmfStoreClient, address: EmfStoreAddress, document?: EmfStoreDocument): Promise<string> {
+    let packages: readonly string[] = [];
+    try {
+      const newest = await client.open(address.project, { packages: [directoryPackage()], stored: false });
+      packages = new EmfStoreFolders(newest, "").documents().flatMap(({ root }) => root?.eClass().ePackage?.nsURI ?? []);
+      await newest.close();
+    } catch (e) {
+      if (e instanceof UnknownModelError) {
+        ({ packages } = e);
+      } // else the server can't say now, and the message goes without the version
+    }
+    const own = document?.root.eClass().ePackage?.nsURI;
+    const family = own == null ? undefined : versionOf(own)?.family;
+    const found = packages.find((each) => family !== undefined && versionOf(each)?.family === family) ?? packages[0];
+    const version = found === undefined ? undefined : versionOf(found)?.version;
+    return version === undefined ? found ?? "unknown" : `${version.major}.${version.minor}.${version.patch}`;
+  }
+}
+
+/** Each user has copies of their own. */
+function keyOf(client: EmfStoreClient, { server, project }: EmfStoreAddress): string {
+  return `${server}/${encodeURIComponent(client.user!)}/${project}`;
+}
+
+function alreadyOpen(uri: string): EDocumentException {
+  return new EDocumentException(EDocumentError.ALREADY_OPEN, { uri: displayName(uri) });
+}
+
+/** Asks before a local copy is given up (EDOC-103); without a yes, fails with it. */
+async function askToReplace(uri: string, options: EDocumentOptions): Promise<void> {
+  const exists = new EDocumentException(EDocumentError.ALREADY_EXISTS, { uri: displayName(uri) });
+  if (options.confirm === undefined || !(await options.confirm(exists.diagnostic))) {
+    throw exists;
   }
 }

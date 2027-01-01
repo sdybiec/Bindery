@@ -55,7 +55,7 @@ if (navigator.onLine) {
 } else {
   client.workAs(user); // the user who logged in last, which the app remembers
 }
-for (const project of await emfstore.localProjects("models.example.com")) {
+for (const project of await emfstore.localCopies("models.example.com")) {
   console.log(project.name, project.hasPending ? "has changes to commit" : "");
 }
 ```
@@ -63,9 +63,11 @@ for (const project of await emfstore.localProjects("models.example.com")) {
 - Your app needs a service worker so that its own files load without a connection. The fork's guide has an example.
 - Commit, Update and Sync fail with [EDOC-601](../reference/errors.md#edoc-601) until there is a connection, and then with [EDOC-501](../reference/errors.md#edoc-501) until the user logs in.
 - `open` shows the browser's copy, which may be behind the server: check `document.isOutOfDate`.
-- One tab at a time can edit a project. Another gets [EDOC-105](../reference/errors.md#edoc-105), and can open documents with `readOnly`.
-- `emfstore.deleteLocal(uri)` deletes the copy of a project with its saved changes. Ask the user first.
-- After [EDOC-705](../reference/errors.md#edoc-705), for example because the model was upgraded meanwhile, the saved changes can't be committed. Let the user keep them with Save On..., then call `deleteLocal`.
+- One tab at a time can edit a project. In another, `open` asks through `confirm` whether to open the document read-only from the server ([EDOC-112](../reference/errors.md#edoc-112)).
+- `emfstore.checkout(uri, { confirm })` replaces the browser's copy with the newest version. It asks first ([EDOC-103](../reference/errors.md#edoc-103)), because saved changes are lost.
+- `emfstore.removeLocalCopy(uri, { confirm })` deletes the copy of a project, and asks first if changes would be lost. Nothing else deletes copies, so offer it on shared computers: copies aren't encrypted.
+- If the project's model was upgraded meanwhile, the saved changes can't be committed, and the document becomes read-only ([EDOC-206](../reference/errors.md#edoc-206)). Save On... keeps them in an XMI file, for example, and `checkout` drops them. Ship the old and the new model for a while, or the copy doesn't open ([EDOC-201](../reference/errors.md#edoc-201)).
+- Call `navigator.storage.persist()`, so that the browser doesn't delete the copies when the disk is nearly full.
 - Browsers can delete what sites store. Safari does so after seven days without a visit, unless the app is on the home screen. Commit soon after the connection is back.
 
 ## Newer versions and conflicts

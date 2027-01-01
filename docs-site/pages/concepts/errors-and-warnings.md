@@ -70,6 +70,7 @@ The warnings engines ask:
 | Code | Asked during | Continue means |
 | --- | --- | --- |
 | [EDOC-103 Already exists](../reference/errors.md#edoc-103) | Actions that would replace a document, such as New, Save As... and, on Vellum, Checkout and Share | Replace the existing document |
+| [EDOC-112 Open in another window](../reference/errors.md#edoc-112) | Open on EMFStore in the browser, when another tab has the project open | Open the document read-only, as the server has it |
 | [EDOC-202 Upgrade needed](../reference/errors.md#edoc-202) | Open | Upgrade the document with Cambium |
 | [EDOC-206 Changes not carried](../reference/errors.md#edoc-206) | Open on Vellum, after the project was upgraded on the server | Open the local copy read-only, with the changes that couldn't be carried to the new version |
 | [EDOC-303 Unresolved references](../reference/errors.md#edoc-303) | Open | Open with the references unresolved |

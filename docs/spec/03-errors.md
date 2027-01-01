@@ -29,6 +29,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-109 | Offline unavailable | Error | CDO | {uri} can't be opened offline. | Open it online, or ask {server}'s administrator to set it up for offline work |
 | EDOC-110 | Delete document | Warning | Shared | {uri} will be deleted from {server} for everyone. This can't be undone. | Delete it, or cancel |
 | EDOC-111 | Not deleted | Error | Shared | {uri} could not be deleted: {detail}. | Fix the cause, then delete it again |
+| EDOC-112 | Open in another window | Warning | EMFStore | {uri} belongs to a project that is open in another window. | Open it read-only from the server, or cancel |
 
 ## Content type and migration (2xx)
 
@@ -38,7 +39,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-202 | Upgrade needed | Warning | All | {uri} uses version {from} of its metamodel. The current version is {to}. | Upgrade, or open the upgraded version read-only |
 | EDOC-203 | Upgrade failed | Error | All | Upgrading {uri} from {from} to {to} failed: {detail}. | Report the failure; the document was not changed |
 | EDOC-204 | Newer version | Error | All | {uri} uses version {version}, newer than this application supports. | Update the application |
-| EDOC-206 | Changes not carried | Warning | Vellum | Your uncommitted changes to {uri} can't move to version {to} of its metamodel: {detail}. | Open your copy read-only and Save As... to keep them, or cancel |
+| EDOC-206 | Changes not carried | Warning | Vellum, EMFStore | Your uncommitted changes to {uri} can't move to version {to} of its metamodel: {detail}. | Open your copy read-only and Save As... to keep them, or cancel |
 
 ## Loading (3xx)
 

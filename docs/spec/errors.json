@@ -209,6 +209,22 @@
       "retryable": false
     },
     {
+      "code": "EDOC-112",
+      "constant": "OPEN_IN_ANOTHER_WINDOW",
+      "name": "Open in another window",
+      "category": "Location and identity",
+      "severity": "warning",
+      "engines": [
+        "emfstore"
+      ],
+      "message": "{uri} belongs to a project that is open in another window.",
+      "placeholders": [
+        "uri"
+      ],
+      "recovery": "Open it read-only from the server, or cancel",
+      "retryable": false
+    },
+    {
       "code": "EDOC-201",
       "constant": "UNKNOWN_CONTENT_TYPE",
       "name": "Unknown content type",
@@ -298,7 +314,8 @@
       "category": "Content type and migration",
       "severity": "warning",
       "engines": [
-        "vellum"
+        "vellum",
+        "emfstore"
       ],
       "message": "Your uncommitted changes to {uri} can't move to version {to} of its metamodel: {detail}.",
       "placeholders": [

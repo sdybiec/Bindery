@@ -8,9 +8,9 @@
 
 // The local copy of a project, which its open documents share (09-model-folders.md, DIR-04).
 import { EDocumentError, EDocumentException, type EDocumentOptions } from "@humanfactor/bindery-web";
-import { type Change, type Conflict, type KeptEdits, type Project, ServerError } from "emfstore-web-client";
+import { type Change, type Conflict, type KeptEdits, ModelChangedError, type Project, ServerError, UnknownModelError } from "emfstore-web-client";
 import type { EmfStoreDocument } from "./document.ts";
-import { failure } from "./errors.ts";
+import { failure, notCarried } from "./errors.ts";
 import { EmfStoreFolders } from "./folders.ts";
 
 /** How often Sync starts again because another user committed between its Update and its Commit. */
@@ -22,11 +22,26 @@ export interface Decided {
   readonly mine: readonly string[];
 }
 
+/** What the engine gives a copy it loaded. */
+export interface EmfStoreProjectOptions {
+  readonly server: string;
+  readonly copy: Project;
+  readonly name: string;
+  /** Whether it can only be read, because another window has the local copy. */
+  readonly isReadOnly: boolean;
+  /** Whether the user who opened it is still the one who is logged in. */
+  isSameUser(): boolean;
+  /** The version the model of a document has on the server now, as text. */
+  newestVersion(document: EmfStoreDocument | undefined): Promise<string>;
+  release(closing: Promise<void>): void;
+}
+
 /** @internal */
 export class EmfStoreProject {
   readonly server: string;
   readonly copy: Project;
   readonly name: string;
+  readonly isReadOnly: boolean;
   readonly documents = new Set<EmfStoreDocument>();
   /** The edits as last saved, which the next Commit sends. */
   #saved: KeptEdits;
@@ -37,16 +52,19 @@ export class EmfStoreProject {
   /** What the pending edits say about each element, until the next edit. */
   #states: Map<string, "NEW" | "CHANGED"> | null = null;
   #busy: Promise<unknown> = Promise.resolve();
-  readonly #release: (closing: Promise<void>) => void;
-  #askedToKeep = false;
+  readonly #options: EmfStoreProjectOptions;
+  /** The version the server's model has, once it refused the changes because they were made with an older one. */
+  #upgradedTo: string | null = null;
   isReleased = false;
 
-  constructor(server: string, copy: Project, name: string, release: (closing: Promise<void>) => void) {
+  constructor(options: EmfStoreProjectOptions) {
+    const { server, copy, name, isReadOnly } = options;
     this.server = server;
     this.copy = copy;
     this.name = name;
+    this.isReadOnly = isReadOnly;
+    this.#options = options;
     this.#saved = copy.keptEdits();
-    this.#release = release;
     copy.onEdit(() => {
       this.#states = null;
     });
@@ -67,6 +85,36 @@ export class EmfStoreProject {
   /** Whether there are saved changes that the server hasn't received. */
   get hasPending(): boolean {
     return this.#saved.elements.length + this.#saved.deleted.length > 0;
+  }
+
+  /** Whether its changes were made with an older model than the project has now, so that they can't be sent. */
+  get isUpgraded(): boolean {
+    return this.#upgradedTo !== null;
+  }
+
+  /** EDOC-206 if the project's model was upgraded and the changes can't be sent. */
+  mustTakeChanges(uri: string): void {
+    if (this.#upgradedTo !== null) {
+      throw notCarried(uri, this.#upgradedTo);
+    }
+  }
+
+  /** What an exchange with the server failed with. */
+  async #failure(e: unknown, uri: string, permission: "read" | "write"): Promise<EDocumentException> {
+    if (!(e instanceof ModelChangedError) || e.cause instanceof UnknownModelError) {
+      return failure(e, uri, this.server, permission);
+    }
+    this.#upgradedTo = await this.#options.newestVersion([...this.documents][0]);
+    this.documents.forEach((each) => each.becameReadOnly());
+    this.#statesChanged();
+    return notCarried(uri, this.#upgradedTo, e);
+  }
+
+  /** EDOC-501 if another user logged in, who must not send this user's changes. */
+  #mustBeSameUser(uri: string): void {
+    if (!this.#options.isSameUser()) {
+      throw failure(new ServerError(401, "Another user is logged in"), uri, this.server, "write");
+    }
   }
 
   /** Runs one action after the other, so that none sees the copy while another changes it. */
@@ -115,7 +163,7 @@ export class EmfStoreProject {
     this.#stopFollowing = null;
     if ((!this.copy.hasEdits || this.copy.isStored) && !this.isReleased) {
       this.isReleased = true;
-      this.#release(this.copy.close());
+      this.#options.release(this.copy.close());
     }
   }
 
@@ -173,11 +221,6 @@ export class EmfStoreProject {
     } catch (e) {
       throw failure(e, uri, this.server, "write");
     }
-    if (this.copy.isStored && !this.#askedToKeep) {
-      this.#askedToKeep = true;
-      // without it, the browser may delete the changes when space is short; the user may say no
-      void globalThis.navigator?.storage?.persist?.().catch(() => false);
-    }
     this.documents.forEach((each) => each.wasSaved());
     this.#statesChanged();
   }
@@ -194,6 +237,7 @@ export class EmfStoreProject {
     if (!this.copy.hasEdits) {
       return;
     }
+    this.#mustBeSameUser(uri);
     let change: Change | null;
     try {
       ({ change } = await this.copy.commit(message, { onlyNewest: true }));
@@ -201,7 +245,7 @@ export class EmfStoreProject {
       if (e instanceof ServerError && e.status === 409) {
         this.setOutOfDate(true);
       }
-      throw failure(e, uri, this.server, "write");
+      throw await this.#failure(e, uri, "write");
     }
     this.#follow();
     // with edits made meanwhile, the copy stays at its version, and what was saved stays what to go back to
@@ -212,6 +256,7 @@ export class EmfStoreProject {
 
   /** Brings in newer versions, or fails with EDOC-702 and changes nothing if there is something to decide. */
   async update(document: EmfStoreDocument, decided?: Decided): Promise<void> {
+    this.#mustBeSameUser(document.uri);
     this.#decided = {
       theirs: [...(decided === undefined ? [] : this.#decided.theirs), ...(decided?.theirs ?? [])],
       mine: [...(decided === undefined ? [] : this.#decided.mine), ...(decided?.mine ?? [])],
@@ -221,7 +266,7 @@ export class EmfStoreProject {
     try {
       ({ change, conflicts } = await this.copy.update({ ask: true, ...this.#decided }));
     } catch (e) {
-      throw failure(e, document.uri, this.server, "read");
+      throw await this.#failure(e, document.uri, "read");
     }
     if (change === null && conflicts.length > 0) {
       this.#conflicts = conflicts;
@@ -230,6 +275,16 @@ export class EmfStoreProject {
       throw new EDocumentException(EDocumentError.MERGE_NEEDED, { uri: document.displayName, count });
     }
     this.#arrived(change);
+  }
+
+  /** Brings a copy that has no edits up to date. */
+  async refresh(uri: string): Promise<void> {
+    this.#mustBeSameUser(uri);
+    try {
+      this.#arrived(await this.copy.refresh());
+    } catch (e) {
+      throw await this.#failure(e, uri, "read");
+    }
   }
 
   async sync(document: EmfStoreDocument, message: string): Promise<void> {

@@ -15,6 +15,12 @@ import {
 } from "@humanfactor/bindery-web";
 import { CopyInUseError, ModelChangedError, ServerError, UnknownModelError } from "emfstore-web-client";
 
+/** EDOC-206: the changes were made with an older model than the project has now. */
+export function notCarried(uri: string, to: string, cause?: unknown): EDocumentException {
+  const detail = "changes can't be moved to a new version in the browser";
+  return new EDocumentException(EDocumentError.CHANGES_NOT_CARRIED, { uri: displayName(uri), to, detail }, { cause });
+}
+
 export function failure(
   e: unknown,
   uri: string,
@@ -33,10 +39,12 @@ export function failure(
     return as(EDocumentError.UNKNOWN_CONTENT_TYPE, { nsUri: e.packages.join(", ") });
   }
   if (e instanceof CopyInUseError) {
-    return as(EDocumentError.ALREADY_OPEN, {});
+    return as(EDocumentError.OPEN_IN_ANOTHER_WINDOW, {});
   }
   if (e instanceof ModelChangedError) {
-    return as(EDocumentError.DIFFERENT_HISTORY, {});
+    return e.cause instanceof UnknownModelError // the app no longer has the older model
+      ? failure(e.cause, uri, server, permission)
+      : notCarried(uri, "unknown", e);
   }
   if (e instanceof ServerError) {
     switch (e.status) {

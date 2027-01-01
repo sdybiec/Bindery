@@ -25,6 +25,7 @@ export type EDocumentCode =
   | "EDOC-109"
   | "EDOC-110"
   | "EDOC-111"
+  | "EDOC-112"
   | "EDOC-201"
   | "EDOC-202"
   | "EDOC-203"
@@ -227,6 +228,18 @@ export const EDocumentError = {
     placeholders: ["detail", "uri"],
     retryable: false,
   },
+  OPEN_IN_ANOTHER_WINDOW: {
+    code: "EDOC-112",
+    constant: "OPEN_IN_ANOTHER_WINDOW",
+    name: "Open in another window",
+    category: "Location and identity",
+    severity: "warning",
+    engines: ["emfstore"],
+    message: "{uri} belongs to a project that is open in another window.",
+    recovery: "Open it read-only from the server, or cancel",
+    placeholders: ["uri"],
+    retryable: false,
+  },
   UNKNOWN_CONTENT_TYPE: {
     code: "EDOC-201",
     constant: "UNKNOWN_CONTENT_TYPE",
@@ -281,7 +294,7 @@ export const EDocumentError = {
     name: "Changes not carried",
     category: "Content type and migration",
     severity: "warning",
-    engines: ["vellum"],
+    engines: ["vellum", "emfstore"],
     message: "Your uncommitted changes to {uri} can't move to version {to} of its metamodel: {detail}.",
     recovery: "Open your copy read-only and Save As... to keep them, or cancel",
     placeholders: ["detail", "to", "uri"],

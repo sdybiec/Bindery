@@ -115,8 +115,8 @@ export class EmfStoreDocument implements EDocument {
   }
 
   /**
-   * Whether the project has saved changes, of any of its documents, that the server hasn't received. They are kept in
-   * memory only, so an app should warn before its page closes.
+   * Whether the project has saved changes, of any of its documents, that the server hasn't received. Unless the client
+   * has a storage, they are kept in memory only, so an app should warn before its page closes.
    */
   get hasPending(): boolean {
     return this.#open && this.#project.hasPending;
@@ -248,7 +248,7 @@ export class EmfStoreDocument implements EDocument {
         this.#rootId = target.copy.elementId(copy)!;
         target.add(this);
         this.#show(copy);
-        target.save(uri);
+        await target.save(uri);
       });
     } finally {
       target.releaseIfUnused();
@@ -362,7 +362,7 @@ export class EmfStoreDocument implements EDocument {
 
   async #save(options: EDocumentOptions): Promise<void> {
     await this.#project.confirmOthers(this, "saved", options);
-    this.#project.save(this.uri);
+    await this.#project.save(this.uri);
   }
 
   #action(action: () => Promise<void>): Promise<void> {

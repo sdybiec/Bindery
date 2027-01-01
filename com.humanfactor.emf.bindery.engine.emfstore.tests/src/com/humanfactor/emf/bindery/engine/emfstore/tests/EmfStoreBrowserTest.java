@@ -44,7 +44,7 @@ import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
  */
 class EmfStoreBrowserTest {
 
-	private static final int PROJECTS = 40;
+	private static final int PROJECTS = 45;
 
 	@TempDir
 	private Path folder;

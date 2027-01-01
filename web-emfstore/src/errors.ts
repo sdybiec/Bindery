@@ -13,7 +13,7 @@ import {
   type EDocumentErrorInfo,
   EDocumentException,
 } from "@humanfactor/bindery-web";
-import { ServerError, UnknownModelError } from "emfstore-web-client";
+import { CopyInUseError, ModelChangedError, ServerError, UnknownModelError } from "emfstore-web-client";
 
 export function failure(
   e: unknown,
@@ -31,6 +31,12 @@ export function failure(
     new EDocumentException(error, { uri: name, server, ...values }, { cause: e });
   if (e instanceof UnknownModelError) {
     return as(EDocumentError.UNKNOWN_CONTENT_TYPE, { nsUri: e.packages.join(", ") });
+  }
+  if (e instanceof CopyInUseError) {
+    return as(EDocumentError.ALREADY_OPEN, {});
+  }
+  if (e instanceof ModelChangedError) {
+    return as(EDocumentError.DIFFERENT_HISTORY, {});
   }
   if (e instanceof ServerError) {
     switch (e.status) {

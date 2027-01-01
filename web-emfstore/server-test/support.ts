@@ -14,7 +14,7 @@ import { create, type EClass, type EList, type EObject, type EPackage, globalReg
 import { AddCommand, SetCommand } from "@emf-sapwood/edit";
 import { loadXmi } from "@emf-sapwood/xmi";
 import type { EDocument, EDocumentDiagnostic } from "@humanfactor/bindery-web";
-import { EmfStoreClient } from "emfstore-web-client";
+import { type CopyStorage, EmfStoreClient, IndexedDbStorage } from "emfstore-web-client";
 import { type EmfStoreDocument, EmfStoreDocumentEngine } from "../src/index.ts";
 
 interface Setup {
@@ -37,6 +37,7 @@ function fail(message: string): never {
 }
 
 let model: EPackage | null = null;
+let used = 0;
 
 export async function registerModel(): Promise<EPackage> {
   if (model === null) {
@@ -63,11 +64,64 @@ function register(ecore: string): EPackage {
 
 const opened = new Set<EDocument>();
 
-/** An engine as another user's page has it. */
-export async function newPage(): Promise<EmfStoreDocumentEngine> {
+let browsers = 0;
+
+/** What the pages of one browser share: its storage, and whether there is a connection. */
+export class Browser {
+  readonly storage: CopyStorage = "indexedDB" in globalThis ? new IndexedDbStorage(`test-${browsers++}`) : new MapStorage();
+  isOnline = true;
+  /** The client of the page that was opened last. */
+  client!: EmfStoreClient;
+}
+
+/** Stands in for the browser's database in Node.js. */
+class MapStorage implements CopyStorage {
+  readonly #values = new Map<string, unknown>();
+  readonly #locks = new Set<string>();
+
+  async get(key: string): Promise<unknown> {
+    return structuredClone(this.#values.get(key));
+  }
+
+  async keys(prefix: string): Promise<string[]> {
+    return [...this.#values.keys()].filter((each) => each.startsWith(prefix));
+  }
+
+  async put(values: ReadonlyMap<string, unknown>): Promise<void> {
+    for (const [key, value] of values) {
+      if (value === undefined) {
+        this.#values.delete(key);
+      } else {
+        this.#values.set(key, structuredClone(value));
+      }
+    }
+  }
+
+  async lock(name: string): Promise<(() => void) | null> {
+    if (this.#locks.has(name)) {
+      return null;
+    }
+    this.#locks.add(name);
+    return () => this.#locks.delete(name);
+  }
+}
+
+/** An engine as another user's page has it, or as a page of a browser has it that keeps local copies. */
+export async function newPage(browser?: Browser): Promise<EmfStoreDocumentEngine> {
   await registerModel();
-  const client = new EmfStoreClient({ url: setup.url });
-  await client.logIn(setup.user, setup.password);
+  const client = new EmfStoreClient(browser === undefined ? { url: setup.url } : {
+    url: setup.url,
+    storage: browser.storage,
+    fetch: (input, init) => browser.isOnline ? fetch(input, init) : Promise.reject(new TypeError("No connection")),
+  });
+  if (browser === undefined || browser.isOnline) {
+    await client.logIn(setup.user, setup.password);
+  } else {
+    client.workAs(setup.user);
+  }
+  if (browser !== undefined) {
+    browser.client = client;
+  }
   const engine = new EmfStoreDocumentEngine({ client: () => client });
   for (const method of ["open", "create"] as const) {
     const original = (engine[method] as (...given: unknown[]) => Promise<EDocument>).bind(engine);
@@ -90,11 +144,14 @@ export async function closeAll(): Promise<void> {
   opened.clear();
 }
 
-let used = 0;
-
 /** The address of a project no other test uses. */
 export function newProject(): string {
   return `emfstore://${setup.server}/${setup.projects[used++] ?? fail("EmfStoreBrowserTest has to make more projects")}`;
+}
+
+/** Takes projects from the end, because each test file counts for itself. */
+export function useLastProjects(count: number): void {
+  used = setup.projects.length - count;
 }
 
 export async function open(engine: EmfStoreDocumentEngine, uri: string, options = {}): Promise<EmfStoreDocument> {

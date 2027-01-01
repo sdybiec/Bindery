@@ -99,7 +99,7 @@ The Vellum engine also stops a Commit for a duplicate the user has to decide ([E
 - **Writing partitioned documents (FS-03).** Partitioned documents open read-only: no Save, Save As... or Save On... from one, and New or Save As... never write one.
 - **Upgrading (SPI-05).** A document older than the registered package's version fails to open with [EDOC-202](../reference/errors.md#edoc-202). With the `readOnly` option it opens read-only at its own version instead.
 - **CDO.** The browser has XMI, Vellum and EMFStore engines only.
-- **EMFStore** documents have no attachments, version history or business keys in the browser, and changes that aren't committed are lost when the page closes ([Limits](emfstore.md#limits)).
+- **EMFStore** documents have no attachments, version history or business keys in the browser ([Limits](emfstore.md#limits)).
 - **Vellum** documents can't be upgraded in the browser ([Model upgrades](vellum.md#model-upgrades)), and a model segment other than the project isn't opened yet.
 
 The browser showcase, `examples/showcase-web`, uses both packages end to end; see [Try the showcase](../getting-started/showcase.md). The full rules are in [05-browser.md](../../../docs/spec/05-browser.md).

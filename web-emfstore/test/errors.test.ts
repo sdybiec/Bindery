@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: EPL-2.0
 
 import { EDocumentError, EDocumentException } from "@humanfactor/bindery-web";
-import { ServerError, UnknownModelError } from "emfstore-web-client";
+import { CopyInUseError, ModelChangedError, ServerError, UnknownModelError } from "emfstore-web-client";
 import { expect, test } from "vitest";
 import { EmfStoreDocumentEngine } from "../src/index.ts";
 import { failure } from "../src/errors.ts";
@@ -34,6 +34,8 @@ test("WEB-08: what the server answers has the desktop's codes", () => {
     expect(made.message, "every placeholder has a value").not.toMatch(/[{}]|undefined/);
   }
   expect(failure(new UnknownModelError(["http://a/1"]), uri, server, "read").message).toContain("http://a/1");
+  expect(failure(new CopyInUseError(), uri, server, "read").code).toBe("EDOC-105");
+  expect(failure(new ModelChangedError(), uri, server, "write").code).toBe("EDOC-705");
   const known = new EDocumentException(EDocumentError.READ_ONLY, { uri: "Orders" });
   expect(failure(known, uri, server, "read")).toBe(known);
 });

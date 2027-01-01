@@ -195,13 +195,24 @@ The browser's EMFStore engine, `EmfStoreDocumentEngine`, short ID `emfstore`, wo
 
 **URIs.** The desktop's, `emfstore://<server>/<project>/<path>` ([09-model-folders.md](09-model-folders.md)), including the address of a project alone when it holds one document. `documents(uri)` lists the addresses of a project's documents. The desktop's `new/` and `local/` addresses fail with EDOC-102, since the browser can't create projects.
 
-**One copy for each project.** Documents of a project share its copy, as on the desktop (DIR-04). Each has its own editing domain and undo history. The copy is in memory only. It stays while a document is open or a saved change waits for its Commit, so saved changes outlive Close and are there at the next Open, but not a reload of the page. `hasPending` on a document, and `hasPending()` on the engine, say whether there are any, so that an app can warn before its page closes.
+**One copy for each project.** Documents of a project share its copy, as on the desktop (DIR-04). Each has its own editing domain and undo history. `hasPending` on a document, and `hasPending()` on the engine, say whether saved changes wait for a Commit.
+
+**Local copies.** If the app gives its client a storage, such as the client's `IndexedDbStorage`, the browser keeps a copy of each project it opens, with the saved changes, as the desktop's workspace does. Saved changes then outlive the page, and documents open, save and close without a connection; Commit, Update and Sync fail with EDOC-601 until there is one.
+
+- **Open** shows the local copy, which may be behind the server. `isOutOfDate` says so once the client has reached the server, and Update brings in the rest. Without a local copy, Open loads the newest version, which needs a connection.
+- **Each user has their own copies.** The app tells the client who works without a connection, with `workAs`. The server asks for a login before the next request.
+- **One tab at a time** has a project's local copy. In another tab, Open fails with EDOC-105, except with the `readOnly` option, which shows the server's newest version. So does New.
+- **Save** fails with EDOC-401 if the browser can't store the changes, and they stay unsaved. The first Save of a project asks the browser for persistent storage, so that it doesn't delete the changes when space is short. Some browsers ask the user, and may refuse.
+- **`localProjects(server)`** lists the projects with a local copy, and whether each has changes that the server hasn't received. `deleteLocal(uri)` deletes a copy with its saved changes, so an app should ask first. It fails with EDOC-105 while the project is open.
+- **A model that changed meanwhile.** If the server's project has another version of its model, a copy without saved changes is loaded again. Saved changes stay, but Commit, Update and Sync fail with EDOC-705. Save On... keeps them elsewhere, and `deleteLocal` gives them up. Bringing them to the new version is undecided ([open-questions.md](open-questions.md)).
+
+Without a storage, the copy is in memory only. It stays while a document is open or a saved change waits for its Commit, so saved changes outlive Close but not a reload of the page, and an app should ask `hasPending()` before its page closes.
 
 | Action | Behavior |
 | --- | --- |
 | New | Adds the document, and the folders its path names, to an existing project. The next Commit sends it. Asks before replacing a document (EDOC-103). A path that is a folder, or is below a document, fails with EDOC-102. |
-| Open | Loads the newest version, or shows the copy in use. EDOC-101 if the project has no such document, and EDOC-201 if a package of the project isn't registered. |
-| Save | Keeps the changes for the next Commit. The project's documents are saved together: if others have unsaved changes, it asks to save them too (EDOC-407). |
+| Open | Shows the copy in use or the local copy, or else loads the newest version. EDOC-101 if the project has no such document, and EDOC-201 if a package of the project isn't registered. |
+| Save | Keeps the changes for the next Commit, and needs no connection. The project's documents are saved together: if others have unsaved changes, it asks to save them too (EDOC-407). |
 | Save As... | Copies the document, as it is now, to another path of the project or to another project on the same server. The document then shows the copy, without undo history, and the original keeps its last save. Another server fails with EDOC-102; Save On... goes there. |
 | Save On... | A copy made by the target engine's New (EDOC-801). |
 | Close | With Discard, goes back to the last Save. That discards the unsaved changes of the project's other documents too, after asking (EDOC-407). |
@@ -215,8 +226,8 @@ The browser's EMFStore engine, `EmfStoreDocumentEngine`, short ID `emfstore`, wo
 - **Conflicts (SH-09).** `conflicts()` lists each element that both sides changed, with both values of each feature, or `deleted` when another user deleted it. Elements decided together are `linked`. `resolve` takes `KEEP_MINE`, `KEEP_THEIRS`, or a choice for each element, and then updates. For a deleted element only theirs can be kept. If a newer version conflicts in other places, `resolve` fails with EDOC-702 again for those, and the earlier choices stay.
 - **Errors.** The desktop's codes: EDOC-601 without a connection, EDOC-501, EDOC-502, EDOC-705 when the project's history changed, for example after a restore, EDOC-707 while another user's Sync holds the project, and EDOC-604 while the server is in maintenance.
 
-**Not yet.** Attachments: New asks before it stores a model with attachment values, which arrive without their content (EDOC-801). Creating projects, business keys, version history, branches, changes that outlive the page, and all-or-nothing commands in a conflict, which the desktop has (02-engines.md, EMFStore engine).
+**Not yet.** Attachments: New asks before it stores a model with attachment values, which arrive without their content (EDOC-801). Creating projects, business keys, version history, branches, and all-or-nothing commands in a conflict, which the desktop has (02-engines.md, EMFStore engine).
 
 **Connections.** While a document is open, its project keeps a request to the server open for out-of-date notices. A browser opens six connections to a server at most over HTTP/1.1, for all its tabs together, so with six projects in use every further request would wait without an error. The server therefore has to offer browsers HTTP/2, where the requests share one connection. EMFStore does so since 2.15.0, and a web server in front of it has to as well.
 
-**Tests.** `EmfStoreBrowserTest`, a desktop test, starts a server, fills projects with the desktop engine, runs `web-emfstore/server-test` on them in Node.js and in Chromium, and opens what the browser made.
+**Tests.** `EmfStoreBrowserTest`, a desktop test, starts a server, fills projects with the desktop engine, runs `web-emfstore/server-test` on them in Node.js and in Chromium, and opens what the browser made. In Chromium, local copies are in the browser's own database.

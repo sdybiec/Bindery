@@ -33,7 +33,7 @@ const document = (await engines.open(addresses[0], { confirm })) as EmfStoreDocu
 | Action | Call | Behavior |
 | --- | --- | --- |
 | New | `engines.create(uri, root)` | Adds the document and its folders to an existing project |
-| Open | `engines.open(uri)` | Opens a document at its newest version. [EDOC-201](../reference/errors.md#edoc-201) if a package of the project isn't registered |
+| Open | `engines.open(uri)` | Opens the browser's copy of a document, or its newest version if there is none. [EDOC-201](../reference/errors.md#edoc-201) if a package of the project isn't registered |
 | Save | `document.save()` | Keeps the changes for the next Commit |
 | Save As... | `document.saveAs(uri)` | Copies the document within the server, and shows the copy |
 | Commit | `document.commit(message)` | Saves, then sends the project's changes as one version. [EDOC-703](../reference/errors.md#edoc-703) if the server has a newer one |
@@ -41,6 +41,32 @@ const document = (await engines.open(addresses[0], { confirm })) as EmfStoreDocu
 | Sync | `document.sync(message)` | Update, then Commit |
 
 The documents of a project share one copy of it, so they are saved, committed and updated together. When other open documents have unsaved changes, Save and Close with Discard ask first ([EDOC-407](../reference/errors.md#edoc-407)), through the `confirm` option.
+
+## Work without a connection
+
+Give the client a storage, and the browser keeps a copy of each project it opens, with the saved changes. They survive a reload, and documents open and save without a connection.
+
+```ts
+import { EmfStoreClient, IndexedDbStorage } from "emfstore-web-client";
+
+const client = new EmfStoreClient({ url: "https://models.example.com:8443", storage: new IndexedDbStorage() });
+if (navigator.onLine) {
+  await client.logIn(user, password);
+} else {
+  client.workAs(user); // the user who logged in last, which the app remembers
+}
+for (const project of await emfstore.localProjects("models.example.com")) {
+  console.log(project.name, project.hasPending ? "has changes to commit" : "");
+}
+```
+
+- Your app needs a service worker so that its own files load without a connection. The fork's guide has an example.
+- Commit, Update and Sync fail with [EDOC-601](../reference/errors.md#edoc-601) until there is a connection, and then with [EDOC-501](../reference/errors.md#edoc-501) until the user logs in.
+- `open` shows the browser's copy, which may be behind the server: check `document.isOutOfDate`.
+- One tab at a time can edit a project. Another gets [EDOC-105](../reference/errors.md#edoc-105), and can open documents with `readOnly`.
+- `emfstore.deleteLocal(uri)` deletes the copy of a project with its saved changes. Ask the user first.
+- After [EDOC-705](../reference/errors.md#edoc-705), for example because the model was upgraded meanwhile, the saved changes can't be committed. Let the user keep them with Save On..., then call `deleteLocal`.
+- Browsers can delete what sites store. Safari does so after seven days without a visit, unless the app is on the home screen. Commit soon after the connection is back.
 
 ## Newer versions and conflicts
 
@@ -63,7 +89,7 @@ If another user deleted an element, only theirs can be kept. If yet another vers
 
 ## Limits
 
-- **Changes that aren't committed are lost when the page closes or reloads,** saved or not. Ask `emfstore.hasPending()` whether there are any, and warn the user.
+- **Without a storage, changes that aren't committed are lost when the page closes or reloads,** saved or not. Ask `emfstore.hasPending()` whether there are any, and warn the user.
 - **Browsers need HTTP/2 for more than five open projects,** counting all tabs. Without it, requests to the server wait without an error. EMFStore 2.15.0 and later offer it. If a web server is in front, turn it on there too; for nginx, `http2 on;`.
 - Projects can't be created in the browser.
 - Attachments aren't supported: New asks before it stores a model with attachment values ([EDOC-801](../reference/errors.md#edoc-801)).

@@ -37,10 +37,11 @@ export class EmfStoreProject {
   /** What the pending edits say about each element, until the next edit. */
   #states: Map<string, "NEW" | "CHANGED"> | null = null;
   #busy: Promise<unknown> = Promise.resolve();
-  readonly #release: () => void;
+  readonly #release: (closing: Promise<void>) => void;
+  #askedToKeep = false;
   isReleased = false;
 
-  constructor(server: string, copy: Project, name: string, release: () => void) {
+  constructor(server: string, copy: Project, name: string, release: (closing: Promise<void>) => void) {
     this.server = server;
     this.copy = copy;
     this.name = name;
@@ -77,14 +78,30 @@ export class EmfStoreProject {
 
   add(document: EmfStoreDocument): void {
     this.documents.add(document);
-    this.#stopFollowing ??= this.copy.follow({
-      hold: true,
-      onWaiting: () => this.setOutOfDate(true),
-      onError: () => undefined, // best effort: the next action that reaches the server says what is wrong
-    });
+    this.#follow();
   }
 
-  /** The last document's end lets go of the copy, unless it has changes that the server hasn't received. */
+  #follow(): void {
+    if (this.#stopFollowing !== null || this.documents.size === 0) {
+      return;
+    }
+    const stop = this.copy.follow({
+      hold: true,
+      onWaiting: () => this.setOutOfDate(true),
+      // best effort: the next action that reaches the server says what is wrong, or follows again
+      onError: (_error, goesOn) => {
+        if (!goesOn && this.#stopFollowing === stop) {
+          this.#stopFollowing = null;
+        }
+      },
+    });
+    this.#stopFollowing = stop;
+  }
+
+  /**
+   * The last document's end lets go of the copy, unless it is only in memory and has changes that the server hasn't
+   * received.
+   */
   remove(document: EmfStoreDocument): void {
     this.documents.delete(document);
     this.releaseIfUnused();
@@ -96,9 +113,9 @@ export class EmfStoreProject {
     }
     this.#stopFollowing?.();
     this.#stopFollowing = null;
-    if (!this.copy.hasEdits && !this.isReleased) {
+    if ((!this.copy.hasEdits || this.copy.isStored) && !this.isReleased) {
       this.isReleased = true;
-      this.#release();
+      this.#release(this.copy.close());
     }
   }
 
@@ -145,12 +162,21 @@ export class EmfStoreProject {
     }
   }
 
-  /** Keeps every edit as saved. Sends nothing. */
-  save(uri: string): void {
+  /** Keeps every edit as saved, in the browser's storage if the app gave one. Sends nothing. */
+  async save(uri: string): Promise<void> {
     try {
-      this.#saved = this.copy.keptEdits();
+      const saved = this.copy.keptEdits();
+      if (this.copy.isStored) {
+        await this.copy.save();
+      }
+      this.#saved = saved;
     } catch (e) {
       throw failure(e, uri, this.server, "write");
+    }
+    if (this.copy.isStored && !this.#askedToKeep) {
+      this.#askedToKeep = true;
+      // without it, the browser may delete the changes when space is short; the user may say no
+      void globalThis.navigator?.storage?.persist?.().catch(() => false);
     }
     this.documents.forEach((each) => each.wasSaved());
     this.#statesChanged();
@@ -177,6 +203,7 @@ export class EmfStoreProject {
       }
       throw failure(e, uri, this.server, "write");
     }
+    this.#follow();
     // with edits made meanwhile, the copy stays at its version, and what was saved stays what to go back to
     if (change !== null) {
       this.#arrived(change);
@@ -233,6 +260,7 @@ export class EmfStoreProject {
       }
     }
     this.setOutOfDate(false);
+    this.#follow();
     this.#statesChanged();
   }
 

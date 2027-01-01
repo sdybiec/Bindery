@@ -15,10 +15,20 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
+import java.util.TreeSet;
+import java.util.regex.MatchResult;
+import java.util.regex.Pattern;
 
 import org.eclipse.core.runtime.ILogListener;
 import org.eclipse.core.runtime.IStatus;
@@ -26,6 +36,10 @@ import org.eclipse.core.runtime.Platform;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.accessibility.ACC;
+import org.eclipse.swt.accessibility.Accessible;
+import org.eclipse.swt.accessibility.AccessibleEvent;
+import org.eclipse.swt.accessibility.AccessibleListener;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
@@ -34,6 +48,7 @@ import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
+import org.eclipse.swt.widgets.Tree;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,8 +59,8 @@ import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.engine.xmi.XmiDocumentEngine;
-import com.humanfactor.emf.bindery.ui.EDocumentCloseConfirmer;
 import com.humanfactor.emf.bindery.ui.EDocumentCloseConfirmer.Answer;
+import com.humanfactor.emf.bindery.ui.EDocumentCloseConfirmer;
 import com.humanfactor.emf.bindery.ui.EDocumentLocationChooser.Purpose;
 import com.humanfactor.emf.bindery.ui.EDocumentLocationChooser.Request;
 import com.humanfactor.emf.bindery.ui.dialogs.EDocumentDialogs;
@@ -194,6 +209,75 @@ class EDocumentDialogsTest {
 		Combo engine = control(dialog.getShell(), EDocumentLocationDialog.ENGINE_ID, Combo.class);
 		assertEquals(2, engine.getItemCount());
 		dialog.close();
+	}
+
+	@Test
+	void spi01_screenReadersHearWhatEachControlIs() {
+		EDocumentLocationDialog dialog = open(new Request(Purpose.NEW, null, List.of(xmi, new XmiDocumentEngine(() -> engines))), null);
+		assertEquals("Engine", accessibleName(control(dialog.getShell(), EDocumentLocationDialog.ENGINE_ID, Combo.class), ACC.CHILDID_SELF));
+		Tree tree = control(dialog.getShell(), EDocumentLocationDialog.TREE_ID, Tree.class);
+		assertEquals("Documents", accessibleName(tree, ACC.CHILDID_SELF));
+		assertNull(accessibleName(tree, 0), "an item has its own text");
+		assertEquals("Name", accessibleName(control(dialog.getShell(), EDocumentLocationDialog.NAME_ID, Text.class), ACC.CHILDID_SELF));
+		dialog.close();
+	}
+
+	@Test
+	void spi01_theDialogSpeaksGerman() throws Exception {
+		EDocument doc = newDocument("Note.xmi");
+		Locale before = Locale.getDefault();
+		Locale.setDefault(Locale.GERMANY);
+		try {
+			EDocumentLocationDialog dialog = open(new Request(Purpose.SAVE_AS, doc, List.of(xmi)), null);
+			assertEquals("Speichern unter", dialog.getShell().getText());
+			assertEquals("Note hier speichern.", dialog.getMessage());
+			assertNotNull(button(dialog.getShell(), "Speichern"));
+			assertNotNull(button(dialog.getShell(), "Abbrechen"));
+			assertEquals("Dokumente", accessibleName(control(dialog.getShell(), EDocumentLocationDialog.TREE_ID, Tree.class), ACC.CHILDID_SELF));
+			control(dialog.getShell(), EDocumentLocationDialog.NAME_ID, Text.class).setText("a/b");
+			assertEquals("Ein Name darf keinen Schrägstrich enthalten.", dialog.getMessage());
+			dialog.close();
+		} finally {
+			Locale.setDefault(before);
+		}
+	}
+
+	@Test
+	void theGermanTextsAreCompleteAndFillInTheSameValues() throws Exception {
+		Properties english = texts("messages.properties");
+		Properties german = texts("messages_de.properties");
+		assertEquals(new TreeSet<>(english.keySet()), new TreeSet<>(german.keySet()));
+		for (String key : english.stringPropertyNames()) {
+			assertEquals(placeholders(english.getProperty(key)), placeholders(german.getProperty(key)), key);
+		}
+	}
+
+	private static Properties texts(String file) throws java.io.IOException {
+		Properties texts = new Properties();
+		try (Reader in = new InputStreamReader(EDocumentLocationDialog.class.getResourceAsStream(file), StandardCharsets.UTF_8)) {
+			texts.load(in);
+		}
+		return texts;
+	}
+
+	private static List<String> placeholders(String text) {
+		return Pattern.compile("\\{\\w+}").matcher(text).results().map(MatchResult::group).sorted().toList();
+	}
+
+	/** SWT has no way to ask a control for its name, so this asks the listeners that SWT would. */
+	private static String accessibleName(Control control, int child) {
+		try {
+			Field field = Accessible.class.getDeclaredField("accessibleListeners");
+			field.setAccessible(true);
+			AccessibleEvent event = new AccessibleEvent(control.getAccessible());
+			event.childID = child;
+			for (Object listener : List.copyOf((Collection<?>) field.get(control.getAccessible()))) {
+				((AccessibleListener) listener).getName(event);
+			}
+			return event.result;
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("This version of SWT keeps accessible listeners in another way", e);
+		}
 	}
 
 	@Test

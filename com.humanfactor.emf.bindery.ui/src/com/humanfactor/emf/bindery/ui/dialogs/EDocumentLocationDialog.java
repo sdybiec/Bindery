@@ -10,6 +10,7 @@
 package com.humanfactor.emf.bindery.ui.dialogs;
 
 import java.util.List;
+import java.util.Map;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.jface.dialogs.IDialogConstants;
@@ -24,6 +25,9 @@ import org.eclipse.jface.viewers.LabelProvider;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.accessibility.ACC;
+import org.eclipse.swt.accessibility.AccessibleAdapter;
+import org.eclipse.swt.accessibility.AccessibleEvent;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
@@ -50,6 +54,9 @@ import com.humanfactor.emf.bindery.ui.EDocumentLocationChooser.Request;
  * <p>
  * Whether to replace an existing document is not asked here: the engine asks the warning handler
  * (EDOC-103).
+ * <p>
+ * Its texts are in {@code messages.properties} beside this class, and its translations beside that; they are
+ * shown in the language Eclipse was started in. Its controls have names for screen readers.
  */
 public class EDocumentLocationDialog extends TitleAreaDialog {
 
@@ -98,11 +105,11 @@ public class EDocumentLocationDialog extends TitleAreaDialog {
 	protected void configureShell(Shell shell) {
 		super.configureShell(shell);
 		shell.setText(switch (request.purpose()) {
-		case NEW -> "New Document";
-		case OPEN -> "Open Document";
-		case SAVE_AS -> "Save As";
-		case SAVE_ON -> "Save On";
-		case OPEN_FROM -> "Open From";
+		case NEW -> DialogTexts.get("location.title.new");
+		case OPEN -> DialogTexts.get("location.title.open");
+		case SAVE_AS -> DialogTexts.get("location.title.saveAs");
+		case SAVE_ON -> DialogTexts.get("location.title.saveOn");
+		case OPEN_FROM -> DialogTexts.get("location.title.openFrom");
 		});
 	}
 
@@ -115,9 +122,10 @@ public class EDocumentLocationDialog extends TitleAreaDialog {
 		GridLayoutFactory.swtDefaults().numColumns(2).applyTo(body);
 
 		if (request.engines().size() > 1) {
-			new Label(body, SWT.NONE).setText("Engine:");
+			new Label(body, SWT.NONE).setText(DialogTexts.get("location.engineLabel"));
 			engineCombo = new Combo(body, SWT.READ_ONLY | SWT.DROP_DOWN);
 			engineCombo.setData(CONTROL_ID, ENGINE_ID);
+			name(engineCombo, DialogTexts.get("location.engineName"));
 			for (EDocumentEngine each : request.engines()) {
 				engineCombo.add(each.getName());
 			}
@@ -132,6 +140,7 @@ public class EDocumentLocationDialog extends TitleAreaDialog {
 
 		tree = new TreeViewer(body, SWT.SINGLE | SWT.BORDER | SWT.V_SCROLL | SWT.H_SCROLL);
 		tree.getTree().setData(CONTROL_ID, TREE_ID);
+		name(tree.getTree(), DialogTexts.get("location.treeName"));
 		tree.setComparer(new UriComparer());
 		tree.setContentProvider(new NamespaceContentProvider());
 		LocalResourceManager images = new LocalResourceManager(JFaceResources.getResources(), tree.getControl());
@@ -170,9 +179,10 @@ public class EDocumentLocationDialog extends TitleAreaDialog {
 		});
 
 		if (isSaving()) {
-			new Label(body, SWT.NONE).setText("Name:");
+			new Label(body, SWT.NONE).setText(DialogTexts.get("location.nameLabel"));
 			nameText = new Text(body, SWT.BORDER | SWT.SINGLE);
 			nameText.setData(CONTROL_ID, NAME_ID);
+			name(nameText, DialogTexts.get("location.nameName"));
 			GridDataFactory.fillDefaults().grab(true, false).applyTo(nameText);
 			EDocument document = request.document();
 			if (document != null) {
@@ -193,15 +203,28 @@ public class EDocumentLocationDialog extends TitleAreaDialog {
 		return area;
 	}
 
+	/** Gives a control the name that screen readers say. */
+	private static void name(Control control, String name) {
+		control.getAccessible().addAccessibleListener(new AccessibleAdapter() {
+			@Override
+			public void getName(AccessibleEvent event) {
+				// Not for the tree's items, which have texts of their own.
+				if (event.childID == ACC.CHILDID_SELF) {
+					event.result = name;
+				}
+			}
+		});
+	}
+
 	@Override
 	protected void createButtonsForButtonBar(Composite parent) {
 		String verb = switch (request.purpose()) {
-		case NEW -> "Create";
-		case OPEN, OPEN_FROM -> "Open";
-		case SAVE_AS, SAVE_ON -> "Save";
+		case NEW -> DialogTexts.get("location.create");
+		case OPEN, OPEN_FROM -> DialogTexts.get("location.open");
+		case SAVE_AS, SAVE_ON -> DialogTexts.get("location.save");
 		};
 		createButton(parent, IDialogConstants.OK_ID, verb, true);
-		createButton(parent, IDialogConstants.CANCEL_ID, IDialogConstants.CANCEL_LABEL, false);
+		createButton(parent, IDialogConstants.CANCEL_ID, DialogTexts.get("location.cancel"), false);
 		validate();
 	}
 
@@ -222,9 +245,10 @@ public class EDocumentLocationDialog extends TitleAreaDialog {
 			setMessage(problem);
 		} else {
 			setMessage(switch (request.purpose()) {
-			case NEW -> "Create the document here.";
-			case OPEN, OPEN_FROM -> "Open this document.";
-			case SAVE_AS, SAVE_ON -> "Save " + request.document().getDisplayName() + " here.";
+			case NEW -> DialogTexts.get("location.message.new");
+			case OPEN, OPEN_FROM -> DialogTexts.get("location.message.open");
+			case SAVE_AS, SAVE_ON -> DialogTexts.get("location.message.save",
+					Map.of("document", request.document().getDisplayName()));
 			});
 		}
 		getButton(IDialogConstants.OK_ID).setEnabled(problem == null);
@@ -233,24 +257,24 @@ public class EDocumentLocationDialog extends TitleAreaDialog {
 	/** @return what keeps the choice from being made, in the Message voice of 03-errors.md, or {@code null} */
 	private String problem() {
 		if (engine == null) {
-			return "No other engine is configured.";
+			return DialogTexts.get("location.problem.noEngine");
 		}
 		URI selected = selection();
 		if (!isSaving()) {
-			return selected == null || isContainer(selected) ? "Choose a document." : null;
+			return selected == null || isContainer(selected) ? DialogTexts.get("location.problem.noDocument") : null;
 		}
 		String name = nameText.getText().trim();
 		if (name.isEmpty()) {
-			return "Enter a name for the document.";
+			return DialogTexts.get("location.problem.noName");
 		}
 		if (name.contains("/") || name.contains("\\")) {
-			return "A name can't contain a slash.";
+			return DialogTexts.get("location.problem.slash");
 		}
 		URI uri = candidate();
 		if (uri == null) {
-			return "Choose a folder for the document.";
+			return DialogTexts.get("location.problem.noFolder");
 		}
-		return engine.canHandle(uri) ? null : engine.getName() + " can't store a document there.";
+		return engine.canHandle(uri) ? null : DialogTexts.get("location.problem.cantStore", Map.of("engine", engine.getName()));
 	}
 
 	/** @return the URI the current choice names, or {@code null} */

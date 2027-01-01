@@ -89,6 +89,7 @@ import com.humanfactor.emf.bindery.core.EDocumentSynchronization;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 
 import org.eclipse.emf.cdo.view.CDOQuery;
+import org.eclipse.emf.cdo.view.CDORevisionPrefetchingPolicy;
 import org.eclipse.emf.cdo.CDOState;
 import org.eclipse.emf.cdo.common.revision.CDOIDAndVersion;
 import org.eclipse.emf.cdo.common.revision.CDORevision;
@@ -1196,12 +1197,26 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 
 	private void configureView() {
 		// ON-04: an element of a list that isn't loaded yet is fetched with those after it, which are likely next.
-		view.options().setRevisionPrefetchingPolicy(CDOUtil.createRevisionPrefetchingPolicy(PREFETCHED));
+		CDORevisionPrefetchingPolicy next = CDOUtil.createRevisionPrefetchingPolicy(PREFETCHED);
+		view.options().setRevisionPrefetchingPolicy((revisions, point, owner, feature, list, index, id) -> {
+			if (isLoaded(id)) {
+				return List.of(); // as the next case
+			}
+			// ON-03: the server has no element any more whose deletion is on the way, and would be asked at every read.
+			List<CDOID> ids = next.loadAhead(revisions, point, owner, feature, list, index, id);
+			ids.removeIf(this::isLoaded);
+			return ids;
+		});
 		view.options().setLockNotificationEnabled(true);
 		view.options().setDetachmentNotificationEnabled(true);
 		if (view instanceof CDOTransaction transaction) {
 			transaction.addTransactionHandler(changeHandler);
 		}
+	}
+
+	private boolean isLoaded(CDOID id) {
+		InternalCDOObject object = (InternalCDOObject) view.getObject(id, false);
+		return object != null && object.cdoState() != CDOState.PROXY;
 	}
 
 	// --- Business keys (SH-10) ---

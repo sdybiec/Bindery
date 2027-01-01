@@ -79,7 +79,7 @@ protected Map<String, Object> documentOptions() {
 }
 ```
 
-The editor adds its own warning handler, credential provider and adapter factory to these options; those win over yours. It also names a folder in the workspace for unsaved CDO edits (`EDocument.OPTION_RECOVERY_FOLDER`), unless your options name another, or `null` for none. See [Large models](large-models.md) for choosing a budget.
+The editor adds its own warning handler, credential provider, adapter factory and the display's thread for other users' changes to these options; those win over yours. It also names a folder in the workspace for unsaved CDO edits (`EDocument.OPTION_RECOVERY_FOLDER`), unless your options name another, or `null` for none. See [Large models](large-models.md) for choosing a budget.
 
 ## The UI bundle
 

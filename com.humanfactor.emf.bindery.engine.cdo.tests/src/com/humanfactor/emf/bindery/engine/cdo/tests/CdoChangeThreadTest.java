@@ -31,9 +31,12 @@ import java.util.function.BooleanSupplier;
 import org.eclipse.emf.cdo.CDOObject;
 import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevisionManager;
 import org.eclipse.emf.cdo.util.CDOUtil;
+import org.eclipse.emf.common.notify.Notification;
+import org.eclipse.emf.common.notify.impl.AdapterImpl;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.edit.command.AddCommand;
 import org.eclipse.emf.edit.command.RemoveCommand;
+import org.eclipse.net4j.signal.SignalCounter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -300,6 +303,45 @@ class CdoChangeThreadTest {
 		assertNull(issue.eGet(Tracker.TITLE));
 		assertNull(issue.eResource());
 		deletionComes(issue);
+	}
+
+	/** Or a window that is behind would get slower with every change, and never catch up. */
+	@Test
+	void on03_readingAListAgainDoesNotAskForElementsWhoseDeletionIsOnTheWay() throws Exception {
+		deleteFirst();
+		assertEquals(List.of("One", "Two", "Three"), titles(mine));
+		SignalCounter requests = CdoLoadingTest.countOn(mine);
+		assertEquals(List.of("One", "Two", "Three"), titles(mine));
+		assertEquals(0, CdoLoadingTest.count(requests));
+	}
+
+	/** As it was when it was added, though the view says only after that commit that it has come so far. */
+	@Test
+	void on03_anElementAddedAndDeletedMeanwhileComesAndGoes() throws Exception {
+		List<Object> seen = new ArrayList<>();
+		SignalCounter requests = CdoLoadingTest.countOn(mine);
+		mine.getRoot().eAdapters().add(new AdapterImpl() {
+			@Override
+			public void notifyChanged(Notification change) {
+				if (change.getEventType() == Notification.ADD) {
+					seen.add(titles(mine));
+					CdoLoadingTest.count(requests);
+					titles(mine);
+					seen.add(CdoLoadingTest.count(requests));
+				}
+			}
+		});
+		var domain = theirs.getEditingDomain();
+		EObject added = Tracker.newIssue("Four");
+		domain.getCommandStack().execute(AddCommand.create(domain, theirs.getRoot(), Tracker.ISSUES, added));
+		theirs.save(null, null);
+		domain.getCommandStack().execute(RemoveCommand.create(domain, theirs.getRoot(), Tracker.ISSUES, added));
+		theirs.save(null, null);
+		turns.came(2);
+		turns.one();
+		assertEquals(List.of(List.of("One", "Two", "Three", "Four"), 0), seen, "and the second time without a request");
+		turns.one();
+		assertEquals(List.of("One", "Two", "Three"), titles(mine));
 	}
 
 	private EObject deleteFirst() throws Exception {

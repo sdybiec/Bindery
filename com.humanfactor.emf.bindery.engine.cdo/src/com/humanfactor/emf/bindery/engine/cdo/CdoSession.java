@@ -395,6 +395,8 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 
 	private static final class View extends CDOViewImpl implements Following {
 		private final CdoIncoming incoming;
+		/** The time of the commit applied last, or now: the view has it as its own time only afterwards. */
+		private long applied;
 
 		View(CdoSession session, CDOBranch branch, long time, EDocumentChangeThread thread) {
 			super(session, branch, time);
@@ -423,6 +425,12 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 		}
 
 		@Override
+		protected void doInvalidate(ViewInvalidationData data) {
+			applied = data.getLastUpdateTime();
+			super.doInvalidate(data);
+		}
+
+		@Override
 		public void invalidate(ViewInvalidationData data) {
 			if (incoming == null) {
 				super.invalidate(data);
@@ -440,7 +448,7 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 		@Override
 		public InternalCDORevision getRevision(CDOID id, boolean loadOnDemand) {
 			InternalCDORevision revision = super.getRevision(id, loadOnDemand);
-			return revision == null && loadOnDemand ? deleted(this, id) : revision;
+			return revision == null && loadOnDemand ? deleted(this, id, Math.max(applied, getLastUpdateTime())) : revision;
 		}
 	}
 
@@ -450,10 +458,10 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 	 * it: every read fails with "revision == null", even once the news is here. Until it is, the view shows the element
 	 * as it was; or empty and without a container, where neither the session nor a server without history has that.
 	 *
+	 * @param time the commit the view shows
 	 * @return the revision to show, or {@code null} if the view shows no such element
 	 */
-	private static InternalCDORevision deleted(CDOViewImpl view, CDOID id) {
-		long time = view.getLastUpdateTime();
+	private static InternalCDORevision deleted(CDOViewImpl view, CDOID id, long time) {
 		if (!view.isActive() || view.getTimeStamp() != CDOBranchPoint.UNSPECIFIED_DATE
 				|| time == CDOBranchPoint.UNSPECIFIED_DATE) {
 			return null;
@@ -479,6 +487,8 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 	/** Knows its own locks by the session's ID, which is another one on each connection. */
 	private static final class Transaction extends CDOTransactionImpl implements Following {
 		private final CdoIncoming incoming;
+		/** The time of the commit applied last, or now: the view has it as its own time only afterwards. */
+		private long applied;
 
 		Transaction(CdoSession session, CDOBranch branch, EDocumentChangeThread thread) {
 			super(session, branch);
@@ -507,6 +517,12 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 		}
 
 		@Override
+		protected void doInvalidate(ViewInvalidationData data) {
+			applied = data.getLastUpdateTime();
+			super.doInvalidate(data);
+		}
+
+		@Override
 		public void invalidate(ViewInvalidationData data) {
 			if (incoming == null) {
 				super.invalidate(data);
@@ -524,7 +540,7 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 		@Override
 		public InternalCDORevision getRevision(CDOID id, boolean loadOnDemand) {
 			InternalCDORevision revision = super.getRevision(id, loadOnDemand);
-			return revision == null && loadOnDemand ? deleted(this, id) : revision;
+			return revision == null && loadOnDemand ? deleted(this, id, Math.max(applied, getLastUpdateTime())) : revision;
 		}
 
 		void sessionChanged() {

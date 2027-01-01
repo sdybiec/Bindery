@@ -82,6 +82,14 @@ public interface EDocument {
 	String OPTION_SYNC_TIMEOUT = "com.humanfactor.emf.bindery.core.syncTimeout";
 
 	/**
+	 * New and Open option (SPI-11): the {@link EDocumentChangeThread} on which other users' changes come into the
+	 * open document. Pass the thread that reads the model without a pause, such as the user interface's, so that no
+	 * list changes while it is read. Without it, a shared engine that brings changes in by itself, such as CDO, does
+	 * so on a thread of its own. Engines that bring changes in only when told to ignore it.
+	 */
+	String OPTION_CHANGE_THREAD = "com.humanfactor.emf.bindery.core.changeThread";
+
+	/**
 	 * New and Open option, a {@link java.io.File}: the folder in which an engine whose Save sends the changes to a
 	 * server keeps those not saved yet, to restore them after a crash (EDOC-409, {@link EDocumentRecoveryHandler}). The
 	 * files hold model content and aren't encrypted. Without it, or with another value, none are kept. Only CDO

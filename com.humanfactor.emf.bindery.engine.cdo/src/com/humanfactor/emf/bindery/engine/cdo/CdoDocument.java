@@ -64,6 +64,7 @@ import com.humanfactor.emf.bindery.core.BasicEDocumentCommandStack;
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentAttachments;
 import com.humanfactor.emf.bindery.core.EDocumentBranches;
+import com.humanfactor.emf.bindery.core.EDocumentChangeThread;
 import com.humanfactor.emf.bindery.core.EDocumentCommandStack;
 import com.humanfactor.emf.bindery.core.EDocumentCommit;
 import com.humanfactor.emf.bindery.core.EDocumentConflict;
@@ -283,7 +284,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			this.editingDomain = new Domain(adapterFactory, commandStack, resourceSet);
 		}
 		this.attachments = new CdoAttachments(this, engine);
-		this.view = opener.apply(resourceSet, this.readOnly);
+		this.view = open(() -> opener.apply(resourceSet, this.readOnly));
 		view.addListener(viewListener);
 		configureView();
 		startRecovery();
@@ -967,7 +968,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		if (readOnly) {
 			view.removeListener(viewListener);
 			view.close();
-			view = session.openTransaction(resourceSet);
+			view = open(() -> session.openTransaction(resourceSet));
 			view.addListener(viewListener);
 			configureView();
 			readOnly = false;
@@ -1188,6 +1189,11 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	 * Other users' locks and unlocks reach the view's lock states (EDOC-704, ON-10, the lock overlays of
 	 * 04-icons.md), and elements other users deleted notify their adapters (ON-03).
 	 */
+	/** Opens the document's view, which takes other users' changes on the thread the application named (SPI-11). */
+	private CDOView open(Supplier<CDOView> opener) {
+		return CdoSession.open(options.get(OPTION_CHANGE_THREAD) instanceof EDocumentChangeThread t ? t : null, opener);
+	}
+
 	private void configureView() {
 		// ON-04: an element of a list that isn't loaded yet is fetched with those after it, which are likely next.
 		view.options().setRevisionPrefetchingPolicy(CDOUtil.createRevisionPrefetchingPolicy(PREFETCHED));
@@ -2863,6 +2869,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			if (branch == view.getBranch()) {
 				return;
 			}
+			catchUp(view.getBranch()); // a change that came after the switch would be for neither branch
 			catchUp(branch);
 			CDOView probe = session.openView(branch, CDOBranchPoint.UNSPECIFIED_DATE, new ResourceSetImpl());
 			try {
@@ -2900,6 +2907,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			if (source == view.getBranch()) {
 				return;
 			}
+			catchUp(view.getBranch()); // the merge starts from what the document shows
 			catchUp(source);
 			endMerge();
 			moving = true;

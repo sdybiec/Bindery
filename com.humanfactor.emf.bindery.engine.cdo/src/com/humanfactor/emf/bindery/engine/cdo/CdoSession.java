@@ -11,7 +11,6 @@ package com.humanfactor.emf.bindery.engine.cdo;
 
 import java.lang.reflect.Proxy;
 import java.time.Duration;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
@@ -22,25 +21,17 @@ import org.eclipse.emf.cdo.common.branch.CDOBranchPoint;
 import org.eclipse.emf.cdo.common.commit.CDOChangeSetData;
 import org.eclipse.emf.cdo.common.id.CDOID;
 import org.eclipse.emf.cdo.common.lock.CDOLockOwner;
-import org.eclipse.emf.cdo.common.revision.CDORevisionKey;
 import org.eclipse.emf.cdo.common.revision.CDORevisionProvider;
-import org.eclipse.emf.cdo.common.revision.delta.CDOContainerFeatureDelta;
-import org.eclipse.emf.cdo.common.revision.delta.CDORevisionDelta;
 import org.eclipse.emf.cdo.common.util.NotAuthenticatedException;
 import org.eclipse.emf.cdo.common.util.TransportException;
 import org.eclipse.emf.cdo.internal.net4j.CDONet4jSessionConfigurationImpl;
 import org.eclipse.emf.cdo.internal.net4j.RecoveringCDOSessionImpl;
 import org.eclipse.emf.cdo.net4j.CDOSessionRecoveryException;
-import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevision;
 import org.eclipse.emf.cdo.transaction.CDOTransaction;
-import org.eclipse.emf.cdo.util.ObjectNotFoundException;
-import org.eclipse.emf.ecore.EReference;
-import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.internal.cdo.transaction.CDOTransactionImpl;
 import org.eclipse.emf.internal.cdo.view.CDOViewImpl;
 import org.eclipse.emf.spi.cdo.CDOLockStateCache;
 import org.eclipse.emf.spi.cdo.CDOSessionProtocol;
-import org.eclipse.emf.spi.cdo.InternalCDOObject;
 import org.eclipse.emf.spi.cdo.InternalCDOTransaction;
 import org.eclipse.emf.spi.cdo.InternalCDOView;
 import org.eclipse.net4j.channel.ChannelException;
@@ -391,67 +382,18 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 			}
 		}
 
-		/**
-		 * CDO deletes what an element contains along with it, also an element that the same changes move elsewhere.
-		 * That one it puts back, but not what it contains in turn. So each element leaves its parent first.
-		 */
 		@Override
 		public ApplyChangeSetResult applyChangeSet(CDOChangeSetData changes, CDORevisionProvider baseProvider,
 				CDORevisionProvider targetProvider, CDOBranchPoint source, boolean keepVersions)
 				throws ChangeSetOutdatedException {
-			Set<CDOID> moved = new HashSet<>();
-			for (CDORevisionKey change : changes.getChangedObjects()) {
-				if (((CDORevisionDelta) change).getFeatureDelta(CDOContainerFeatureDelta.CONTAINER_FEATURE) != null) {
-					moved.add(change.getID());
-				}
-			}
 			synchronized (getViewMonitor()) {
 				lockView();
 				try {
-					if (!moved.isEmpty()) {
-						changes.getDetachedObjects().forEach(each -> letGo(each.getID(), moved));
-					}
+					CdoMoves.letGo(this, changes);
 					return super.applyChangeSet(changes, baseProvider, targetProvider, source, keepVersions);
 				} finally {
 					unlockView();
 				}
-			}
-		}
-
-		/** Takes the elements {@code moved} out of the element with {@code id}, which is about to be deleted. */
-		private void letGo(CDOID id, Set<CDOID> moved) {
-			InternalCDOObject object;
-			try {
-				object = getObject(id);
-			} catch (ObjectNotFoundException e) {
-				return; // another user deleted it
-			}
-			InternalCDORevision revision = object.cdoRevision(true);
-			InternalCDORevision left = revision.copy();
-			boolean changed = false;
-			for (EStructuralFeature feature : left.getClassInfo().getAllPersistentFeatures()) {
-				if (!(feature instanceof EReference reference) || !reference.isContainment()) {
-					continue;
-				}
-				if (!feature.isMany()) {
-					if (moved.contains(left.getValue(feature))) {
-						left.setValue(feature, null);
-						changed = true;
-					}
-					continue;
-				}
-				List<?> list = left.getListOrNull(feature);
-				for (int i = list == null ? -1 : list.size() - 1; i >= 0; i--) {
-					if (moved.contains(list.get(i))) {
-						list.remove(i);
-						changed = true;
-					}
-				}
-			}
-			if (changed) {
-				getCleanRevisions().putIfAbsent(object, revision);
-				object.cdoInternalSetRevision(left);
-				object.cdoInternalPostLoad();
 			}
 		}
 	}

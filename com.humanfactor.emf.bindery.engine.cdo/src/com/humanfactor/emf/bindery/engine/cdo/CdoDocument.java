@@ -39,6 +39,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import org.eclipse.emf.cdo.common.branch.CDOBranch;
 import org.eclipse.emf.cdo.common.branch.CDOBranchPoint;
@@ -1252,12 +1253,25 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		List<CdoKeys.Found> found = keyConflicts;
 		if (found == null) {
 			int before = changes.get();
-			found = offline == null ? findOnline() : offline.findKeys(keys);
+			found = offline == null ? locked(this::findOnline) : offline.findKeys(keys);
 			if (changes.get() == before) {
 				keyConflicts = found;
 			}
 		}
 		return found;
+	}
+
+	/** Runs {@code work} while no other user's commit changes the view. */
+	private <T> T locked(Supplier<T> work) {
+		InternalCDOView internal = (InternalCDOView) view;
+		synchronized (internal.getViewMonitor()) {
+			internal.lockView();
+			try {
+				return work.get();
+			} finally {
+				internal.unlockView();
+			}
+		}
 	}
 
 	/**
@@ -1590,13 +1604,10 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 				return engine.failure(t, uri, address.server()); // CDO wraps one found during the commit itself
 			}
 			if (t instanceof CommitConflictException) {
-				if (transaction == view && isDeleted()) {
-					// The deletion arrived after Save looked for it.
-					return engine.diagnostic(EDocumentError.NOT_FOUND, uri).cause(e).toException();
+				if (transaction == view) {
+					catchUp(); // the refusal may be faster than the commit it is for, which getConflicts() needs
 				}
-				String user = isUnanswered(transaction) ? session.getUserID() : lastCommitter;
-				return engine.diagnostic(EDocumentError.COMMIT_REFUSED, uri)
-						.value("user", user == null || user.isEmpty() ? "another user" : user).cause(e).toException();
+				return refused(e, transaction);
 			}
 			if (t instanceof LockTimeoutException || t instanceof StaleRevisionLockException
 					|| t instanceof OptimisticLockingException) {
@@ -1613,14 +1624,30 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 				return failure;
 			}
 		}
+		if (transaction == view) {
+			catchUp();
+			if (transaction.hasConflict() || isDeleted()) {
+				return refused(e, transaction); // the server only says that it lacks an element, if a user deleted it
+			}
+		}
 		String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
 		return engine.diagnostic(EDocumentError.SAVE_FAILED, uri).value("detail", detail).cause(e).toException();
 	}
 
-	/** Waits a moment for the server's last commit to reach the view, so that the user sees the duplicate's other half. */
+	private EDocumentException refused(Exception e, CDOTransaction transaction) {
+		if (transaction == view && isDeleted()) {
+			// The deletion arrived after Save looked for it.
+			return engine.diagnostic(EDocumentError.NOT_FOUND, uri).cause(e).toException();
+		}
+		String user = isUnanswered(transaction) ? session.getUserID() : lastCommitter;
+		return engine.diagnostic(EDocumentError.COMMIT_REFUSED, uri)
+				.value("user", user == null || user.isEmpty() ? "another user" : user).cause(e).toException();
+	}
+
+	/** Waits a moment for the server's last commit to reach the view, so that the user sees what the changes conflict with. */
 	private void catchUp() {
 		try {
-			view.waitForUpdate(session.getCommitInfoManager().getLastCommitOfBranch(view.getBranch(), true), 2000);
+			view.waitForUpdate(newestCommit(view.getBranch()), 2000);
 		} catch (RuntimeException e) {
 			// It arrives by itself later.
 		}
@@ -2873,13 +2900,19 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	 */
 	private void catchUp(CDOBranch branch) throws EDocumentException {
 		try {
-			long last = session.getCommitInfoManager().getLastCommitOfBranch(branch, true);
+			long last = newestCommit(branch);
 			if (last > 0) {
 				session.waitForUpdate(last, CATCH_UP_TIMEOUT);
 			}
 		} catch (RuntimeException e) {
 			throw engine.failure(e, uri, address.server());
 		}
+	}
+
+	/** Asks the server: CDO's own record of a branch's last commit is the last one that the session heard of. */
+	private long newestCommit(CDOBranch branch) {
+		CDOCommitInfo newest = session.getCommitInfoManager().getCommitInfo(branch, Long.MAX_VALUE, false);
+		return newest == null ? CDOBranchPoint.UNSPECIFIED_DATE : newest.getTimeStamp();
 	}
 
 	/** How long {@link #catchUp} waits for a commit to reach the session, in milliseconds. */

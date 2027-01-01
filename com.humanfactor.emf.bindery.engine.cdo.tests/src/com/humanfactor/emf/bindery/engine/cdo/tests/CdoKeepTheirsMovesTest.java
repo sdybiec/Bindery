@@ -10,6 +10,7 @@
 package com.humanfactor.emf.bindery.engine.cdo.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,6 +43,7 @@ import com.humanfactor.emf.bindery.core.EDocumentConflict;
 import com.humanfactor.emf.bindery.core.EDocumentConflict.Resolution;
 import com.humanfactor.emf.bindery.core.EDocumentCredentialProvider;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
+import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.engine.cdo.CdoDocument;
 import com.humanfactor.emf.bindery.engine.cdo.CdoDocumentEngine;
@@ -130,13 +132,15 @@ class CdoKeepTheirsMovesTest {
 		if (offline) {
 			mine.save(null, null);
 		}
-		assertThrows(EDocumentException.class, () -> {
+		EDocumentException e = assertThrows(EDocumentException.class, () -> {
 			if (offline) {
 				mine.update(null, null);
 			} else {
 				mine.save(null, null);
 			}
 		});
+		assertEquals(offline ? EDocumentError.MERGE_NEEDED : EDocumentError.COMMIT_REFUSED, e.getError());
+		assertFalse(mine.getConflicts().getConflicts().isEmpty());
 	}
 
 	private void resolve(Map<String, Resolution> choices) throws Exception {

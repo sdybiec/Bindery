@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -25,6 +26,7 @@ import java.util.Map;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -32,13 +34,18 @@ import java.util.stream.Stream;
 import org.eclipse.emf.cdo.CDOObject;
 import org.eclipse.emf.cdo.common.CDOCommonSession.Options.PassiveUpdateMode;
 import org.eclipse.emf.cdo.common.branch.CDOBranch;
+import org.eclipse.emf.cdo.common.branch.CDOBranchVersion;
 import org.eclipse.emf.cdo.common.commit.CDOChangeSet;
 import org.eclipse.emf.cdo.common.commit.CDOChangeSetData;
 import org.eclipse.emf.cdo.common.commit.CDOCommitInfo;
 import org.eclipse.emf.cdo.common.id.CDOID;
+import org.eclipse.emf.cdo.common.id.CDOIDUtil;
 import org.eclipse.emf.cdo.common.model.CDOPackageRegistry;
 import org.eclipse.emf.cdo.common.revision.CDOIDAndVersion;
 import org.eclipse.emf.cdo.common.revision.CDORevision;
+import org.eclipse.emf.cdo.common.revision.CDORevisionKey;
+import org.eclipse.emf.cdo.common.revision.CDORevisionProvider;
+import org.eclipse.emf.cdo.common.revision.CDORevisionUtil;
 import org.eclipse.emf.cdo.common.revision.delta.CDOFeatureDelta;
 import org.eclipse.emf.cdo.common.revision.delta.CDORevisionDelta;
 import org.eclipse.emf.cdo.eresource.CDOResource;
@@ -46,11 +53,17 @@ import org.eclipse.emf.cdo.eresource.CDOResourceNode;
 import org.eclipse.emf.cdo.net4j.CDONet4jSession;
 import org.eclipse.emf.cdo.net4j.CDONet4jSessionConfiguration;
 import org.eclipse.emf.cdo.server.IStore;
+import org.eclipse.emf.cdo.server.IStoreAccessor;
+import org.eclipse.emf.cdo.server.StoreThreadLocal;
 import org.eclipse.emf.cdo.server.db.CDODBUtil;
 import org.eclipse.emf.cdo.server.db.mapping.IMappingStrategy;
 import org.eclipse.emf.cdo.session.CDOSessionConfiguration;
 import org.eclipse.emf.cdo.session.CDOSessionInvalidationEvent;
 import org.eclipse.emf.cdo.spi.common.branch.CDOBranchUtil;
+import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevision;
+import org.eclipse.emf.cdo.spi.common.revision.SyntheticCDORevision;
+import org.eclipse.emf.cdo.spi.server.InternalRepository;
+import org.eclipse.emf.cdo.spi.workspace.InternalCDOWorkspace;
 import org.eclipse.emf.cdo.transaction.CDOCommitContext;
 import org.eclipse.emf.cdo.transaction.CDOMerger;
 import org.eclipse.emf.cdo.transaction.CDOTransaction;
@@ -430,7 +443,7 @@ final class CdoOfflineSupport implements CdoOffline {
 
 		@Override
 		public CDONet4jSession session() {
-			return (CDONet4jSession) ((org.eclipse.emf.cdo.spi.workspace.InternalCDOWorkspace) workspace)
+			return (CDONet4jSession) ((InternalCDOWorkspace) workspace)
 					.getLocalSession();
 		}
 
@@ -749,7 +762,7 @@ final class CdoOfflineSupport implements CdoOffline {
 		 * elements {@code choices} names (SH-09); with {@code null}, conflicts fail with EDOC-702 and are listed.
 		 */
 		void merge(Map<CDOID, EDocumentConflict.Resolution> choices, Monitor monitor) throws EDocumentException {
-			Merger merger = new Merger(choices);
+			Merger merger = new Merger(copy.workspace, choices);
 			CDOTransaction merged;
 			try {
 				merged = copy.update(merger);
@@ -763,6 +776,7 @@ final class CdoOfflineSupport implements CdoOffline {
 				throw e;
 			}
 			try {
+				continueVersions((InternalCDOTransaction) merged, merger.restored);
 				CDOCommitInfo info = merged.commit();
 				if (info != null) {
 					for (OfflineDocument each : copy.documents) {
@@ -780,6 +794,37 @@ final class CdoOfflineSupport implements CdoOffline {
 			if (copy.serverHead < copy.workspace.getTimeStamp()) {
 				copy.serverHead = copy.workspace.getTimeStamp();
 			}
+		}
+
+		/**
+		 * The local repository has earlier versions of an element that is back, and a mark that it is deleted, which
+		 * hides later versions. Removes the mark, as CDO's workspace does to revert a deletion, and has the element's
+		 * next version take its number.
+		 */
+		private void continueVersions(InternalCDOTransaction transaction, Set<CDOID> restored) {
+			if (restored.isEmpty()) {
+				return;
+			}
+			InternalRepository repository = ((InternalCDOWorkspace) copy.workspace).getLocalRepository();
+			IStoreAccessor.Raw accessor = (IStoreAccessor.Raw) repository.getStore().getWriter(null);
+			StoreThreadLocal.setAccessor(accessor);
+			try {
+				for (CDOID id : restored) {
+					SyntheticCDORevision[] deletion = { null };
+					transaction.getSession().getRevisionManager().getRevision(id, transaction.getBranch().getHead(),
+							CDORevision.UNCHUNKED, CDORevision.DEPTH_NONE, true, deletion);
+					if (deletion[0] != null) {
+						int version = deletion[0].getVersion();
+						accessor.rawDelete(id, -version, transaction.getBranch(), deletion[0].getEClass(),
+								new org.eclipse.net4j.util.om.monitor.Monitor());
+						((InternalCDORevision) transaction.getObject(id).cdoRevision()).setVersion(version - 1);
+					}
+				}
+				accessor.rawCommit(1, new org.eclipse.net4j.util.om.monitor.Monitor());
+			} finally {
+				StoreThreadLocal.release();
+			}
+			repository.getRevisionManager().getCache().clear();
 		}
 
 		@Override
@@ -904,19 +949,102 @@ final class CdoOfflineSupport implements CdoOffline {
 	 */
 	private static final class Merger extends DefaultCDOMerger.PerFeature.ManyValued {
 		private final Map<CDOID, EDocumentConflict.Resolution> choices;
+		private final CDOWorkspace workspace;
 		private boolean keepingMine;
 		/** The changes of both, once they are merged. */
 		private CDOChangeSetData result;
+		/** The elements that the local copy deleted and that are back. */
+		private Set<CDOID> restored = Set.of();
 
-		Merger(Map<CDOID, EDocumentConflict.Resolution> choices) {
+		Merger(CDOWorkspace workspace, Map<CDOID, EDocumentConflict.Resolution> choices) {
+			this.workspace = workspace;
 			this.choices = choices;
 		}
 
 		@Override
 		public synchronized CDOChangeSetData merge(CDOChangeSet target, CDOChangeSet source) throws ConflictException {
 			result = null;
-			result = super.merge(target, source);
+			super.merge(target, source); // finds the conflicts
+			result = resolve(target, source);
 			return result;
+		}
+
+		/** @return the changes that lead from the revisions both started from to what they become together */
+		private CDOChangeSetData resolve(CDOChangeSet target, CDOChangeSet source) {
+			Map<CDOID, InternalCDORevision> added = new LinkedHashMap<>();
+			Map<CDOID, InternalCDORevision> changed = new LinkedHashMap<>();
+			Set<CDOID> deleted = new LinkedHashSet<>();
+			read(target, added, changed, deleted);
+			Map<CDOID, InternalCDORevision> theirsAdded = new LinkedHashMap<>();
+			Map<CDOID, InternalCDORevision> theirsChanged = new LinkedHashMap<>();
+			Set<CDOID> theirsDeleted = new LinkedHashSet<>();
+			read(source, theirsAdded, theirsChanged, theirsDeleted);
+			Set<CDOID> keepingTheirs = new HashSet<>();
+			if (choices != null) {
+				choices.forEach((id, choice) -> {
+					if (choice == EDocumentConflict.Resolution.KEEP_THEIRS) {
+						keepingTheirs.add(id);
+					}
+				});
+			}
+			Function<CDOID, InternalCDORevision> server = id -> {
+				InternalCDORevision revision = theirsAdded.containsKey(id) ? theirsAdded.get(id) : theirsChanged.get(id);
+				return revision != null || added.containsKey(id) || theirsDeleted.contains(id) ? revision : base(id);
+			};
+			CdoResolution resolution = new CdoResolution(new CdoResolution.Mine(added, changed, deleted), keepingTheirs,
+					this::base, server);
+
+			// The local copy has the user's changes: an element of theirs that stays as it is has to be named too.
+			Map<CDOID, InternalCDORevision> goals = new LinkedHashMap<>(theirsChanged);
+			changed.keySet().forEach(id -> {
+				if (server.apply(id) != null) {
+					goals.put(id, server.apply(id));
+				}
+			});
+			goals.putAll(resolution.changed());
+			Set<CDOID> gone = new LinkedHashSet<>(theirsDeleted);
+			gone.addAll(resolution.deleted());
+			gone.addAll(added.keySet());
+			List<CDOIDAndVersion> newObjects = new ArrayList<>();
+			for (InternalCDORevision each : resolution.added()) {
+				newObjects.add(each);
+				gone.remove(each.getID());
+			}
+			Set<CDOID> again = new LinkedHashSet<>(theirsAdded.keySet());
+			again.addAll(resolution.restored());
+			restored = resolution.restored();
+			for (CDOID id : again) {
+				InternalCDORevision goal = goals.remove(id);
+				if (!gone.contains(id)) {
+					newObjects.add(goal != null ? goal : server.apply(id));
+				}
+			}
+			goals.keySet().removeAll(gone);
+			List<CDORevisionKey> changes = new ArrayList<>();
+			goals.forEach((id, goal) -> changes.add(goal.compare(base(id))));
+			List<CDOIDAndVersion> detached = new ArrayList<>();
+			for (CDOID id : gone) {
+				detached.add(CDOIDUtil.createIDAndVersion(id, CDOBranchVersion.UNSPECIFIED_VERSION));
+			}
+			return CDORevisionUtil.createChangeSetData(newObjects, changes, detached);
+		}
+
+		private void read(CDOChangeSet changes, Map<CDOID, InternalCDORevision> added,
+				Map<CDOID, InternalCDORevision> changed, Set<CDOID> deleted) {
+			changes.getNewObjects().forEach(each -> added.put(each.getID(), (InternalCDORevision) each));
+			for (CDORevisionKey each : changes.getChangedObjects()) {
+				InternalCDORevision revision = base(each.getID()).copy();
+				((CDORevisionDelta) each).applyTo(revision);
+				changed.put(each.getID(), revision);
+			}
+			changes.getDetachedObjects().forEach(each -> deleted.add(each.getID()));
+		}
+
+		/** @return the revision that the local copy and the server both started from */
+		private InternalCDORevision base(CDOID id) {
+			CDORevision revision = workspace.getBase().getRevision(id);
+			return (InternalCDORevision) (revision != null ? revision
+					: ((CDORevisionProvider) workspace).getRevision(id));
 		}
 
 		@Override

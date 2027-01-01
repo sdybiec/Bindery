@@ -42,6 +42,7 @@ import java.util.function.Consumer;
 
 import org.eclipse.emf.cdo.common.branch.CDOBranch;
 import org.eclipse.emf.cdo.common.branch.CDOBranchPoint;
+import org.eclipse.emf.cdo.common.branch.CDOBranchVersion;
 import org.eclipse.emf.cdo.common.branch.CDODuplicateBranchException;
 import org.eclipse.emf.cdo.common.commit.CDOCommitInfo;
 import org.eclipse.emf.cdo.internal.common.revision.delta.CDORevisionDeltaImpl;
@@ -82,11 +83,11 @@ import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 
 import org.eclipse.emf.cdo.view.CDOQuery;
 import org.eclipse.emf.cdo.CDOState;
-import org.eclipse.emf.cdo.common.commit.CDOChangeSetData;
 import org.eclipse.emf.cdo.common.revision.CDOIDAndVersion;
 import org.eclipse.emf.cdo.common.revision.CDORevision;
 import org.eclipse.emf.cdo.common.revision.CDORevisionKey;
 import org.eclipse.emf.cdo.common.revision.CDORevisionUtil;
+import org.eclipse.emf.cdo.common.revision.delta.CDOContainerFeatureDelta;
 import org.eclipse.emf.cdo.common.revision.delta.CDOFeatureDelta;
 import org.eclipse.emf.cdo.common.revision.delta.CDORevisionDelta;
 import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevision;
@@ -98,6 +99,7 @@ import org.eclipse.emf.spi.cdo.InternalCDOTransaction;
 import org.eclipse.net4j.util.concurrent.IRWLockManager.LockType;
 import org.eclipse.emf.cdo.CDOObject;
 import org.eclipse.emf.cdo.common.id.CDOID;
+import org.eclipse.emf.cdo.common.id.CDOIDUtil;
 import org.eclipse.emf.cdo.common.lock.CDOLockOwner;
 import org.eclipse.emf.cdo.common.lock.CDOLockState;
 import org.eclipse.emf.cdo.eresource.CDOResource;
@@ -1875,6 +1877,9 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 						EObject theirs = head.getObject(object.cdoID());
 						for (CDOFeatureDelta change : delta.getFeatureDeltas()) {
 							EStructuralFeature feature = change.getFeature();
+							if (feature == CDOContainerFeatureDelta.CONTAINER_FEATURE) {
+								continue; // a move shows in the elements it was between
+							}
 							if (current == null || Objects.equals(value(base, feature),
 									value((InternalCDORevision) current, feature))) {
 								continue; // only I changed it
@@ -1920,26 +1925,14 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 				}
 			}
 			InternalCDOTransaction internal = (InternalCDOTransaction) transaction;
-			CDOChangeSetData local = transaction.getChangeSetData();
-			List<CDORevisionKey> changed = new ArrayList<>();
-			for (CDORevisionKey key : local.getChangedObjects()) {
-				if (!theirs.contains(key.getID())) {
-					changed.add(key);
-				}
-			}
-			List<CDOIDAndVersion> detached = new ArrayList<>();
-			for (CDOIDAndVersion key : local.getDetachedObjects()) {
-				if (!theirs.contains(key.getID())) {
-					detached.add(key);
-				}
-			}
 			// New elements come back as the same objects, so the user's references and adapters stay valid.
 			Map<CDOID, InternalCDOObject> created = new LinkedHashMap<>();
 			for (CDOObject object : transaction.getNewObjects().values()) {
 				created.put(object.cdoID(), (InternalCDOObject) object);
 			}
-			List<CDOIDAndVersion> newObjects = local.getNewObjects();
-			CDOChangeSetData keep = CDORevisionUtil.createChangeSetData(List.of(), changed, detached);
+			CdoResolution.Mine mine = mine(internal);
+			Map<CDOID, InternalCDORevision> origins = new HashMap<>();
+			internal.getCleanRevisions().forEach((object, revision) -> origins.put(object.cdoID(), revision));
 			for (int attempt = 0;; attempt++) {
 				// The user's locks outlast the rollback: it only takes the repository's state again.
 				boolean release = transaction.options().isAutoReleaseLocksEnabled();
@@ -1950,12 +1943,25 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 					transaction.options().setAutoReleaseLocksEnabled(release);
 				}
 				try {
-					reattach(internal, newObjects, created);
+					CdoResolution resolution = new CdoResolution(mine, theirs, origins::get,
+							id -> (InternalCDORevision) internal.getRevision(id));
 					Map<CDOID, CDORevision> before = new HashMap<>();
-					for (CDORevisionKey key : changed) {
-						before.put(key.getID(), internal.getRevision(key.getID()));
+					List<CDORevisionKey> changed = new ArrayList<>();
+					resolution.changed().forEach((id, revision) -> {
+						InternalCDORevision current = (InternalCDORevision) internal.getRevision(id);
+						CDORevisionDelta delta = revision.compare(current);
+						if (!delta.isEmpty()) {
+							before.put(id, current);
+							changed.add(delta);
+						}
+					});
+					List<CDOIDAndVersion> detached = new ArrayList<>();
+					for (CDOID id : resolution.deleted()) {
+						detached.add(CDOIDUtil.createIDAndVersion(id, CDOBranchVersion.UNSPECIFIED_VERSION));
 					}
-					internal.applyChangeSet(keep, internal, internal, null, false);
+					reattach(internal, resolution.added(), created);
+					internal.applyChangeSet(CDORevisionUtil.createChangeSetData(List.of(), changed, detached), internal,
+							internal, null, false);
 					registerCleanRevisions(internal, before);
 					break;
 				} catch (ChangeSetOutdatedException e) {
@@ -1972,6 +1978,22 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			stack().flush();
 			changed();
 			findKeyConflicts();
+		}
+
+		private CdoResolution.Mine mine(InternalCDOTransaction transaction) {
+			Map<CDOID, InternalCDORevision> added = new LinkedHashMap<>();
+			Map<CDOID, InternalCDORevision> changed = new LinkedHashMap<>();
+			transaction.getNewObjects().values().forEach(each -> added.put(each.cdoID(), revision(each, transaction)));
+			transaction.getDirtyObjects().values()
+					.forEach(each -> changed.put(each.cdoID(), revision(each, transaction)));
+			changed.keySet().retainAll(transaction.getRevisionDeltas().keySet());
+			return new CdoResolution.Mine(added, changed, new LinkedHashSet<>(transaction.getDetachedObjects().keySet()));
+		}
+
+		private static InternalCDORevision revision(CDOObject object, InternalCDOTransaction transaction) {
+			InternalCDORevision revision = ((InternalCDORevision) object.cdoRevision()).copy();
+			revision.convertEObjects(transaction);
+			return revision;
 		}
 
 		@Override
@@ -2099,11 +2121,11 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		 * Attaches the user's new elements to the transaction again after a rollback, as CDO's
 		 * {@code applyChangeSet} would attach copies of them, keeping the objects themselves.
 		 */
-		private void reattach(InternalCDOTransaction internal, List<CDOIDAndVersion> newObjects,
+		private void reattach(InternalCDOTransaction internal, List<InternalCDORevision> newObjects,
 				Map<CDOID, InternalCDOObject> created) {
 			List<InternalCDOObject> attached = new ArrayList<>();
-			for (CDOIDAndVersion key : newObjects) {
-				InternalCDORevision revision = ((InternalCDORevision) key).copy();
+			for (InternalCDORevision each : newObjects) {
+				InternalCDORevision revision = each.copy();
 				InternalCDOObject object = created.get(revision.getID());
 				if (object == null) {
 					continue;

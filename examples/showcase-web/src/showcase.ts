@@ -5,8 +5,8 @@
 // https://www.eclipse.org/legal/epl-2.0/
 //
 // SPDX-License-Identifier: EPL-2.0
-// The showcase's engines: XMI for the browser's private storage, folders and files the user picks, and Vellum for the
-// desktop showcase's demo server (05-browser.md).
+// The showcase's engines: XMI for the browser's private storage, folders and files the user picks, and Vellum and
+// EMFStore for the desktop showcase's demo servers (05-browser.md).
 import { URI } from "@emf-sapwood/core";
 import { OPFSURIHandler } from "@emf-sapwood/storage";
 import {
@@ -15,6 +15,7 @@ import {
   type EDocument,
   type EDocumentDiagnostic,
 } from "@humanfactor/bindery-web";
+import { EmfStoreSession } from "./emfstore.ts";
 import { registerLibrary } from "./model.ts";
 import { VellumSessions, type SignIn } from "./vellum.ts";
 
@@ -28,12 +29,15 @@ export class Showcase {
   readonly engines = new EDocumentEngines();
   readonly xmi = new XmiDocumentEngine();
   readonly sessions: VellumSessions;
+  readonly emfstore: EmfStoreSession;
   readonly #opfs = new OPFSURIHandler();
 
   private constructor(signIn: SignIn) {
     this.sessions = new VellumSessions(signIn);
     this.engines.register(this.xmi);
     this.engines.register(this.sessions.engine());
+    this.emfstore = new EmfStoreSession(signIn);
+    this.engines.register(this.emfstore.engine);
   }
 
   static async start(signIn: SignIn): Promise<Showcase> {

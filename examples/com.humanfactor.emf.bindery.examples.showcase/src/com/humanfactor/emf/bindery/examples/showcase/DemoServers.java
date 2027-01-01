@@ -153,8 +153,8 @@ public final class DemoServers {
 
 	/**
 	 * The origins of the browser showcase (examples/showcase-web): its local dev and preview server, and its GitHub
-	 * Pages site. The demo Vellum server answers their requests and sends them change events, so a library shared from
-	 * the desktop opens in the browser and back (WEB-07).
+	 * Pages site. The demo Vellum and EMFStore servers answer their requests and send them change events, so a library
+	 * shared from the desktop opens in the browser and back (WEB-07, WEB-08).
 	 */
 	static final List<String> BROWSER_ORIGINS = List.of("http://localhost:5199", "https://sdybiec.github.io");
 
@@ -227,6 +227,9 @@ public final class DemoServers {
 		properties.setProperty(ServerConfiguration.KEYSTORE_PASSWORD, KEY_PASSWORD);
 		properties.setProperty(ServerConfiguration.SUPER_USER, DemoServer.USER);
 		properties.setProperty(ServerConfiguration.SUPER_USER_PASSWORD, DemoServer.PASSWORD);
+		// Browsers use an interface of their own, which works on the same projects.
+		properties.setProperty(ServerConfiguration.WEB_PORT, Integer.toString(DemoServer.EMFSTORE_WEB_PORT));
+		properties.setProperty(ServerConfiguration.WEB_ORIGINS, String.join(",", BROWSER_ORIGINS));
 		Path conf = Path.of(ServerConfiguration.getConfFile());
 		Files.createDirectories(conf.getParent());
 		try (OutputStream out = Files.newOutputStream(conf)) {

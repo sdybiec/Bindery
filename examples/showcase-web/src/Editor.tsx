@@ -207,7 +207,7 @@ function Cover(props: { document: EDocument; book: EObject; onError: (error: unk
   return (
     <div className="cover">
       {url ? <img src={url} alt={`Cover of ${String(book.eGet(feature(book, "title")) ?? "the book")}`} />
-        : <div className="no-cover">{missing ? "Cover content isn't here" : value ? "Loading cover…" : "No cover"}</div>}
+        : <div className="no-cover">{missing ? "Cover content isn't here" : !value ? "No cover" : document.attachments ? "Loading cover…" : "Covers on EMFStore show on the desktop only"}</div>}
       {document.attachments && !document.isReadOnly && (
         <label className="button">
           Replace Cover…

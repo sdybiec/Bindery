@@ -10,7 +10,6 @@
 // @humanfactor/bindery-web over a project of an EMFStore server, through the fork's browser client.
 import type { EList, EObject, EReference } from "@emf-sapwood/core";
 import {
-  attachmentValues,
   displayName,
   type EDocument,
   type EDocumentEngine,
@@ -23,7 +22,7 @@ import {
 import { type EmfStoreClient, type Project, ServerError, type StoredProject } from "emfstore-web-client";
 import { type EmfStoreAddress, formatAddress, parseAddress } from "./address.ts";
 import { EmfStoreDocument } from "./document.ts";
-import { failure } from "./errors.ts";
+import { confirmWithoutAttachments, failure } from "./errors.ts";
 import { directoryPackage } from "./folders.ts";
 import { EmfStoreProject } from "./project.ts";
 
@@ -98,16 +97,7 @@ export class EmfStoreDocumentEngine implements EDocumentEngine {
    */
   async create(uri: string, root: EObject, options: EDocumentOptions = {}): Promise<EDocument> {
     const address = this.address(uri);
-    if (attachmentValues([root]).length > 0) {
-      const warning = new EDocumentException(EDocumentError.FEATURE_NOT_CARRIED, {
-        target: this.name,
-        feature: "attachments",
-        uri: displayName(uri),
-      });
-      if (options.confirm === undefined || !(await options.confirm(warning.diagnostic))) {
-        throw warning;
-      }
-    }
+    await confirmWithoutAttachments(root, uri, this, options);
     const project = await this.projectAt(address);
     try {
       return await project.oneAtATime(async () => {

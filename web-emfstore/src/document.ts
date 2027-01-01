@@ -24,6 +24,7 @@ import {
   type UnsavedChanges,
 } from "@humanfactor/bindery-web";
 import { type EmfStoreAddress, formatAddress } from "./address.ts";
+import { confirmWithoutAttachments } from "./errors.ts";
 import type { EmfStoreFolders } from "./folders.ts";
 import type { EmfStoreDocumentEngine } from "./index.ts";
 import type { EmfStoreProject } from "./project.ts";
@@ -278,13 +279,19 @@ export class EmfStoreDocument implements EDocument {
     }
   }
 
-  /** Save On...: a copy at `uri`, made by `target` (New there), opened as its own document. This one is unchanged. */
+  /**
+   * Save On...: a copy at `uri`, made by `target` (New there), opened as its own document. This one is unchanged. Asks
+   * first if the model has attachments, whose content the copy won't have (EDOC-801).
+   */
   async saveOn(uri: string, options: EDocumentOptions = {}, target: EDocumentEngine = this.engine): Promise<EDocument> {
     this.#mustBeOpen();
     if (!target.canHandle(uri)) {
       throw new EDocumentException(EDocumentError.NO_ENGINE_FOR_SCHEME, { scheme: scheme(uri) });
     }
     await confirmFeaturesLeftBehind(this, target, options);
+    if (target.id !== this.engine.id) { // whose New asks
+      await confirmWithoutAttachments(this.#root, this.uri, target, options);
+    }
     return target.create(uri, copyOf(this.#root), options);
   }
 

@@ -9,6 +9,17 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import "./styles.css";
 
+// The service worker loads the page without a connection (offline-pages.mjs). `vite dev` has none, and may share its
+// address with a site built before.
+if ("serviceWorker" in navigator) {
+  const site = new URL(import.meta.env.BASE_URL, location.href);
+  if (import.meta.env.PROD) {
+    navigator.serviceWorker.register(new URL("sw.js", site)).catch((error) => console.warn("Without a connection, this page won't load:", error));
+  } else {
+    void navigator.serviceWorker.getRegistration(site).then((found) => found?.unregister());
+  }
+}
+
 createRoot(document.getElementById("root")!).render(
   <App />,
 );

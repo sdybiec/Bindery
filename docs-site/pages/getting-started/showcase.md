@@ -24,7 +24,7 @@ The demo servers listen on these addresses. Vellum and EMFStore ask you to sign 
 | --- | --- | --- |
 | Vellum | 47801 | `vellum://localhost:47801/<name>/<name>` |
 | CDO | 47802 | `cdo://localhost:47802/library/<name>` |
-| EMFStore | 47803 | `emfstore://localhost:47803/new/<name>`; once shared, the project's ID and `<name>` |
+| EMFStore | 47803, and 47805 for browsers | `emfstore://localhost:47803/new/<name>`; once shared, the project's ID and `<name>` |
 
 Things to try:
 
@@ -42,7 +42,19 @@ The browser showcase edits the same libraries in a web page, with Bindery's brow
 - It creates the Classics in the browser's own storage, and opens libraries from a folder you pick (Chrome and Edge).
 - While the desktop showcase runs, it opens, commits and updates the libraries on the desktop's Vellum server, and tells you when someone else commits. Your browser may first ask whether the page may reach devices on your local network; allow it.
 
+- It opens the libraries on the desktop's EMFStore server too, and those work offline, as below.
+
 To run it yourself, see [Vellum in the browser](../browser/vellum.md) and the showcase's source in [`examples/showcase-web`](../../../examples/showcase-web).
+
+### Work offline
+
+1. In the desktop showcase, open Classics and choose File > Save On... to put it on the EMFStore server.
+2. In the browser showcase, under EMFStore, follow the link to the server's address, `https://localhost:47805`, and accept its certificate. The showcase made it itself, so the browser warns. You do this once.
+3. Choose Connect…, sign in as `demo` with the password `demo`, and open the library. The list says it's on this device.
+4. Stop the EMFStore server in the Demo Servers view, or turn off your network, and reload the page. It opens the library from the device. Change a title and Save. The list says changes wait to be committed.
+5. Start the server again and choose Commit…. If someone else committed meanwhile, choose Update first.
+
+Covers on EMFStore show on the desktop only. [EMFStore in the browser](../browser/emfstore.md#work-offline) explains how it works.
 
 ## Where the code is
 

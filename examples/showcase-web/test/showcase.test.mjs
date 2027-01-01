@@ -121,7 +121,7 @@ test("spi09_twoBrowsersShareTheClassicsThroughVellum", async () => {
   await done(alice, "on Vellum as Shared-Classics");
 
   const bob = await newPage();
-  await bob.getByRole("button", { name: "Connect…" }).click();
+  await bob.locator("section", { hasText: "Vellum on" }).getByRole("button", { name: "Connect…" }).click();
   await bob.getByRole("button", { name: "Sign In" }).click();
   await bob.getByRole("button", { name: "Shared-Classics" }).click();
   await done(bob, "Opened Shared-Classics");

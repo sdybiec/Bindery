@@ -224,7 +224,7 @@ The browser's EMFStore engine, `EmfStoreDocumentEngine`, short ID `emfstore`, wo
 
 ### Working offline (WEB-09)
 
-**Status: agreed, built in part.** Opening, saving, committing and closing local copies, signing in and two tabs are built. Checkout, listing and removing copies, and EDOC-206 after a model upgrade are not, and are marked so. Until they are, an app can delete a copy, with its changes, with the client's `deleteStored(projectId)`.
+**Status: agreed, built in part.** Everything but EDOC-206 after a model upgrade, which is marked so.
 
 On the desktop, and with Vellum in the browser, a user can close a document with saved changes, lose the connection, restart, and go on. With EMFStore in the browser, every change that isn't committed is gone when the page is, unless the app turns on what this section describes.
 
@@ -257,11 +257,11 @@ Without a storage, copies are in memory only. The browser allows a storage only 
 | Save | Finishes when the changes are on the device. If they can't be stored, because the disk is full, say, it fails with EDOC-401, and the document still has unsaved changes. Edits made while the others are being stored stay unsaved. |
 | Commit, Update, Sync | Save first, as now. If the page ends before the server's answer arrives, the next Commit, Update or Sync finds out whether the changes were stored, and never stores them twice. If the user has made more changes since, Commit fails with EDOC-703, because the version on the server is newer than the copy, though it is the user's own; Update and Sync bring both together. If the server's answer can't be kept on the device, the action still succeeds, and the engine option `onStorageError` tells the app. Without it, the browser's console says so. |
 | Close | With Discard, goes back to the last Save. The project's last document lets go of the copy, which stays on the device. |
-| Checkout | *Not built.* `checkout(uri)` on the engine replaces the local copy with the newest version and opens the document. As on the desktop it asks before it replaces one (EDOC-103). It is the way out when the copy can't be updated any more (EDOC-705). |
+| Checkout | `checkout(uri)` on the engine replaces the local copy with the newest version and opens the document. As on the desktop it asks before it replaces one (EDOC-103), because the saved changes of every document in the project are lost. The copy is only dropped once the server has answered and has the document (EDOC-601, EDOC-101), and if another tab saved changes meanwhile, Checkout asks again. It fails with EDOC-105 while a document of the project is open, and with EDOC-112 if another tab has the copy. Without a storage it replaces a copy in memory that has saved changes. It is the way out when the copy can't be updated any more (EDOC-705). |
 
 - **Waiting changes.** `hasPending()` on the engine includes the copies on the device, of the servers and users that the engine has worked with since the page was loaded. `documents(uri)` lists a copy's documents without the server.
-- **Local copies.** *Not built.* `localCopies(server)` on the engine lists the projects that have one, without the server: address, name, whether changes wait, and when something was last saved.
-- **Removing one.** *Not built.* `removeLocalCopy(uri)` deletes a project's copy from the device. It asks first if changes would be lost (EDOC-103), and fails with EDOC-105 while a document of the project is open.
+- **Local copies.** `localCopies(server)` on the engine lists the projects that have one on the device, without the server: address (`uri`), `name`, whether changes wait (`hasPending`), and when something was last stored (`savedAt`). They are those of the client's user (EDOC-501 without one).
+- **Removing one.** `removeLocalCopy(uri)` deletes a project's copy from the device, and nothing on the server. It needs no server. It asks first if changes would be lost (EDOC-103, which then names the project), and fails with EDOC-105 while a document of the project is open and with EDOC-112 if another tab has the copy. Without a copy it does nothing.
 - **Element states** are the same after Open as before Close. Conflicts aren't kept, so the next Update finds them again, as on the desktop.
 - **Undo** doesn't reach back before Open.
 
@@ -293,4 +293,4 @@ With a yes, the document opens read-only at the server's newest version, without
 4. **A copy leaves the device only through `removeLocalCopy`.** On the desktop copies stay too. Deleting a copy when its last document closes and nothing waits would leave less on shared computers, but then only documents with waiting changes would open without a connection.
 5. **Unsaved changes are gone after a crash,** as with the desktop's EMFStore engine. CDO's recovery file (EDOC-409) could be a pattern for both later.
 
-**Left to build.** Checkout, `localCopies` and `removeLocalCopy`, then model upgrades.
+**Left to build.** Model upgrades.

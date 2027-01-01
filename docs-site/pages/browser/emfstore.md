@@ -83,13 +83,25 @@ try {
 - **Commit after a lost answer** never stores the same changes twice. If the user made more changes meanwhile it can fail with [EDOC-703](../reference/errors.md#edoc-703): run Sync.
 - **Save** fails with [EDOC-401](../reference/errors.md#edoc-401) if the device has no space, and the changes stay unsaved. The engine option `onStorageError` is called when what came from the server couldn't be kept.
 - **Two tabs:** one at a time has a project's copy. In another, Open asks through `confirm` ([EDOC-112](../reference/errors.md#edoc-112)) and then shows the document read-only, as the server has it.
-- **Each user has their own copies.** They aren't encrypted, so think twice on shared computers. `client.deleteStored(projectId)` deletes a copy, with changes that weren't committed.
+- **Each user has their own copies.** They aren't encrypted, so think twice on shared computers, and remove them when the user signs out there.
+
+Copies stay on the device until your app removes them:
+
+```ts
+for (const copy of await emfstore.localCopies("models.example.com")) {
+  console.log(copy.name, copy.hasPending, copy.savedAt); // needs no connection
+  await emfstore.removeLocalCopy(copy.uri, { confirm }); // asks only if changes would be lost
+}
+const fresh = await emfstore.checkout(uri, { confirm }); // replaces the copy with the server's newest version
+```
+
+Checkout is the way out when a copy can't be updated or opened any more. It drops the saved changes of every document in the project, after asking ([EDOC-103](../reference/errors.md#edoc-103)), and not before the server has answered. Close the project's documents first ([EDOC-105](../reference/errors.md#edoc-105)).
 
 Your app still has to:
 
 - Load its own pages without a connection, with a service worker, and use HTTPS. Browsers keep copies only for such pages and for `localhost`.
 - Call `navigator.storage.persist()`. Otherwise the browser may delete copies when the disk is nearly full, and Safari does after seven days without a visit.
-- Keep the older model registered for a while after you ship a new one. Without it, a copy with changes made with the old model doesn't open ([EDOC-201](../reference/errors.md#edoc-201)). Changes made before the server's model was upgraded can't be committed any more: save them elsewhere with Save On..., then delete the copy.
+- Keep the older model registered for a while after you ship a new one. Without it, a copy with changes made with the old model doesn't open ([EDOC-201](../reference/errors.md#edoc-201)). Changes made before the server's model was upgraded can't be committed any more: save them elsewhere with Save On..., then run Checkout.
 
 ## Limits
 

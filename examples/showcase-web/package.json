@@ -25,7 +25,7 @@
     "@humanfactor/bindery-web": "file:../../web",
     "@humanfactor/bindery-web-emfstore": "file:../../web-emfstore",
     "@humanfactor/bindery-web-vellum": "file:../../web-vellum",
-    "emfstore-web-client": "2.16.0",
+    "emfstore-web-client": "2.16.1",
     "@emf-vellum/client": "1.12.0",
     "@emf-vellum/engine": "1.12.0",
     "@emf-vellum/sapwood": "1.12.0",

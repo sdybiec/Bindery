@@ -102,7 +102,7 @@ test("FS-04 a document opens with its values, and reads their content from the f
   assert.equal(document.attachments!.canRemoveUnused(), true);
 });
 
-test("FS-04 equal references are the same object, as EMFStore's client compares values by identity", async () => {
+test("FS-04 equal references are the same object, as some code compares values by identity", async () => {
   const first = await (await setUp()).engines.open("mem:/Library.library");
   const second = await (await setUp()).engines.open("mem:/Library.library");
   assert.notEqual(first.root, second.root);

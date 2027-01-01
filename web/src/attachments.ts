@@ -230,7 +230,7 @@ const unused = new FinalizationRegistry<string>((literal) => {
 
 /**
  * The value for a text form, the same object each time. JavaScript compares objects by identity, so code that checks
- * whether a feature has a value already, as EMFStore's client does, would otherwise never find two attachments equal.
+ * whether a feature has a value already, as EMFStore's client did before 2.16.1, would otherwise never find two attachments equal.
  */
 function shared(literal: string): EDocumentAttachment {
   let value = known.get(literal)?.deref();

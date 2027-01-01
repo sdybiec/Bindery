@@ -32,6 +32,7 @@ import org.eclipse.emf.internal.cdo.transaction.CDOTransactionImpl;
 import org.eclipse.emf.internal.cdo.view.CDOViewImpl;
 import org.eclipse.emf.spi.cdo.CDOLockStateCache;
 import org.eclipse.emf.spi.cdo.CDOSessionProtocol;
+import org.eclipse.emf.spi.cdo.InternalCDOSession;
 import org.eclipse.emf.spi.cdo.InternalCDOTransaction;
 import org.eclipse.emf.spi.cdo.InternalCDOView;
 import org.eclipse.net4j.channel.ChannelException;
@@ -124,6 +125,12 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 				CdoSession session = new CdoSession(connect, signIn);
 				session.setContainer(container);
 				return session;
+			}
+
+			@Override
+			protected void configureSession(InternalCDOSession session) {
+				super.configureSession(session);
+				session.setCommitInfoManager(new CdoCommitInfos());
 			}
 		};
 	}

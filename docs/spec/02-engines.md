@@ -345,6 +345,7 @@ An online sharable engine assumes a reliable connection to its server and gives 
 | ON-08 | Authenticates users and controls their access to documents. |
 | ON-09 | Adds Commit and Rollback beyond NOSSC. Save also commits the current transaction. |
 | ON-10 | Reports which user holds a lock on each element, and lets the user lock and unlock elements. |
+| ON-11 | Tells what a repository offers beyond online editing, and which settings it lacks for the rest. |
 
 ON-05 and ON-06 were withdrawn until an application needed them, and are reinstated under their own IDs now that one does.
 
@@ -372,6 +373,16 @@ Upgrading (SPI-05) reads every element whatever the classes, so the engine fetch
 | Commit | The same as Save |
 | Rollback | Rolls back the transaction: every uncommitted change is discarded |
 | Close | As in [Closing with unsaved changes](#closing-with-unsaved-changes): Save commits, Discard rolls back; then the transaction closes |
+
+**Feature maps (EDOC-408).** CDO dropped feature maps in version 4.5: its server refuses an element whose class has one, even an empty one, and takes the rest of the metamodel. New, and so Save On..., fails with EDOC-408 before it connects, and Save, Save As... and Commit before they send anything; the document keeps its changes. `{feature}` is the class and the feature, such as `ReadingList.items`. A derived or transient feature map isn't stored and doesn't matter. The usual replacement is one ordinary list of a common supertype, which keeps one order too.
+
+**What a repository offers (ON-11).** `CdoDocumentEngine.getRepository(uri, options, monitor)` returns a `CdoRepository` for the address of a repository or of anything in it. It connects as Open does, unless a document is open there, and always describes the server's repository, whatever `OPTION_OFFLINE` says. `CdoDocument.getRepository()` returns the same without asking the server, or null for a closed or offline document. `offers(offer)` says whether the repository has history, branches or offline work, and `getMissingSettings(offer)` which properties it needs for that and doesn't have, with their values. For offline work it speaks for the repository alone: the application needs the offline fragment as well. CDO doesn't tell a client whether the server runs queries (ON-05) or checks keys (SH-10).
+
+| Offer | Settings |
+| --- | --- |
+| `HISTORY` | `supportingAudits` `true` |
+| `BRANCHES` | `supportingBranches` `true` |
+| `OFFLINE` | `idGenerationLocation` `CLIENT`, `supportingAudits` `true`, `supportingBranches` `true` |
 
 **Conflicts and locks (ON-02, SH-02).** The engine uses CDO's optimistic control. A commit that conflicts with changes another user committed first is refused with EDOC-701, and the transaction keeps its changes, so the user can Rollback, or reload and reapply them. Bindery takes no locks on its own; the user takes them (ON-10). A commit refused because another user holds a lock on an element it changes fails with EDOC-704, and the Locked by someone else overlay shows locks that others hold; Locked by you shows the user's own. Each view has CDO's lock notifications on, so Save sees others' locks as they change and fails with EDOC-704 at once rather than after CDO's lock timeout; the transaction keeps its changes. When CDO reports a lock taken or released, the document's listeners hear `locksChanged` (SPI-11). `{element}` is the element's item label, as the editor shows it (EMF's reflective label for a model without item providers), and `{user}` the user ID the holder's session signed in with, or "another user" if it has none.
 
@@ -445,7 +456,7 @@ An offline document needs no connection, so it is always connected.
 
 `com.humanfactor.emf.bindery.engine.cdo.offline` adds an offline mode to the CDO engine, on CDO's workspaces (`org.eclipse.emf.cdo.workspace`, from CDO 4.28). With it installed, New and Open given `CdoDocumentEngine.OPTION_OFFLINE` (`true`) open a `cdo://` document in offline mode: it works on a local copy of the repository, so it can be edited, saved, closed and opened again without the server, and Commit, Update and Sync reach the server when the user chooses (OFF-01, OFF-02). The URI is the same in both modes, and online stays the default. Without the bundle, asking for offline mode fails with EDOC-109.
 
-**Repository setup.** A repository used offline must make object IDs on the client (CDO's `idGenerationLocation` is `CLIENT`, so its IDs are UUIDs) and keep audits and branches (`supportingAudits` and `supportingBranches`), because the local copy makes the IDs of objects created offline and compares itself with the server's history. Checking out any other repository fails with EDOC-109 and changes nothing. Online mode works with either setup.
+**Repository setup.** A repository used offline must make object IDs on the client (CDO's `idGenerationLocation` is `CLIENT`, so its IDs are UUIDs) and keep audits and branches (`supportingAudits` and `supportingBranches`), because the local copy makes the IDs of objects created offline and compares itself with the server's history. Checking out any other repository fails with EDOC-109, whose cause names the settings it lacks (ON-11), and changes nothing. Online mode works with either setup.
 
 **Local copy.** The engine keeps one local copy per server and repository, checked out from the repository's `MAIN` branch: a CDO repository on the user's machine, stored by CDO's DB store in an H2 database, with the base CDO compares it with. It lives in the engine's offline folder, one folder per server and repository; an application can choose the folder with `CdoDocumentEngine.setOfflineFolder`, and by default it is a folder in the CDO engine bundle's data area, since the offline fragment's code runs in that bundle. Every offline document of one repository uses the same local copy, so Commit sends, and Update merges, the saved changes of all of them together, and the server records one commit. Offline mode works on `MAIN` only: `OPTION_BRANCH` naming another branch fails with EDOC-109.
 

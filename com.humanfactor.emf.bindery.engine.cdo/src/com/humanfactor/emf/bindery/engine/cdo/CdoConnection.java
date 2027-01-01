@@ -39,6 +39,7 @@ import org.eclipse.emf.spi.cdo.CDOSessionProtocol;
 import org.eclipse.emf.spi.cdo.InternalCDOObject;
 import org.eclipse.emf.spi.cdo.InternalCDOTransaction;
 import org.eclipse.emf.spi.cdo.InternalCDOTransaction.InternalCDOCommitContext;
+import org.eclipse.net4j.signal.ISignalProtocol;
 import org.eclipse.net4j.util.WrappedException;
 import org.eclipse.net4j.util.concurrent.TimeoutRuntimeException;
 import org.eclipse.net4j.util.lifecycle.ILifecycle;
@@ -63,6 +64,8 @@ final class CdoConnection extends DelegatingSessionProtocol {
 	private final CdoSession session;
 	/** The protocol of the current connection, or {@code null} while there is none. */
 	private CDOSessionProtocol current;
+	/** The calls that wait for an answer on it. */
+	private CdoCalls calls;
 	/** The thread that is connecting again, the only one that can use the new connection until it has signed in. */
 	private Thread connecting;
 	/** The commits sent without an answer, at most one for each transaction. */
@@ -114,6 +117,7 @@ final class CdoConnection extends DelegatingSessionProtocol {
 
 	private synchronized void use(CDOSessionProtocol protocol) {
 		current = protocol;
+		calls = protocol instanceof ISignalProtocol<?> net4j ? CdoCalls.on(net4j) : null;
 		((ILifecycle) protocol).addListener(new LifecycleEventAdapter() {
 			@Override
 			protected void onDeactivated(ILifecycle lost) {
@@ -175,12 +179,17 @@ final class CdoConnection extends DelegatingSessionProtocol {
 	 */
 	void drop() {
 		CDOSessionProtocol failed;
+		CdoCalls waiting;
 		synchronized (this) {
 			failed = current;
+			waiting = calls;
 			if (failed == null || !session.isActive()) {
 				return;
 			}
 			lost(failed);
+		}
+		if (waiting != null) {
+			waiting.end();
 		}
 		closeInBackground(failed);
 	}

@@ -11,6 +11,7 @@ package com.humanfactor.emf.bindery.engine.cdo.tests;
 
 import static com.humanfactor.emf.bindery.engine.cdo.tests.CdoLockingTest.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -20,6 +21,10 @@ import java.net.ServerSocket;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import org.eclipse.emf.cdo.net4j.CDONet4jSession;
 import org.eclipse.emf.cdo.util.CDOUtil;
@@ -158,6 +163,107 @@ class CdoTcpTest {
 			await(CdoTcpTest::isTheWatchWaiting);
 			assertTimeout(SOON, away::dispose);
 		}
+	}
+
+	/** Net4j would wait for the answer until its timeout, 10 seconds, and the window with it. */
+	@Test
+	void edoc602_aCallEndsWhenItsConnectionIsLost() throws Exception {
+		try (CdoKeeperTest.Relay relay = new CdoKeeperTest.Relay(server.listen())) {
+			EDocument document = engine.create(uri(relay.port()), Tracker.newTracker("Orders"), null, null);
+			document.getRoot().eSet(Tracker.NAME, "Changed");
+			relay.swallow(true);
+			FutureTask<Void> save = saving(document);
+
+			relay.close();
+			ExecutionException failed = assertThrows(ExecutionException.class,
+					() -> save.get(SOON.toMillis(), TimeUnit.MILLISECONDS));
+			assertEquals(EDocumentError.CONNECTION_LOST, ((EDocumentException) failed.getCause()).getError());
+			assertTrue(document.isSaveNeeded());
+			assertEquals("Changed", document.getRoot().eGet(Tracker.NAME));
+			await(() -> !document.isConnected());
+		}
+	}
+
+	@Test
+	void edoc602_aCallGoesOnAtOnceWhenTheServerIsStillThere() throws Exception {
+		try (CdoKeeperTest.Relay relay = new CdoKeeperTest.Relay(server.listen())) {
+			EDocument document = engine.create(uri(relay.port()), Tracker.newTracker("Orders"), null, null);
+			document.getRoot().eSet(Tracker.NAME, "Changed");
+			relay.swallow(true);
+			FutureTask<Void> save = saving(document);
+
+			relay.swallow(false);
+			relay.cut();
+			save.get(SOON.toMillis(), TimeUnit.MILLISECONDS);
+			assertFalse(document.isSaveNeeded());
+			CdoDocumentEngine other = engine();
+			try {
+				assertEquals("Changed", other.open(uri(relay.port()), null, null).getRoot().eGet(Tracker.NAME));
+			} finally {
+				other.dispose();
+			}
+		}
+	}
+
+	/** The server stays connected and says nothing: two checks tell, and then no other call waits any longer. */
+	@Test
+	void edoc602_aCallEndsWhenTheConnectionIsGivenUp() throws Exception {
+		try (CdoKeeperTest.Relay relay = new CdoKeeperTest.Relay(server.listen())) {
+			EDocument document = engine.create(uri(relay.port()), Tracker.newTracker("Orders"), null, null);
+			CDONet4jSession session = session(document);
+			session.options().setSignalTimeout(60_000);
+			document.getRoot().eSet(Tracker.NAME, "Changed");
+			relay.swallow(true);
+			FutureTask<Void> save = saving(document);
+
+			try {
+				session.options().setSignalTimeout(1000); // for the calls from now on
+			} catch (RuntimeException e) {
+				// The server can't hear of it.
+			}
+			engine.setCheckInterval(Duration.ofSeconds(1));
+			await(() -> !document.isConnected());
+			relay.swallow(false);
+			save.get(30, TimeUnit.SECONDS);
+			assertFalse(document.isSaveNeeded());
+		}
+	}
+
+	/** Only the timeout can tell that a server which stays connected won't answer. Then the call connects again. */
+	@Test
+	void edoc602_aCallWaitsForAServerThatIsStillConnected() throws Exception {
+		try (CdoKeeperTest.Relay relay = new CdoKeeperTest.Relay(server.listen())) {
+			engine.setCheckInterval(Duration.ZERO);
+			EDocument document = engine.create(uri(relay.port()), Tracker.newTracker("Orders"), null, null);
+			session(document).options().setSignalTimeout(3000);
+			document.getRoot().eSet(Tracker.NAME, "Changed");
+			relay.swallow(true);
+			long start = System.nanoTime();
+			FutureTask<Void> save = saving(document);
+
+			relay.swallow(false); // for the next connection
+			save.get(30, TimeUnit.SECONDS);
+			assertTrue(System.nanoTime() - start >= 3_000_000_000L);
+			assertFalse(document.isSaveNeeded());
+		}
+	}
+
+	private static CDONet4jSession session(EDocument document) {
+		return (CDONet4jSession) CDOUtil.getCDOObject(document.getRoot()).cdoView().getSession();
+	}
+
+	/** Starts Save on another thread. @return it, once it waits for the server's answer */
+	private static FutureTask<Void> saving(EDocument document) throws Exception {
+		FutureTask<Void> save = new FutureTask<>(() -> {
+			document.save(null, null);
+			return null;
+		});
+		Thread thread = new Thread(save, "Save");
+		thread.setDaemon(true);
+		thread.start();
+		await(() -> Stream.of(thread.getStackTrace()).anyMatch(
+				frame -> frame.getClassName().endsWith("BufferInputStream") && frame.getMethodName().equals("ensureBuffer")));
+		return save;
 	}
 
 	private static boolean isWatch(Thread thread) {

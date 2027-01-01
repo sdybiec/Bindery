@@ -452,6 +452,13 @@ class CdoKeeperTest {
 			swallow = on;
 		}
 
+		/** Ends the connections there are, as a server that stops does, and goes on accepting new ones. */
+		void cut() throws IOException {
+			for (Socket socket : sockets) {
+				socket.close();
+			}
+		}
+
 		/** From now on, each new connection passes only the server's first answer on. */
 		void swallowSecondAnswers() {
 			swallowSecondAnswers = true;

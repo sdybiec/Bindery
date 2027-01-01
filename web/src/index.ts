@@ -12,6 +12,7 @@
 export * from "./errors.ts";
 export * from "./messages.ts";
 export * from "./document.ts";
+export * from "./copy.ts";
 export * from "./attachments.ts";
 export * from "./keys.ts";
 export * from "./xmi.ts";

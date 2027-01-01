@@ -7,6 +7,7 @@ The API reference is generated from the source on every build of the published s
 | [Java API (Javadoc)](../api/java/index.html) | The core API (`com.humanfactor.emf.bindery.core`), business keys (`com.humanfactor.emf.bindery.keys`), the UI bundle, the code generator, and every engine |
 | [`@humanfactor/bindery-web` (TypeDoc)](../api/web/index.html) | The browser API and its XMI engine |
 | [`@humanfactor/bindery-web-vellum` (TypeDoc)](../api/web-vellum/index.html) | The browser Vellum engine |
+| [`@humanfactor/bindery-web-emfstore` (TypeDoc)](../api/web-emfstore/index.html) | The browser EMFStore engine |
 
 ## Where to start in the Java API
 

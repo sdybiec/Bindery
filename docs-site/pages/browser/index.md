@@ -8,8 +8,9 @@ Bindery for browser apps offers the EDocument API in TypeScript, on top of [Sapw
 | --- | --- | --- |
 | `@humanfactor/bindery-web` | `web/` | The EDocument API, the XMI engine, attachments, business keys, the error catalog and its messages, and the Bindery icons (`@humanfactor/bindery-web/icons/*`) |
 | `@humanfactor/bindery-web-vellum` | `web-vellum/` | The Vellum engine, on Vellum's Sapwood binding. An app that only needs XMI documents needs nothing from Vellum. |
+| `@humanfactor/bindery-web-emfstore` | `web-emfstore/` | The EMFStore engine, on the EMFStore fork's browser client. See [EMFStore in the browser](emfstore.md). |
 
-Neither package is published to npm. Depend on them by path, as the browser showcase does:
+None of the packages is published to npm. Depend on them by path, as the browser showcase does:
 
 ```json
 "dependencies": {
@@ -21,7 +22,7 @@ Neither package is published to npm. Depend on them by path, as the browser show
 }
 ```
 
-`@humanfactor/bindery-web` depends on Sapwood's `@emf-sapwood/core`, `xmi`, `edit` and `storage`, each at exactly the version its `package.json` names, and on nothing else. Both packages export their TypeScript sources (`src/index.ts`), so build your app with a bundler that compiles TypeScript, such as Vite. They run in browsers and in Node.js 22.18 or later. If your app bundles several copies of Sapwood, deduplicate them: Sapwood tells model objects by class.
+`@humanfactor/bindery-web` depends on Sapwood's `@emf-sapwood/core`, `xmi`, `edit` and `storage`, each at exactly the version its `package.json` names, and on nothing else. The packages export their TypeScript sources (`src/index.ts`), so build your app with a bundler that compiles TypeScript, such as Vite. They run in browsers and in Node.js 22.18 or later. If your app bundles several copies of Sapwood, deduplicate them: Sapwood tells model objects by class.
 
 The Vellum package also needs Vellum's JavaScript packages, which come from npm (`@emf-vellum/sapwood` and what it depends on, at the version `web-vellum/package.json` names): see [Vellum in the browser](vellum.md).
 
@@ -97,7 +98,8 @@ The Vellum engine also stops a Commit for a duplicate the user has to decide ([E
 
 - **Writing partitioned documents (FS-03).** Partitioned documents open read-only: no Save, Save As... or Save On... from one, and New or Save As... never write one.
 - **Upgrading (SPI-05).** A document older than the registered package's version fails to open with [EDOC-202](../reference/errors.md#edoc-202). With the `readOnly` option it opens read-only at its own version instead.
-- **CDO and EMFStore.** The browser has XMI and Vellum engines only.
+- **CDO.** The browser has XMI, Vellum and EMFStore engines only.
+- **EMFStore** documents have no attachments, version history or business keys in the browser, and changes that aren't committed are lost when the page closes ([Limits](emfstore.md#limits)).
 - **Vellum** documents can't be upgraded in the browser ([Model upgrades](vellum.md#model-upgrades)), and a model segment other than the project isn't opened yet.
 
 The browser showcase, `examples/showcase-web`, uses both packages end to end; see [Try the showcase](../getting-started/showcase.md). The full rules are in [05-browser.md](../../../docs/spec/05-browser.md).

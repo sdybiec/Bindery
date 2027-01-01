@@ -29,6 +29,12 @@ npm ci --prefix web && npm --prefix web test
 npm ci --prefix web-vellum && npm --prefix web-vellum test
 ```
 
+```bash
+npm ci --prefix web-emfstore && npm --prefix web-emfstore test
+```
+
+The EMFStore engine's other tests need a server and projects from the desktop. `EmfStoreBrowserTest`, in the Maven build, runs them when the packages of `web/` and `web-emfstore/` are installed.
+
 CI also checks that the generated error files match the catalog, that every bundle imports into Eclipse (`tools/check_eclipse_projects.py`), that Sapwood reads the documents the XMI engine writes, and that this site builds.
 
 ## This site

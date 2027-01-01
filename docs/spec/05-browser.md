@@ -1,6 +1,6 @@
 # Bindery in the browser
 
-Bindery for browser apps offers the EDocument API in TypeScript, over Sapwood, EMF for TypeScript (00-overview.md, Sapwood). It has an XMI engine and a Vellum engine (below).
+Bindery for browser apps offers the EDocument API in TypeScript, over Sapwood, EMF for TypeScript (00-overview.md, Sapwood). It has an XMI engine, a Vellum engine and an EMFStore engine (below).
 
 | ID | Requirement |
 | --- | --- |
@@ -11,6 +11,7 @@ Bindery for browser apps offers the EDocument API in TypeScript, over Sapwood, E
 | WEB-05 | Edits through Sapwood's editing domain and command stack, so every change can be undone and the document knows when it has unsaved changes. |
 | WEB-06 | Never overwrites a document that changed in storage after it was read or last saved. |
 | WEB-07 | Keeps Vellum documents in a Vellum workspace in the browser, through Vellum's Sapwood binding, with the desktop's Vellum actions and URIs (02-engines.md, Vellum engine). |
+| WEB-08 | Opens and edits the documents of EMFStore projects that desktop users work on, at the desktop's URIs, with Commit, Update, Sync and conflict resolution (02-engines.md, EMFStore engine). |
 
 ## Package
 
@@ -183,3 +184,37 @@ A document that is open while its project is upgraded can't be updated: Update a
 **Errors.** `@emf-vellum/client` reports failures by kind, and the engine maps them: not found to EDOC-101, sign-in needed to EDOC-501, access denied to EDOC-502, a stale base to EDOC-703, a network failure or an unavailable server to EDOC-601, a project closed for maintenance to EDOC-604, and anything else to EDOC-401 with Vellum's reason.
 
 **Not in the browser yet.** Upgrading a model or carrying uncommitted changes across an upgrade (SPI-05), and model segments other than the project.
+
+## EMFStore engine (WEB-08)
+
+The browser's EMFStore engine, `EmfStoreDocumentEngine`, short ID `emfstore`, works on the projects of an EMFStore server beside desktop users. It uses `emfstore-web-client`, the browser client of the EMFStore fork, which keeps a project as a Sapwood model and talks to the server's interface for web clients. The server merges, with the code that merges for the desktop, so both kinds of clients settle the same changes the same way.
+
+**Package.** The engine is the `web-emfstore/` package, `@humanfactor/bindery-web-emfstore`, beside `web/`. It is published to npm with the others, at the same version (00-overview.md, npm).
+
+**The client.** The app gives the engine one function, `client(server)`, which returns an `EmfStoreClient` with a user logged in. `server` is the host as the address names it, with its port if that isn't 8080. The interface for web clients has another port, which the server's administrator chooses, so only the app knows the client's URL. The app asks for the password: a session that has ended fails with EDOC-501, and works again once the app has called the client's `logIn`.
+
+**URIs.** The desktop's, `emfstore://<server>/<project>/<path>` ([09-model-folders.md](09-model-folders.md)), including the address of a project alone when it holds one document. `documents(uri)` lists the addresses of a project's documents. The desktop's `new/` and `local/` addresses fail with EDOC-102, since the browser can't create projects.
+
+**One copy for each project.** Documents of a project share its copy, as on the desktop (DIR-04). Each has its own editing domain and undo history. The copy is in memory only. It stays while a document is open or a saved change waits for its Commit, so saved changes outlive Close and are there at the next Open, but not a reload of the page. `hasPending` on a document, and `hasPending()` on the engine, say whether there are any, so that an app can warn before its page closes.
+
+| Action | Behavior |
+| --- | --- |
+| New | Adds the document, and the folders its path names, to an existing project. The next Commit sends it. Asks before replacing a document (EDOC-103). A path that is a folder, or is below a document, fails with EDOC-102. |
+| Open | Loads the newest version, or shows the copy in use. EDOC-101 if the project has no such document, and EDOC-201 if a package of the project isn't registered. |
+| Save | Keeps the changes for the next Commit. The project's documents are saved together: if others have unsaved changes, it asks to save them too (EDOC-407). |
+| Save As... | Copies the document, as it is now, to another path of the project or to another project on the same server. The document then shows the copy, without undo history, and the original keeps its last save. Another server fails with EDOC-102; Save On... goes there. |
+| Save On... | A copy made by the target engine's New (EDOC-801). |
+| Close | With Discard, goes back to the last Save. That discards the unsaved changes of the project's other documents too, after asking (EDOC-407). |
+| Commit | Saves, then sends the project's changes as one version. Fails with EDOC-703 if the server has a newer version, and keeps the changes. Does nothing when there is nothing to send. |
+| Update | Saves, then brings in newer versions, for every open document of the project. A conflict changes nothing and fails with EDOC-702. |
+| Sync | Update, then Commit. If another user commits in between, it starts again, up to 5 times. |
+
+- **After newer versions come in,** elements stay the same objects and the undo histories of the project's documents are empty. A document whose name or folder another user changed takes its new address. One that another user deleted closes, and its listeners hear `closed`.
+- **Out-of-date notices.** While a document is open the client follows the project's versions. `isOutOfDate` becomes true when another user commits, and listeners hear `serverChanged`. The model doesn't change until Update or Sync.
+- **Element states (SH-08).** `objectState` gives `NEW`, `CHANGED`, `CONFLICT` or `CLEAN` for the document's elements, against the version on the server that the copy is based on.
+- **Conflicts (SH-09).** `conflicts()` lists each element that both sides changed, with both values of each feature, or `deleted` when another user deleted it. Elements decided together are `linked`. `resolve` takes `KEEP_MINE`, `KEEP_THEIRS`, or a choice for each element, and then updates. For a deleted element only theirs can be kept. If a newer version conflicts in other places, `resolve` fails with EDOC-702 again for those, and the earlier choices stay.
+- **Errors.** The desktop's codes: EDOC-601 without a connection, EDOC-501, EDOC-502, EDOC-705 when the project's history changed, for example after a restore, EDOC-707 while another user's Sync holds the project, and EDOC-604 while the server is in maintenance.
+
+**Not yet.** Attachments: New asks before it stores a model with attachment values, which arrive without their content (EDOC-801). Creating projects, business keys, version history, branches, changes that outlive the page, and all-or-nothing commands in a conflict, which the desktop has (02-engines.md, EMFStore engine).
+
+**Tests.** `EmfStoreBrowserTest`, a desktop test, starts a server, fills projects with the desktop engine, runs `web-emfstore/server-test` on them in Node.js, and opens what the browser made.

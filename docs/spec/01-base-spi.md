@@ -37,7 +37,7 @@ Because the generated actions call only the base SPI, the same generated editor 
 
 **Prompts.** `com.humanfactor.emf.bindery.ui` asks the user through two small interfaces, so the actions run without dialogs in tests and headless code:
 
-- `EDocumentLocationChooser` chooses a document URI for New, Open, Save As..., Save On... and Open From..., by default with the namespace browser of the engines (SPI-01). It returns no URI when the user cancels.
+- `EDocumentLocationChooser` chooses a document URI for New, Open, Save As..., Save On... and Open From..., by default with the namespace browser of the engines (SPI-01). It returns no URI when the user cancels. The dialog's texts are in `messages.properties` beside its class, in English and German, and it shows them in the language Eclipse was started in. Its engine list, tree and name field have names for screen readers.
 - `EDocumentCloseConfirmer` asks what to do with a document's unsaved changes on Close: Save, Discard, or Cancel ([Closing with unsaved changes](02-engines.md#closing-with-unsaved-changes)).
 
 Warnings partway through an action are answered by a warning handler ([03-errors.md](03-errors.md#rules-for-every-error)); the dialog version names the button that goes on after the action, such as Replace for EDOC-103 or Upgrade for EDOC-202. The actions show errors in a message that follows the Message voice rules, with the URI, code, and cause under Details.

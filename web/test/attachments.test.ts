@@ -102,6 +102,13 @@ test("FS-04 a document opens with its values, and reads their content from the f
   assert.equal(document.attachments!.canRemoveUnused(), true);
 });
 
+test("FS-04 equal references are the same object, as some code compares values by identity", async () => {
+  const first = await (await setUp()).engines.open("mem:/Library.library");
+  const second = await (await setUp()).engines.open("mem:/Library.library");
+  assert.notEqual(first.root, second.root);
+  assert.equal(covered(first).eGet("cover"), covered(second).eGet("cover"));
+});
+
 test("FS-04 created content is held until Save, which stores it beside the document and writes a reference", async () => {
   const { memory, engines } = await setUp();
   const document = await engines.open("mem:/Library.library");

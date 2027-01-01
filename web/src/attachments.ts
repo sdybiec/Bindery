@@ -213,11 +213,35 @@ export function installAttachmentConversion(): void {
     const attachment = types?.getEClassifier("Attachment");
     if (types && attachment) {
       (types.eGet("eFactoryInstance") as AttachmentFactory).setConversion(attachment, {
-        createFromString: (literal: string) => EDocumentAttachment.parse(literal),
+        createFromString: shared,
         convertToString: (value: unknown) => String(value),
       });
     }
   }
+}
+
+/** Values read from their text form, as long as something uses them. */
+const known = new Map<string, WeakRef<EDocumentAttachment>>();
+const unused = new FinalizationRegistry<string>((literal) => {
+  if (known.get(literal)?.deref() === undefined) {
+    known.delete(literal);
+  }
+});
+
+/**
+ * The value for a text form, the same object each time. JavaScript compares objects by identity, so code that checks
+ * whether a feature has a value already, as EMFStore's client did before 2.16.1, would otherwise never find two attachments equal.
+ */
+function shared(literal: string): EDocumentAttachment {
+  let value = known.get(literal)?.deref();
+  if (value === undefined) {
+    value = EDocumentAttachment.parse(literal);
+    if (!literal.startsWith(DATA_PREFIX)) { // whose content is kept with the value
+      known.set(literal, new WeakRef(value));
+      unused.register(value, literal);
+    }
+  }
+  return value;
 }
 
 interface AttachmentFactory {

@@ -314,7 +314,8 @@
       "category": "Content type and migration",
       "severity": "warning",
       "engines": [
-        "vellum"
+        "vellum",
+        "emfstore"
       ],
       "message": "Your uncommitted changes to {uri} can't move to version {to} of its metamodel: {detail}.",
       "placeholders": [
@@ -322,7 +323,7 @@
         "to",
         "uri"
       ],
-      "recovery": "Open your copy read-only and Save As... to keep them, or cancel",
+      "recovery": "Open your copy read-only and keep them with Save As... or Save On..., or cancel",
       "retryable": false
     },
     {

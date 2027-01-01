@@ -62,12 +62,14 @@ final class TestServer {
 	private static EDocumentException openWithBrokenCopy;
 
 	private final int port;
+	private final int webPort;
 	private final Path certificate;
 	private final URI uri;
 	private ESUsersession superUser;
 
-	private TestServer(int port, Path certificate, URI uri) {
+	private TestServer(int port, int webPort, Path certificate, URI uri) {
 		this.port = port;
+		this.webPort = webPort;
 		this.certificate = certificate;
 		this.uri = uri;
 	}
@@ -99,6 +101,9 @@ final class TestServer {
 			properties.load(in);
 		}
 		properties.setProperty(ServerConfiguration.PORT, Integer.toString(port));
+		// The interface for browsers, on a port that stays the same when the server starts again.
+		int webPort = freePort();
+		properties.setProperty(ServerConfiguration.WEB_PORT, Integer.toString(webPort));
 		properties.setProperty(ServerConfiguration.KEYSTORE_ALIAS, ALIAS);
 		properties.setProperty(ServerConfiguration.KEYSTORE_PASSWORD, PASSWORD);
 		// Without a super user password the server makes one up.
@@ -114,7 +119,7 @@ final class TestServer {
 
 		openWithBrokenCopy = openWithBrokenCopy(port);
 		URI uri = new EmfStoreDocumentEngine().addServer("localhost", port, Files.newInputStream(certificate));
-		started = new TestServer(port, certificate, uri);
+		started = new TestServer(port, webPort, certificate, uri);
 		return started;
 	}
 
@@ -149,6 +154,11 @@ final class TestServer {
 
 	int port() {
 		return port;
+	}
+
+	/** @return the address of the interface for browsers */
+	String webUrl() {
+		return "https://localhost:" + webPort;
 	}
 
 	Path certificate() {

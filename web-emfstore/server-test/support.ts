@@ -47,7 +47,7 @@ export async function registerModel(): Promise<EPackage> {
   return model;
 }
 
-function register(ecore: string): EPackage {
+export function register(ecore: string): EPackage {
   const resource = new ResourceSet().createResource("file:/model.ecore");
   loadXmi(resource, ecore);
   const loaded = resource.contents.get(0) as EPackage;

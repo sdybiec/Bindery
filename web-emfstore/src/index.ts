@@ -347,6 +347,7 @@ export class EmfStoreDocumentEngine implements EDocumentEngine {
   /** @internal Fails unless a document can be stored at the address, after asking if there is one (EDOC-103). */
   async confirmPlace(project: EmfStoreProject, address: EmfStoreAddress, options: EDocumentOptions): Promise<void> {
     const uri = formatAddress(address);
+    project.checkCurrent(uri);
     const { folders } = project;
     if (!folders.canStore(address.path)) {
       throw new EDocumentException(EDocumentError.INVALID_URI, { uri, engine: this.name });

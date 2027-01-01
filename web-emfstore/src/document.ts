@@ -52,7 +52,7 @@ export interface EmfStoreConflict {
 
 export class EmfStoreDocument implements EDocument {
   readonly engine: EmfStoreDocumentEngine;
-  readonly isReadOnly: boolean;
+  readonly #readOnly: boolean;
   readonly #listeners: EDocumentListener[] = [];
   #project: EmfStoreProject;
   #address: EmfStoreAddress;
@@ -68,7 +68,7 @@ export class EmfStoreDocument implements EDocument {
   /** @internal Use the engine's `open` or `create`. */
   constructor(engine: EmfStoreDocumentEngine, project: EmfStoreProject, address: EmfStoreAddress, root: EObject, readOnly: boolean) {
     this.engine = engine;
-    this.isReadOnly = readOnly;
+    this.#readOnly = readOnly;
     this.#project = project;
     this.#address = address;
     this.#root = root;
@@ -80,6 +80,19 @@ export class EmfStoreDocument implements EDocument {
 
   get uri(): string {
     return formatAddress(this.#address);
+  }
+
+  /** Whether the document can't be changed: it was opened so, or `isUpgradeNeeded`. */
+  get isReadOnly(): boolean {
+    return this.#readOnly || this.isUpgradeNeeded;
+  }
+
+  /**
+   * Whether the project's model was upgraded on the server while saved changes waited here (EDOC-206), as Commit, Update
+   * or Sync found out. The document is read-only then. Save On... keeps the changes, and the engine's Checkout drops them.
+   */
+  get isUpgradeNeeded(): boolean {
+    return this.#project.isUpgradeNeeded;
   }
 
   get displayName(): string {
@@ -165,7 +178,7 @@ export class EmfStoreDocument implements EDocument {
       if (this.isSaveNeeded) {
         await this.#save(options);
       }
-    });
+    }, false);
   }
 
   /** Commit (SH-04): saves, then sends the project's changes as a new version. EDOC-703 if the server has a newer one. */
@@ -351,6 +364,11 @@ export class EmfStoreDocument implements EDocument {
     }
   }
 
+  /** @internal Once `isUpgradeNeeded`. */
+  becomesReadOnly(): void {
+    this.#domain.setReadOnly(this.#project.copy.resource, true);
+  }
+
   /** @internal Takes the address the project's folders give the document now. */
   relocate(folders: EmfStoreFolders): void {
     const item = this.#open ? folders.documents().find((each) => each.root === this.#root) : undefined;
@@ -383,9 +401,13 @@ export class EmfStoreDocument implements EDocument {
     await this.#project.save(this.uri);
   }
 
-  #action(action: () => Promise<void>): Promise<void> {
+  /** @param sends whether the action exchanges changes with the server */
+  #action(action: () => Promise<void>, sends = true): Promise<void> {
     return this.#project.oneAtATime(async () => {
       this.#mustBeOpen();
+      if (sends && !this.#readOnly) {
+        this.#project.checkCurrent(this.uri);
+      }
       if (this.isReadOnly) {
         throw new EDocumentException(EDocumentError.READ_ONLY, { uri: this.displayName });
       }

@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: EPL-2.0
 
 // The local copy of a project, which its open documents share (09-model-folders.md, DIR-04).
+import { type EPackage, formatVersion, versionOf } from "@emf-sapwood/core";
 import {
   displayName,
   EDocumentError,
@@ -14,10 +15,19 @@ import {
   EDocumentException,
   type EDocumentOptions,
 } from "@humanfactor/bindery-web";
-import { type Change, type Conflict, type EmfStoreClient, type KeptEdits, type Project, ServerError } from "emfstore-web-client";
+import {
+  type Change,
+  type Conflict,
+  type EmfStoreClient,
+  type KeptEdits,
+  ModelChangedError,
+  type Project,
+  ServerError,
+  UnknownModelError,
+} from "emfstore-web-client";
 import type { EmfStoreDocument } from "./document.ts";
 import { failure } from "./errors.ts";
-import { EmfStoreFolders } from "./folders.ts";
+import { directoryPackage, EmfStoreFolders } from "./folders.ts";
 
 /** How often Sync starts again because another user committed between its Update and its Commit. */
 const MAX_SYNCS = 5;
@@ -61,6 +71,9 @@ export class EmfStoreProject {
   /** Whether out-of-date notices wait for the user to sign in again. */
   #waitsForSignIn = false;
 
+  /** The version of its model that the project has on the server now, which the copy's edits can't move to, or null. */
+  #upgradedTo: string | null = null;
+
   /** @param release called when nothing uses the copy any more, with the end of letting it go */
   constructor(
     server: string,
@@ -83,6 +96,18 @@ export class EmfStoreProject {
 
   get folders(): EmfStoreFolders {
     return new EmfStoreFolders(this.copy, this.name);
+  }
+
+  /** Whether the project's model was upgraded on the server while the copy has edits made with the older version. */
+  get isUpgradeNeeded(): boolean {
+    return this.#upgradedTo !== null;
+  }
+
+  /** Fails with EDOC-206 once the server can't take the copy's edits any more. */
+  checkCurrent(uri: string): void {
+    if (this.#upgradedTo !== null) {
+      throw this.#notCarried(uri, this.#upgradedTo);
+    }
   }
 
   get isOutOfDate(): boolean {
@@ -308,17 +333,82 @@ export class EmfStoreProject {
       this.name = (await this.#client.projects()).find((each) => each.id === this.copy.id)?.name ?? this.name;
       this.#arrived(change);
     } catch (e) {
-      throw this.#failure(e, uri, "read", EDocumentError.UNREADABLE);
+      throw await this.#failure(e, uri, "read", EDocumentError.UNREADABLE);
     }
   }
 
   /** The exception for a failed exchange with the server. Another user can't send this one's changes (EDOC-501). */
-  #failure(e: unknown, uri: string, permission: "read" | "write", otherwise?: EDocumentErrorInfo): EDocumentException {
+  async #failure(
+    e: unknown,
+    uri: string,
+    permission: "read" | "write",
+    otherwise?: EDocumentErrorInfo,
+  ): Promise<EDocumentException> {
     if (this.#client.user !== this.#user) {
       const values = { uri: displayName(uri), server: this.server };
       return new EDocumentException(EDocumentError.SIGN_IN_NEEDED, values, { cause: e });
     }
+    // an upgraded project has new checksums too, which the server may notice first
+    const isOtherModel = e instanceof ModelChangedError;
+    if (this.copy.hasEdits && (isOtherModel || (e instanceof ServerError && e.status === 410))) {
+      let upgradedTo: string | null;
+      try {
+        upgradedTo = await this.#newerModel(isOtherModel);
+      } catch (why) {
+        return failure(isOtherModel ? why : e, uri, this.server, "read", EDocumentError.UNREADABLE);
+      }
+      if (upgradedTo !== null) {
+        await this.#upgraded(upgradedTo, uri);
+        return this.#notCarried(uri, upgradedTo, e);
+      }
+    }
     return failure(e, uri, this.server, permission, otherwise);
+  }
+
+  #notCarried(uri: string, to: string, cause?: unknown): EDocumentException {
+    const detail = "changes can't be moved to a new version in the browser";
+    return new EDocumentException(EDocumentError.CHANGES_NOT_CARRIED, { uri: displayName(uri), to, detail }, { cause });
+  }
+
+  /**
+   * The version of the model that the project has on the server, if it is another than the copy's, or null.
+   *
+   * @param isKnown whether the server said that it is another, which then needs no proof
+   */
+  async #newerModel(isKnown: boolean): Promise<string | null> {
+    const mine = packagesOf(this.copy);
+    let theirs: readonly string[];
+    try {
+      const now = await this.#client.open(this.copy.id, { packages: [directoryPackage()], stored: false });
+      theirs = packagesOf(now);
+      await now.close();
+    } catch (e) {
+      if (!(e instanceof UnknownModelError)) {
+        throw e;
+      }
+      theirs = e.packages;
+    }
+    const left = new Set(mine.filter((each) => !theirs.includes(each)).map((each) => versionOf(each)?.family));
+    const added = theirs.filter((each) => !mine.includes(each));
+    for (const each of added) {
+      const version = versionOf(each);
+      if (version !== null && left.has(version.family)) {
+        return formatVersion(version.version);
+      }
+    }
+    return isKnown ? added[0] ?? "the server's" : null;
+  }
+
+  /** From now on the documents are read-only. What was edited while the server answered is saved with the rest. */
+  async #upgraded(to: string, uri: string): Promise<void> {
+    this.#upgradedTo = to;
+    this.documents.forEach((each) => each.becomesReadOnly());
+    try {
+      await this.save(uri);
+    } catch {
+      return; // the changes stay unsaved, and Close asks about them
+    }
+    this.documents.forEach((each) => each.showAgain(false));
   }
 
   async commit(message: string, uri: string): Promise<void> {
@@ -330,7 +420,7 @@ export class EmfStoreProject {
       if (e instanceof ServerError && e.status === 409) {
         this.setOutOfDate(true);
       }
-      throw this.#failure(e, uri, "write");
+      throw await this.#failure(e, uri, "write");
     }
     this.#isSignedIn();
     // with edits made meanwhile, the copy stays at its version, and what was saved stays what to go back to
@@ -350,7 +440,7 @@ export class EmfStoreProject {
     try {
       ({ change, conflicts } = await this.copy.update({ ask: true, ...this.#decided }));
     } catch (e) {
-      throw this.#failure(e, document.uri, "read");
+      throw await this.#failure(e, document.uri, "read");
     }
     this.#isSignedIn();
     if (change === null && conflicts.length > 0) {
@@ -397,4 +487,21 @@ export class EmfStoreProject {
   #statesChanged(): void {
     this.documents.forEach((each) => each.fire("statesChanged"));
   }
+}
+
+/** The namespace URIs of the outermost packages whose classes a project uses. */
+function packagesOf({ resource }: Project): string[] {
+  const found = new Set<string>();
+  for (const root of resource.contents.toArray()) {
+    for (const element of [root, ...root.eAllContents()]) {
+      let ePackage = element.eClass().ePackage;
+      for (let outer = ePackage?.eContainer(); outer != null; outer = ePackage.eContainer()) {
+        ePackage = outer as EPackage;
+      }
+      if (ePackage?.nsURI != null) {
+        found.add(ePackage.nsURI);
+      }
+    }
+  }
+  return [...found];
 }

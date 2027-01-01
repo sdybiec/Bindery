@@ -11,13 +11,14 @@
 import { create, type EClass, type EList, type EObject, type EPackage, globalRegistry, ResourceSet } from "@emf-sapwood/core";
 import { AddCommand, SetCommand } from "@emf-sapwood/edit";
 import { loadXmi } from "@emf-sapwood/xmi";
-import { type EDocument, type EDocumentDiagnostic, EDocumentEngines } from "@humanfactor/bindery-web";
+import { type EDocument, type EDocumentDiagnostic, EDocumentEngines, XmiDocumentEngine } from "@humanfactor/bindery-web";
 import { EmfStoreClient, Project } from "emfstore-web-client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { type EmfStoreDocument, EmfStoreDocumentEngine, type EmfStoreDocumentEngineOptions } from "../src/index.ts";
 import { MemoryStorage } from "./memory-storage.ts";
 
-const NS = "http://example.com/shelf";
+const NS = "http://example.com/shelf/1.0.0";
+const NEWER = "http://example.com/shelf/2.0.0";
 const PROJECT = "emfstore://models.example.com/p";
 const LIBRARY = `${PROJECT}/Library`;
 
@@ -33,6 +34,17 @@ loadXmi(resource, `<?xml version="1.0" encoding="UTF-8"?>
   </eClassifiers>
 </ecore:EPackage>`);
 const model = resource.contents.get(0) as EPackage;
+const newerResource = new ResourceSet().createResource("file:/newer.ecore");
+loadXmi(newerResource, `<?xml version="1.0" encoding="UTF-8"?>
+<ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="shelf" nsURI="${NEWER}" nsPrefix="shelf">
+  <eClassifiers xsi:type="ecore:EClass" name="Shelf">
+    <eStructuralFeatures xsi:type="ecore:EReference" name="books" upperBound="-1" eType="#//Book" containment="true"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Book">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="title" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+  </eClassifiers>
+</ecore:EPackage>`);
 const feature = (name: string, of: string) => (model.getEClassifier(of) as EClass).getEStructuralFeature(name)!;
 
 interface Element {
@@ -54,6 +66,18 @@ class Server {
   commits = new Map<string, number>();
   asked: string[] = [];
   elements = new Map<string, Element>();
+  /** How a copy from another history or with another model is refused: 410 or 422. */
+  refuses = 0;
+  namespace = NS;
+  /** Runs before a commit is answered. */
+  before = () => {};
+
+  /** An administrator upgrades the project's model. The server notices old copies by their checksum or their model. */
+  upgrade(refuses: 410 | 422): void {
+    this.refuses = refuses;
+    this.namespace = NEWER;
+    this.elements.forEach((each, id) => this.elements.set(id, { ...each, class: each.class.replace(NS, NEWER) }));
+  }
 
   constructor() {
     this.put({ id: "s", class: `${NS}#//Shelf`, root: true, values: { books: ["a", "b"] } });
@@ -70,7 +94,7 @@ class Server {
   }
 
   state() {
-    return { version: this.version, checksum: `${this.version}`, packages: [NS], elements: [...this.elements.values()], deleted: [] };
+    return { version: this.version, checksum: `${this.version}`, packages: [this.namespace], elements: [...this.elements.values()], deleted: [] };
   }
 
   readonly fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -94,15 +118,25 @@ class Server {
       case "version":
         return Response.json({ version: this.version, checksum: `${this.version}` });
       case "metamodel":
-        return Response.json([{ nsURI: NS, ecore: "" }]);
-      case "model":
+        return Response.json([{ nsURI: this.namespace, ecore: "" }]);
       case "changes":
+        if (this.refuses === 410) {
+          return Response.json({ error: "Other" }, { status: 410 });
+        }
+        // as the newest model
+      case "model":
         return Response.json(this.state());
+      case "merges":
+        return Response.json({ error: "Other" }, { status: this.refuses });
       case "events":
         return new Response(new ReadableStream({
           start: (stream) => init.signal?.addEventListener("abort", () => stream.error(new Error("aborted"))),
         }), { headers: { "Content-Type": "text/event-stream" } });
       case "commits":
+        this.before();
+        if (this.refuses !== 0) {
+          return Response.json({ error: "Other" }, { status: this.refuses });
+        }
         return this.#commit(body);
       default:
         throw new Error(`Not expected: ${path}`);
@@ -678,4 +712,88 @@ test("WEB-09: a copy on its way out is waited for, and Checkout leaves nothing o
   closed.mockClear();
   await (await page.engine.checkout(LIBRARY, answer(true))).close();
   expect(closed, "what it looked at first, and the document's copy").toHaveBeenCalledTimes(2);
+});
+
+test.each([410, 422] as const)("EDOC-206: changes from before a model upgrade are kept, read-only (%i)", async (refuses) => {
+  globalRegistry.register(newerResource.contents.get(0) as EPackage);
+  let page = await load();
+  let library = await page.open();
+  setTitle(library, 0, "Mine");
+  await library.save();
+  server.upgrade(refuses);
+  expect([library.isUpgradeNeeded, library.isReadOnly]).toEqual([false, false]);
+  const notCarried = expect.objectContaining({ code: "EDOC-206", message: expect.stringContaining("version 2.0.0") });
+  await expect(refuses === 410 ? library.update() : library.commit("Mine")).rejects.toEqual(notCarried);
+  expect([library.isUpgradeNeeded, library.isReadOnly, library.isSaveNeeded, library.hasPending]).toEqual([true, true, false, true]);
+  expect(library.editingDomain.isReadOnlyObject(library.root)).toBe(true);
+  for (const action of [() => library.commit(""), () => library.update(), () => library.sync(""), () => library.resolve("KEEP_MINE")]) {
+    await expect(action()).rejects.toEqual(notCarried);
+  }
+  await expect(library.save()).rejects.toEqual(code("EDOC-402"));
+  await expect(library.saveAs(`${PROJECT}/Other`, answer(true))).rejects.toEqual(notCarried);
+  await expect(page.engine.create(`${PROJECT}/Other`, shelf("X"))).rejects.toEqual(notCarried);
+
+  // the changes can go into a document of another engine
+  const kept = new XmiDocumentEngine();
+  const file = await library.saveOn("mem:/Library.xmi", {}, kept);
+  expect(titles(file)).toEqual(["Mine", "B"]);
+  await library.close();
+
+  library = await (await reload()).open();
+  expect(titles(library), "the copy is still there").toEqual(["Mine", "B"]);
+  await library.close();
+  server.isOnline = true;
+  page = await load();
+  server.refuses = 0;
+  library = (await page.engine.checkout(LIBRARY, answer(true))) as EmfStoreDocument;
+  expect([titles(library), library.isReadOnly, library.root.eClass().ePackage?.nsURI]).toEqual([["A", "B"], false, NEWER]);
+});
+
+test("EDOC-206: the older version is enough for the app, and edits made meanwhile are kept", async () => {
+  globalRegistry.register(model);
+  const page = await load();
+  const library = await page.open();
+  setTitle(library, 0, "Mine");
+  server.upgrade(422);
+  server.elements.forEach((each) => (each.class = each.class.replace("2.0.0", "3.0.0")));
+  server.namespace = NEWER.replace("2.0.0", "3.0.0"); // not registered
+  server.before = () => setTitle(library, 1, "Later");
+  await expect(library.commit("Mine")).rejects.toMatchObject({ code: "EDOC-206", message: expect.stringContaining("3.0.0") });
+  expect([library.isSaveNeeded, library.commandStack.canUndo()]).toEqual([false, false]);
+  await library.close();
+  expect(titles(await (await reload()).open())).toEqual(["Mine", "Later"]);
+});
+
+test("another history without another model is still EDOC-705, and an unreachable server EDOC-601", async () => {
+  const library = await (await load()).open();
+  setTitle(library, 0, "Mine");
+  server.refuses = 410; // an administrator restored a backup
+  await expect(library.commit("Mine")).rejects.toEqual(code("EDOC-705"));
+  expect(library.isReadOnly).toBe(false);
+  server.refuses = 422;
+  server.before = () => (server.isOnline = false);
+  await expect(library.commit("Mine")).rejects.toEqual(code("EDOC-601"));
+  expect(library.isReadOnly, "the next Commit finds out").toBe(false);
+});
+
+test("SPI-05: without waiting changes, Update brings the upgraded model", async () => {
+  globalRegistry.register(newerResource.contents.get(0) as EPackage);
+  const page = await load();
+  await (await page.open()).close();
+  const library = await page.open(); // from the device
+  server.upgrade(410);
+  await library.update();
+  expect([library.isReadOnly, library.root.eClass().ePackage?.nsURI]).toEqual([false, NEWER]);
+});
+
+test("EDOC-201: without waiting changes, Update to a model that the app lacks leaves the copy as it was", async () => {
+  const page = await load();
+  const library = await page.open();
+  server.upgrade(410);
+  server.namespace = NEWER.replace("2.0.0", "4.0.0"); // not registered
+  server.elements.forEach((each) => (each.class = each.class.replace("2.0.0", "4.0.0")));
+  await expect(library.update()).rejects.toMatchObject({ code: "EDOC-201", message: expect.stringContaining("4.0.0") });
+  expect([titles(library), library.isReadOnly, library.isUpgradeNeeded]).toEqual([["A", "B"], false, false]);
+  await library.close();
+  expect(titles(await (await reload()).open())).toEqual(["A", "B"]);
 });

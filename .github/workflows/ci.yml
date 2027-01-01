@@ -158,8 +158,9 @@ jobs:
         working-directory: examples/showcase-web
         run: |
           npm ci --no-audit --no-fund
-          # The type check reads web/'s and web-emfstore/'s sources through file: links, with their own dependencies,
-          # which the step above installed.
+          # The type check reads the three packages' sources through file: links, with their own dependencies. The step
+          # above installed those of web/ and web-emfstore/.
+          npm ci --prefix ../../web-vellum --no-audit --no-fund
           npm run typecheck
           npm run build
           npm install --no-save --no-audit --no-fund playwright@1

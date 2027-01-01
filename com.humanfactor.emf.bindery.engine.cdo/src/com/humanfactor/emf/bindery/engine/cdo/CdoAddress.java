@@ -53,6 +53,11 @@ record CdoAddress(String server, String repository, List<String> segments) {
 		return segments.isEmpty();
 	}
 
+	/** @return the URI of the repository this is in */
+	URI repositoryURI() {
+		return new CdoAddress(server, repository, List.of()).toURI();
+	}
+
 	/** @return the absolute path in the repository's resource tree, such as {@code /docs/Orders.library} */
 	String path() {
 		return "/" + String.join("/", segments);

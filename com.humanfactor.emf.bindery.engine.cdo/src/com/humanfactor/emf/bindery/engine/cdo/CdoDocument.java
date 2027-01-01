@@ -291,7 +291,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			others.remove(resource);
 			resource.getContents().clear();
 			resource.getContents().add(copy.root());
-			for (CDOResourceNode added : CdoProject.add(copy.added(), transaction)) {
+			for (CDOResourceNode added : addLinked(copy.added(), transaction)) {
 				if (added instanceof Resource other) {
 					others.add(other);
 				}
@@ -306,6 +306,15 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			attachments.setSource(null);
 		}
 		open = true;
+	}
+
+	/** Adds documents this one links to (DIR-05), unless CDO can't store one (EDOC-408). */
+	private List<CDOResourceNode> addLinked(List<EDocumentLinks.Addition> added, CDOTransaction transaction)
+			throws EDocumentException {
+		for (EDocumentLinks.Addition each : added) {
+			CdoFeatureMaps.check(engine, each.target(), each.root());
+		}
+		return CdoProject.add(added, transaction);
 	}
 
 	/** The handlers given to New or Open, for a save that Resolve makes, which takes no options. */
@@ -591,7 +600,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		try {
 			if (links != null) {
 				links.apply();
-				added = CdoProject.add(links.getAdded(), transaction);
+				added = addLinked(links.getAdded(), transaction);
 				attachments.setSource(links.getContent());
 			}
 			commitTransaction(transaction, CdoDocumentEngine.monitor(monitor));
@@ -806,7 +815,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			CDOResource resource = other.getOrCreateResource(target.path());
 			resource.getContents().clear();
 			resource.getContents().add(copy.root() == getRoot() ? EcoreUtil.copy(getRoot()) : copy.root());
-			CdoProject.add(copy.added(), other);
+			addLinked(copy.added(), other);
 			attachments.setSource(copy.content());
 			commitTransaction(other, CdoDocumentEngine.monitor(monitor));
 			committed = other.getLastCommitTime();
@@ -942,6 +951,17 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	@Override
 	public EDocumentConflicts getConflicts() {
 		return offline == null ? conflicts : offline.conflicts();
+	}
+
+	/**
+	 * Tells what the document's repository offers, and which settings it lacks for the rest (ON-11), without asking the
+	 * server.
+	 *
+	 * @return the repository, or {@code null} for a closed document, and for an offline one, whose local copy doesn't
+	 *         say: {@link CdoDocumentEngine#getRepository} asks the server
+	 */
+	public CdoRepository getRepository() {
+		return open && offline == null ? CdoRepository.of(address, session.getRepositoryInfo()) : null;
 	}
 
 	/** History (ON-06), or null if the repository keeps none. */
@@ -1251,6 +1271,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	 * the binary resources this call added are taken out again, and the transaction keeps the model's changes.
 	 */
 	private void commitTransaction(CDOTransaction transaction, Monitor monitor) throws EDocumentException {
+		CdoFeatureMaps.check(engine, uri, transaction.getNewObjects().values().iterator());
 		// Only new and changed objects can hold values whose content the repository doesn't have yet; reading
 		// them all would load the whole model (ON-04).
 		EDocumentException locked;

@@ -79,6 +79,26 @@ These are reached from the document, and each returns null where it doesn't appl
 
 Element states (SH-08) follow CDO's: `NEW`, `CHANGED`, `CONFLICT`, `NOT_LOADED` for a proxy not yet fetched, and `CLEAN`. When CDO reports a lock taken or released, listeners hear `locksChanged`; other users' commits arrive between `updating` and `updated` (SPI-11). See [Sharing and conflicts](sharing-and-conflicts.md).
 
+## What a repository offers
+
+History, branches and offline work need a repository set up for them. `CdoDocument.getRepository()` tells what an open document's repository offers, so an application can say why something is missing (ON-11):
+
+```java
+CdoRepository repository = document.getRepository();
+if (!repository.offers(CdoRepository.Offer.HISTORY)) {
+	// {supportingAudits=true}: what the server's administrator has to set
+	Map<String, String> settings = repository.getMissingSettings(CdoRepository.Offer.HISTORY);
+}
+```
+
+It returns null for an offline document, whose local copy doesn't know. `CdoDocumentEngine.getRepository(uri, options, monitor)` asks the server, for the address of a repository or of anything in it. For `OFFLINE`, your application needs the offline fragment as well.
+
+## Feature maps
+
+CDO can't store feature maps, which some models use for a list that mixes several features, often because they come from an XML Schema. New and Save On... refuse a model with one before anything is sent, and Save refuses an added element with one ([EDOC-408](../reference/errors.md#edoc-408)). The error names the feature. An empty feature map is refused too, but a class nobody uses in the document doesn't matter, and neither does a transient or derived feature map.
+
+Use one ordinary list of a common supertype instead. A reading list with a feature map over `books` and `recordings` becomes a list of `Work`, which both extend. It keeps one order, as the feature map did.
+
 ## Attachments
 
 Attachment content is kept as CDO binary resources named by their SHA-256 digest, in the repository's hidden folder `.bindery/attachments` (SH-05), so identical content is stored once per repository. CDO deletes no stored content, and the engine doesn't offer `removeUnused()`, online or offline. See [Attachments](attachments.md).
@@ -130,6 +150,7 @@ The editor tab shows the CDO engine icon with the Locked by you, Locked by someo
 | [EDOC-107](../reference/errors.md#edoc-107) | Creating a branch whose name is taken |
 | [EDOC-109](../reference/errors.md#edoc-109) | Offline mode without the fragment, or on a repository not set up for it |
 | [EDOC-306](../reference/errors.md#edoc-306) | A server query failed |
+| [EDOC-408](../reference/errors.md#edoc-408) | The model has a [feature map](#feature-maps) |
 | [EDOC-501](../reference/errors.md#edoc-501) | The server refused the sign-in, or none was given |
 | [EDOC-601](../reference/errors.md#edoc-601) | The server can't be reached |
 | [EDOC-602](../reference/errors.md#edoc-602) | The connection dropped; the document keeps its changes |

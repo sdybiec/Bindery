@@ -46,6 +46,7 @@ export type EDocumentCode =
   | "EDOC-406"
   | "EDOC-407"
   | "EDOC-408"
+  | "EDOC-409"
   | "EDOC-501"
   | "EDOC-502"
   | "EDOC-503"
@@ -476,6 +477,18 @@ export const EDocumentError = {
     message: "{uri} can't be stored on {engine}, which doesn't support the feature map {feature}.",
     recovery: "Choose another engine, or replace the feature map in the metamodel",
     placeholders: ["engine", "feature", "uri"],
+    retryable: false,
+  },
+  UNSAVED_EDITS_FOUND: {
+    code: "EDOC-409",
+    constant: "UNSAVED_EDITS_FOUND",
+    name: "Unsaved edits found",
+    category: "Saving",
+    severity: "warning",
+    engines: ["cdo"],
+    message: "{uri} has edits from {time} that were never saved.",
+    recovery: "Restore them, discard them, or cancel",
+    placeholders: ["time", "uri"],
     retryable: false,
   },
   SIGN_IN_NEEDED: {

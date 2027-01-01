@@ -86,6 +86,8 @@ public enum EDocumentError {
 	OTHER_UNSAVED_CHANGES(407, Severity.WARNING, "Other unsaved changes", new String[] { "emfstore" }, false),
 	/** EDOC-408 Model not supported (Saving): {uri} can't be stored on {engine}, which doesn't support the feature map {feature}. */
 	MODEL_NOT_SUPPORTED(408, Severity.ERROR, "Model not supported", new String[] { "cdo" }, false),
+	/** EDOC-409 Unsaved edits found (Saving): {uri} has edits from {time} that were never saved. */
+	UNSAVED_EDITS_FOUND(409, Severity.WARNING, "Unsaved edits found", new String[] { "cdo" }, false),
 	/** EDOC-501 Sign-in needed (Access): Sign in to {server} to use {uri}. */
 	SIGN_IN_NEEDED(501, Severity.ERROR, "Sign-in needed", new String[] { "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-502 Access denied (Access): You don't have {permission} access to {uri}. */

@@ -220,3 +220,82 @@ The browser's EMFStore engine, `EmfStoreDocumentEngine`, short ID `emfstore`, wo
 **Connections.** While a document is open, its project keeps a request to the server open for out-of-date notices. A browser opens six connections to a server at most over HTTP/1.1, for all its tabs together, so with six projects in use every further request would wait without an error. The server therefore has to offer browsers HTTP/2, where the requests share one connection. EMFStore does so since 2.15.0, and a web server in front of it has to as well.
 
 **Tests.** `EmfStoreBrowserTest`, a desktop test, starts a server, fills projects with the desktop engine, runs `web-emfstore/server-test` on them in Node.js and in Chromium, and opens what the browser made.
+
+### Working offline (WEB-09)
+
+**Status: agreed, not built.** The requirement, the API and the two changes to the error catalog enter the table at the top, the sections above and [03-errors.md](03-errors.md) with the code that implements them. Until then an app gives the engine a client without a storage.
+
+On the desktop, and with Vellum in the browser, a user can close a document with saved changes, lose the connection, restart, and go on. With EMFStore in the browser, every change that isn't committed is gone when the page is. This section ends that difference.
+
+| ID | Requirement |
+| --- | --- |
+| WEB-09 | Keeps a local copy of each EMFStore project on the device, so that its documents open, and can be edited and saved, without the server and after the page was closed (OFF-06). |
+
+**What the user sees**
+
+| To do this | Without a connection |
+| --- | --- |
+| Open a document that was opened here before | Works, with the changes saved here |
+| Open any other document | EDOC-601 |
+| Edit, undo, Save, Close, New in a project that has a copy, Save As... within it | Work |
+| Commit, Update, Sync | EDOC-601. What was saved stays, and the user tries again later |
+| Close the page, or restart the computer | Saved changes are there at the next Open. Unsaved ones are gone, as on the desktop |
+
+Nothing is sent by itself when the connection is back. The user runs Commit or Sync, as on the desktop.
+
+**Turning it on.** The app gives the client a storage, and `client(server)` stays the engine's only function. There is no option in Bindery.
+
+```ts
+const client = new EmfStoreClient({ url, storage: new IndexedDbStorage() });
+```
+
+Without a storage everything is as it is today, in memory only. The browser allows a storage only for pages loaded over HTTPS or from `localhost`. Elsewhere, giving one is a mistake in the app, and Open throws an `Error`.
+
+**Actions.** What changes when the client has a storage:
+
+| Action | Behavior |
+| --- | --- |
+| Open | Shows the local copy if there is one, with its saved changes pending, and doesn't ask the server. Otherwise loads the newest version and keeps it. As on the desktop, Open doesn't update a copy: `isOutOfDate` soon shows that the server has more, and the user runs Update. If the copy doesn't have the document, no document of the project is open and nothing waits to be sent, Open updates the copy first, because another user may have added it. |
+| Save | Finishes when the changes are on the device. If they can't be stored, because the disk is full, say, it fails with EDOC-401, and the document still has unsaved changes. |
+| Commit, Update, Sync | Save first, as now. If the page ends before the server's answer arrives, the next Commit, Update or Sync finds out whether the changes were stored, and never stores them twice. If the server's answer can't be kept on the device, the action still succeeds, and the app is told through the client's `onStorageError`. |
+| Close | With Discard, goes back to the last Save. The project's last document lets go of the copy, which stays on the device. |
+| Checkout | New: `checkout(uri)` on the engine replaces the local copy with the newest version and opens the document. As on the desktop it asks before it replaces one (EDOC-103). It is the way out when the copy can't be updated any more (EDOC-705). |
+
+- **Local copies.** `localCopies(server)` on the engine lists the projects that have one, without the server: address, name, whether changes wait, and when something was last saved. `documents(uri)` lists a copy's documents without the server. `hasPending()` covers the copies on the device too.
+- **Removing one.** `removeLocalCopy(uri)` deletes a project's copy from the device. It asks first if changes would be lost (EDOC-103), and fails with EDOC-105 while a document of the project is open.
+- **Element states** are the same after Open as before Close. Conflicts aren't kept, so the next Update finds them again, as on the desktop.
+- **Undo** doesn't reach back before Open.
+
+**Signing in.** Without the server nobody can log in, so the app says whose copies to show: it remembers the name `logIn` returned and calls the client's `workAs(name)`. That proves nothing and only chooses the copies. The first action that needs the server then fails with EDOC-501, and works after `logIn`; the engine starts out-of-date notices again after it. Each user has their own copies. If another user logs in while a document is open, its Commit, Update and Sync fail with EDOC-501, so nobody sends another user's changes.
+
+**Two tabs.** One tab at a time can have a project's copy, or each would overwrite the other's changes. Open in a second tab asks through `confirm` with a new warning, which is added to the catalog when it is built:
+
+| Code | Name | Severity | Applies to | Message | What the user can do |
+| --- | --- | --- | --- | --- | --- |
+| EDOC-112 | Open in another window | Warning | EMFStore | {uri} belongs to a project that is open in another window. | Open it read-only from the server, or cancel |
+
+With a yes, the document opens read-only at the server's newest version, without a copy and without the changes that wait in the other tab. That needs the server (EDOC-601). Without a yes, Open fails with EDOC-112.
+
+**Model upgrades (SPI-05).** An administrator can upgrade the project's model while a copy waits on a device. The browser has no upgrader, and the server refuses changes made with the older model.
+
+- *No changes wait.* Update loads the newest version. If the app doesn't have the new model, that is EDOC-201, and the copy stays as it was.
+- *Changes wait.* Commit, Update and Sync fail with EDOC-206, which would then apply to EMFStore too, and the document is read-only from then on. Save On... keeps the changes in another document, such as an XMI file, and Checkout drops them. Save As... can't keep them, because the server would refuse the older model in any project.
+- *The app was updated too, and no longer has the older model.* Open fails with EDOC-201, naming it, and keeps the copy. An app that changes its model should therefore ship both versions for a while, as for Vellum.
+
+**What the app still does**
+
+- Starts without a connection itself, with a service worker.
+- Calls `navigator.storage.persist()`. Without it a browser may delete the copies when the disk is nearly full, and Safari does after seven days without a visit, unless the site is on the home screen.
+- Decides what is right on a shared computer. Copies aren't encrypted, and anyone who can use the browser's developer tools there can read them.
+
+**What was checked.** With `emfstore-web-client` 2.16.0 and a stand-in for the server: reopening without a connection, a commit whose answer got lost, two tabs, a full disk, another user, and a changed model. The client has what this design needs. A full disk, another user and a copy in use arrive as errors without a status, so the engine has to recognize them itself. Nothing was tested in a browser yet, or through Bindery's engine.
+
+**Decisions.** Settled in January 2027:
+
+1. **Open shows the local copy,** even when the server can be reached and nothing waits, as on the desktop and with Vellum. Bringing such a copy up to date first, which is what the browser did without copies, would always show the newest version, but make Open slower and different from the desktop.
+2. **A project that is open in another tab opens read-only from the server, after asking (EDOC-112).** EDOC-105 would need no new code, but "is already open" is wrong for a document that isn't open itself.
+3. **Changes from before a model upgrade are EDOC-206, and the document is read-only,** as with Vellum in the browser. EDOC-401 with the server's reason would tell the user to retry, which can't work.
+4. **A copy leaves the device only through `removeLocalCopy`.** On the desktop copies stay too. Deleting a copy when its last document closes and nothing waits would leave less on shared computers, but then only documents with waiting changes would open without a connection.
+5. **Unsaved changes are gone after a crash,** as with the desktop's EMFStore engine. CDO's recovery file (EDOC-409) could be a pattern for both later.
+
+**Order of work.** First the local copy: Open, Save, Close, `hasPending`, signing in and two tabs. Then Checkout, `localCopies` and `removeLocalCopy`. Then model upgrades. Each step has tests in Node.js and, for the browser's own storage and locks, in Chromium, and updates the doc site.

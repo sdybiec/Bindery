@@ -13,7 +13,7 @@ This folder is the source of truth for Bindery's design. Code follows the spec; 
 | [02-engines.md](02-engines.md) | Filesystem, shared, offline and online engine requirements, closing with unsaved changes, capability matrix |
 | [03-errors.md](03-errors.md) | Error catalog (EDOC codes) and message voice |
 | [04-icons.md](04-icons.md) | Icon set: engine icons, action icons, state overlays |
-| [05-browser.md](05-browser.md) | Bindery for browser apps: the EDocument API over Sapwood, its XMI engine, and its Vellum engine (WEB-01 to WEB-07) |
+| [05-browser.md](05-browser.md) | Bindery for browser apps: the EDocument API over Sapwood, and its XMI, Vellum and EMFStore engines (WEB-01 to WEB-09) |
 | [06-keys.md](06-keys.md) | Agreed, partly built: business keys from `eKeys`, and conflicts between elements that share one |
 | [07-admin.md](07-admin.md) | Administering stored documents: the reasons behind details, deletion and access |
 | [08-replicas.md](08-replicas.md) | Replicas, read-only copies of stored documents that follow the server: the rules for every engine and the reasons behind them |

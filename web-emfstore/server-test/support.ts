@@ -14,8 +14,9 @@ import { create, type EClass, type EList, type EObject, type EPackage, globalReg
 import { AddCommand, SetCommand } from "@emf-sapwood/edit";
 import { loadXmi } from "@emf-sapwood/xmi";
 import type { EDocument, EDocumentDiagnostic } from "@humanfactor/bindery-web";
-import { EmfStoreClient } from "emfstore-web-client";
+import { type CopyStorage, EmfStoreClient, IndexedDbStorage } from "emfstore-web-client";
 import { type EmfStoreDocument, EmfStoreDocumentEngine } from "../src/index.ts";
+import { MemoryStorage } from "../test/memory-storage.ts";
 
 interface Setup {
   /** The interface for web clients. */
@@ -63,11 +64,42 @@ function register(ecore: string): EPackage {
 
 const opened = new Set<EDocument>();
 
-/** An engine as another user's page has it. */
-export async function newPage(): Promise<EmfStoreDocumentEngine> {
+let storages = 0;
+
+/** A device that keeps local copies: the browser's own database where there is one. */
+export function newStorage(): CopyStorage {
+  return "indexedDB" in globalThis ? new IndexedDbStorage(`bindery-test-${Date.now()}-${++storages}`) : new MemoryStorage();
+}
+
+/** What is between a page and the server. */
+export class Connection {
+  isOnline = true;
+  /** Whether the next commit's answer gets lost after the server stored it. */
+  losesAnswer = false;
+
+  readonly fetch: typeof fetch = async (input, init) => {
+    if (!this.isOnline) {
+      throw new TypeError("no connection");
+    }
+    const answer = await fetch(input, init);
+    if (this.losesAnswer && String(input).endsWith("/commits")) {
+      this.losesAnswer = false;
+      await answer.arrayBuffer();
+      throw new TypeError("the connection was lost");
+    }
+    return answer;
+  };
+}
+
+/** An engine as another user's page has it. Without a connection, the page names the user instead of logging in. */
+export async function newPage(storage?: CopyStorage, connection = new Connection()): Promise<EmfStoreDocumentEngine> {
   await registerModel();
-  const client = new EmfStoreClient({ url: setup.url });
-  await client.logIn(setup.user, setup.password);
+  const client = new EmfStoreClient({ url: setup.url, fetch: connection.fetch, ...(storage === undefined ? {} : { storage }) });
+  if (connection.isOnline) {
+    await client.logIn(setup.user, setup.password);
+  } else {
+    client.workAs(setup.user);
+  }
   const engine = new EmfStoreDocumentEngine({ client: () => client });
   for (const method of ["open", "create"] as const) {
     const original = (engine[method] as (...given: unknown[]) => Promise<EDocument>).bind(engine);

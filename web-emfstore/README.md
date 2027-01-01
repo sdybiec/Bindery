@@ -18,6 +18,9 @@ engines.register(new EmfStoreDocumentEngine({ client: () => client }));
 const document = await engines.open("emfstore://models.example.com/_projectId/sales/Orders");
 ```
 
+Give the client a `storage`, such as `new IndexedDbStorage()`, to keep local copies on the device: documents then open and
+save without a connection, and saved changes outlive the page.
+
 The engine and its actions are specified in
 [05-browser.md](https://github.com/sdybiec/Bindery/blob/main/docs/spec/05-browser.md), EMFStore engine.
 Licensed under the [Eclipse Public License 2.0](https://www.eclipse.org/legal/epl-2.0/).

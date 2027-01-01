@@ -62,6 +62,8 @@ export class EmfStoreDocument implements EDocument {
   #domain: EditingDomain;
   #open = true;
   #dirty = false;
+  /** Whether there are unsaved changes that the command stack doesn't know, or that are being saved. */
+  #unsaved = false;
 
   /** @internal Use the engine's `open` or `create`. */
   constructor(engine: EmfStoreDocumentEngine, project: EmfStoreProject, address: EmfStoreAddress, root: EObject, readOnly: boolean) {
@@ -106,7 +108,7 @@ export class EmfStoreDocument implements EDocument {
   }
 
   get isSaveNeeded(): boolean {
-    return this.#open && this.commandStack.isSaveNeeded;
+    return this.#open && (this.#unsaved || this.commandStack.isSaveNeeded);
   }
 
   /** Whether the server has a version that Update or Sync hasn't brought in yet. */
@@ -115,8 +117,8 @@ export class EmfStoreDocument implements EDocument {
   }
 
   /**
-   * Whether the project has saved changes, of any of its documents, that the server hasn't received. They are kept in
-   * memory only, so an app should warn before its page closes.
+   * Whether the project has saved changes, of any of its documents, that the server hasn't received. Without a
+   * storage they are kept in memory only, so an app should warn before its page closes.
    */
   get hasPending(): boolean {
     return this.#open && this.#project.hasPending;
@@ -155,7 +157,7 @@ export class EmfStoreDocument implements EDocument {
   }
 
   /**
-   * Save: keeps the changes for the next Commit, and commits nothing. The project's documents are saved together, so it
+   * Save: keeps the changes for the next Commit, on the device if the client has a storage, and commits nothing. The project's documents are saved together, so it
    * asks first if others have unsaved changes (EDOC-407).
    */
   save(options: EDocumentOptions = {}): Promise<void> {
@@ -239,21 +241,26 @@ export class EmfStoreDocument implements EDocument {
           await left.confirmOthers(this, "discarded", options);
         }
         await target.confirmOthers(target === left ? this : null, "saved", options);
-        if (this.isSaveNeeded) {
-          left.discard();
+        await target.change(uri, () => {
+          if (target === left && this.isSaveNeeded) {
+            left.takeBack();
+          }
+          target.folders.store(address.path, copy);
+        });
+        if (target !== left && this.isSaveNeeded) {
+          await left.discard(this.uri);
         }
-        target.folders.store(address.path, copy);
         this.#project = target;
         this.#address = address;
         this.#rootId = target.copy.elementId(copy)!;
         target.add(this);
         this.#show(copy);
-        target.save(uri);
       });
     } finally {
-      target.releaseIfUnused();
+      target.leave();
       if (this.#project !== left) {
         left.remove(this);
+        await left.closed;
       }
     }
   }
@@ -282,11 +289,14 @@ export class EmfStoreDocument implements EDocument {
           await this.#save(options);
         } else {
           await this.#project.confirmOthers(this, "discarded", options);
-          this.#project.discard();
+          await this.#project.discard(this.uri);
         }
       }
-      this.#end();
+      if (this.#open) {
+        this.#end();
+      }
     });
+    await this.#project.closed; // from then on another tab can have the copy
   }
 
   addListener(listener: EDocumentListener): void {
@@ -307,10 +317,16 @@ export class EmfStoreDocument implements EDocument {
     }
   }
 
-  /** @internal */
+  /** @internal The changes up to now are being saved. Until `wasSaved`, the document still has unsaved changes. */
+  isBeingSaved(): void {
+    this.#unsaved = this.isSaveNeeded;
+    this.commandStack.saveIsDone();
+  }
+
+  /** @internal The changes up to the last `isBeingSaved` are saved. */
   wasSaved(): void {
     const isDirty = this.#dirty;
-    this.commandStack.saveIsDone();
+    this.#unsaved = false;
     if (isDirty) {
       this.fire("saved");
     }
@@ -320,8 +336,10 @@ export class EmfStoreDocument implements EDocument {
   /**
    * @internal After the copy changed: earlier commands may no longer apply. A document that another user deleted closes.
    * @param reloaded whether all elements are new objects
+   * @param unsaved whether the copy has changes of this document that aren't saved
    */
-  showAgain(reloaded: boolean): void {
+  showAgain(reloaded: boolean, unsaved = false): void {
+    this.#unsaved = unsaved;
     const root = this.#project.copy.element(this.#rootId);
     if (root === null || root.eResource() !== this.#project.copy.resource) {
       this.#end();
@@ -362,7 +380,7 @@ export class EmfStoreDocument implements EDocument {
 
   async #save(options: EDocumentOptions): Promise<void> {
     await this.#project.confirmOthers(this, "saved", options);
-    this.#project.save(this.uri);
+    await this.#project.save(this.uri);
   }
 
   #action(action: () => Promise<void>): Promise<void> {

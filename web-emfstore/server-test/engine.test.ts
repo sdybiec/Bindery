@@ -9,7 +9,7 @@
 import { ResourceSet } from "@emf-sapwood/core";
 import { afterEach, beforeAll, expect, test } from "vitest";
 import { EDocumentEngines } from "@humanfactor/bindery-web";
-import { add, answering, closeAll, issue, issues, newPage, newProject, open, registerModel, set, setup, titles, tracker, until } from "./support.ts";
+import { add, answering, closeAll, Connection, issue, issues, newPage, newProject, newStorage, open, registerModel, set, setup, titles, tracker, until } from "./support.ts";
 
 beforeAll(registerModel);
 afterEach(closeAll);
@@ -323,6 +323,107 @@ test("a read-only document can't be saved or committed", async () => {
   const orders = await open(await newPage(), `${newProject()}/sales/Orders`, { readOnly: true });
   expect(orders.isReadOnly).toBe(true);
   await expect(orders.commit("")).rejects.toEqual(code("EDOC-402"));
+});
+
+test("WEB-09: a project is edited without the server, page after page, and synchronized later", async () => {
+  const project = newProject();
+  const storage = newStorage();
+  const offline = new Connection();
+  let page = await newPage(storage);
+  await (await open(page, `${project}/sales/Orders`)).close();
+  const other = await open(await newPage(), `${project}/sales/Orders`);
+  set(other, issues(other)[1], "title", "Theirs");
+  await other.commit("Theirs");
+
+  offline.isOnline = false;
+  page = await newPage(storage, offline);
+  let orders = await open(page, `${project}/sales/Orders`);
+  set(orders, issues(orders)[0], "title", "Mine");
+  await orders.close("save");
+  const invoices = await page.create(`${project}/archive/Invoices`, tracker("Invoice 1"));
+  await invoices.close();
+  page = await newPage(storage, offline);
+  orders = await open(page, `${project}/sales/Orders`);
+  expect([titles(orders), orders.hasPending]).toEqual([["Mine", "Order 2"], true]);
+  add(orders, orders.root, "issues", issue("Order 3"));
+  await expect(orders.sync("Offline")).rejects.toEqual(code("EDOC-601"));
+  await orders.close();
+
+  page = await newPage(storage);
+  orders = await open(page, `${project}/sales/Orders`);
+  await until(() => orders.isOutOfDate);
+  await expect(orders.commit("Behind")).rejects.toEqual(code("EDOC-703"));
+  await orders.sync("Back");
+  expect([titles(orders), orders.hasPending, await page.hasPending()]).toEqual([["Mine", "Theirs", "Order 3"], false, false]);
+  await other.update();
+  expect(titles(other)).toEqual(["Mine", "Theirs", "Order 3"]);
+  expect(await (await newPage()).documents(project)).toContain(`${project}/archive/Invoices`);
+});
+
+test("WEB-09: conflicts of changes made without the server are found and decided", async () => {
+  const project = newProject();
+  const storage = newStorage();
+  let orders = await open(await newPage(storage), `${project}/sales/Orders`);
+  const other = await open(await newPage(), `${project}/sales/Orders`);
+  set(orders, issues(orders)[0], "title", "Mine");
+  await orders.close("save");
+  set(other, issues(other)[0], "title", "Theirs");
+  await other.commit("Theirs");
+  for (let i = 0; i < 2; i++) { // they aren't kept, so each page finds them again
+    orders = await open(await newPage(storage), `${project}/sales/Orders`);
+    expect(orders.conflictCount).toBe(0);
+    await expect(orders.sync("Mine")).rejects.toEqual(code("EDOC-702"));
+    expect(orders.conflictCount).toBe(1);
+    if (i === 0) {
+      await orders.close();
+    }
+  }
+  await orders.resolve("KEEP_MINE");
+  await orders.commit("Mine");
+  await other.update();
+  expect(titles(other)).toEqual(["Mine", "Order 2"]);
+});
+
+test("WEB-09: a Commit whose answer got lost is stored once, also with more changes since", async () => {
+  const project = newProject();
+  const storage = newStorage();
+  const connection = new Connection();
+  let orders = await open(await newPage(storage, connection), `${project}/sales/Orders`);
+  add(orders, orders.root, "issues", issue("Order 3"));
+  connection.losesAnswer = true;
+  await expect(orders.commit("Order 3")).rejects.toEqual(code("EDOC-601"));
+  await orders.close();
+  orders = await open(await newPage(storage), `${project}/sales/Orders`);
+  expect(orders.hasPending).toBe(true);
+  await orders.commit("Order 3");
+  expect([titles(orders), orders.hasPending]).toEqual([["Order 1", "Order 2", "Order 3"], false]);
+  await orders.close();
+
+  const again = new Connection();
+  orders = await open(await newPage(storage, again), `${project}/sales/Orders`);
+  add(orders, orders.root, "issues", issue("Order 4"));
+  again.losesAnswer = true;
+  await expect(orders.commit("Order 4")).rejects.toEqual(code("EDOC-601"));
+  set(orders, issues(orders)[0], "title", "Changed");
+  await orders.sync("And more");
+  expect(orders.hasPending).toBe(false);
+  const other = await open(await newPage(), `${project}/sales/Orders`);
+  expect(titles(other)).toEqual(["Changed", "Order 2", "Order 3", "Order 4"]);
+});
+
+test("WEB-09: one tab at a time has a project's copy, and another shows it read-only (EDOC-112)", async () => {
+  const uri = `${newProject()}/sales/Orders`;
+  const storage = newStorage();
+  const [one, two] = [await newPage(storage), await newPage(storage)];
+  const orders = await open(one, uri);
+  set(orders, issues(orders)[0], "title", "Mine");
+  await orders.save();
+  await expect(two.open(uri)).rejects.toEqual(code("EDOC-112"));
+  const shown = await open(two, uri, answering(true));
+  expect([shown.isReadOnly, titles(shown)]).toEqual([true, ["Order 1", "Order 2"]]);
+  await shown.close();
+  await orders.close();
+  expect(titles(await open(two, uri))).toEqual(["Mine", "Order 2"]);
 });
 
 test("a page can have many projects in use", async () => {

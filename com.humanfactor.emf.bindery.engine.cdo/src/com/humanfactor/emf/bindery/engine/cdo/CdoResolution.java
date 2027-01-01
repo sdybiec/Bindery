@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 
 import org.eclipse.emf.cdo.CDOObject;
@@ -69,7 +70,7 @@ final class CdoResolution {
 	}
 
 	private final Mine mine;
-	private final Set<CDOID> theirs;
+	private final BiPredicate<CDOID, EStructuralFeature> theirs;
 	private final Function<CDOID, InternalCDORevision> origin;
 	private final Function<CDOID, InternalCDORevision> server;
 	private final BiFunction<CDOID, CDOID, InternalCDORevision> before;
@@ -87,13 +88,13 @@ final class CdoResolution {
 	private final Map<CDOID, InternalCDORevision> goals = new LinkedHashMap<>();
 
 	/**
-	 * @param theirs the elements that theirs is kept for
+	 * @param theirs whether theirs is kept for a feature of an element, or for where the element is if the feature is null
 	 * @param origin gives the revision that the user's changes to an element started from
 	 * @param server gives the server's revision of an element, or null if it has none
 	 * @param before gives, for an element that the server has in one that the user deleted, and for that one, the
 	 *               element's revision before the other user put it there, or null if the other user created it
 	 */
-	CdoResolution(Mine mine, Set<CDOID> theirs, Function<CDOID, InternalCDORevision> origin,
+	CdoResolution(Mine mine, BiPredicate<CDOID, EStructuralFeature> theirs, Function<CDOID, InternalCDORevision> origin,
 			Function<CDOID, InternalCDORevision> server,
 			BiFunction<CDOID, CDOID, InternalCDORevision> before) {
 		this.mine = mine;
@@ -135,7 +136,7 @@ final class CdoResolution {
 
 	private void resolve() {
 		for (CDOID id : mine.deleted()) {
-			if (theirs.contains(id) && server(id) != null) {
+			if (theirs.test(id, null) && server(id) != null) {
 				restoreTree(id);
 			}
 		}
@@ -161,10 +162,7 @@ final class CdoResolution {
 		}
 		mine.changed().forEach((id, revision) -> {
 			if (server(id) != null) {
-				InternalCDORevision goal = goal(id);
-				if (!theirs.contains(id)) {
-					merge(goal, revision, origin.apply(id));
-				}
+				merge(goal(id), revision, origin.apply(id));
 			}
 		});
 		contain();
@@ -218,14 +216,14 @@ final class CdoResolution {
 		if (added != null) {
 			place = place(added);
 			if (!CDOModelUtil.isResourceNode(added.getEClass())
-					&& (place == null || theirs.contains(place.holder()) || !isOpen(place, id, true))) {
+					&& (place == null || theirs.test(place.holder(), place.feature()) || !isOpen(place, id, true))) {
 				place = null;
 			}
 		} else {
 			InternalCDORevision changed = mine.changed().get(id);
 			place = place(changed != null ? changed : movedByOther.get(id));
 			Place other = place(server(id));
-			if (theirs.contains(id) && (changed == null || !other.isSame(place(origin.apply(id)))) || !isOpen(place, id, false)) {
+			if (theirs.test(id, null) && (changed == null || !other.isSame(place(origin.apply(id)))) || !isOpen(place, id, false)) {
 				place = other;
 			}
 		}
@@ -301,7 +299,7 @@ final class CdoResolution {
 	/** Merges the user's changes into {@code goal}, which has the server's values. */
 	private void merge(InternalCDORevision goal, InternalCDORevision changed, InternalCDORevision from) {
 		for (EStructuralFeature feature : goal.getClassInfo().getAllPersistentFeatures()) {
-			if (feature instanceof EReference reference && reference.isContainer()) {
+			if (feature instanceof EReference reference && reference.isContainer() || theirs.test(goal.getID(), feature)) {
 				continue;
 			}
 			if (!feature.isMany()) {
@@ -352,7 +350,10 @@ final class CdoResolution {
 		return values;
 	}
 
-	/** Inserts what {@code list} added into {@code result}, each after the one it follows in {@code list}. */
+	/**
+	 * Inserts what {@code list} added into {@code result}, each after the one it follows in {@code list}, and after what
+	 * the other one added there.
+	 */
 	private static void insert(List<Entry> result, Collection<Entry> list, Set<Entry> origin) {
 		Set<Entry> there = new HashSet<>(result);
 		int at = 0;
@@ -360,6 +361,9 @@ final class CdoResolution {
 			if (there.contains(each)) {
 				at = result.indexOf(each) + 1;
 			} else if (!origin.contains(each)) {
+				while (at < result.size() && !origin.contains(result.get(at)) && !list.contains(result.get(at))) {
+					at++;
+				}
 				result.add(at++, each);
 				there.add(each);
 			}
@@ -495,7 +499,7 @@ final class CdoResolution {
 		return id != null ? id : value;
 	}
 
-	private static List<Object> values(InternalCDORevision revision, EStructuralFeature feature) {
+	static List<Object> values(InternalCDORevision revision, EStructuralFeature feature) {
 		if (!feature.isMany()) {
 			Object value = value(revision.getValue(feature));
 			return value == null || value instanceof CDOID id && CDOIDUtil.isNull(id) ? List.of() : List.of(value);
@@ -510,7 +514,7 @@ final class CdoResolution {
 		return values;
 	}
 
-	private static void set(InternalCDORevision revision, EStructuralFeature feature, List<Object> values) {
+	static void set(InternalCDORevision revision, EStructuralFeature feature, List<Object> values) {
 		if (feature.isMany()) {
 			CDOList list = revision.getOrCreateList(feature);
 			list.clear();
@@ -554,7 +558,7 @@ final class CdoResolution {
 		return new Place(container, feature, revision.getContainerID(), featureID, resource);
 	}
 
-	private static CDOID id(Object value) {
+	static CDOID id(Object value) {
 		CDOID id = value instanceof CDOObject object ? object.cdoID() : value instanceof CDOID each ? each : null;
 		return CDOIDUtil.isNull(id) ? null : id;
 	}

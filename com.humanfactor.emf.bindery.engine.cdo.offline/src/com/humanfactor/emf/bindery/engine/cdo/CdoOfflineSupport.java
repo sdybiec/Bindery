@@ -994,7 +994,8 @@ final class CdoOfflineSupport implements CdoOffline {
 				InternalCDORevision revision = theirsAdded.containsKey(id) ? theirsAdded.get(id) : theirsChanged.get(id);
 				return revision != null || added.containsKey(id) || theirsDeleted.contains(id) ? revision : base(id);
 			};
-			CdoResolution resolution = new CdoResolution(new CdoResolution.Mine(added, changed, deleted), keepingTheirs,
+			CdoResolution resolution = new CdoResolution(new CdoResolution.Mine(added, changed, deleted),
+					(id, feature) -> keepingTheirs.contains(id),
 					this::base, server, (id, holder) -> theirsAdded.containsKey(id) ? null : base(id));
 
 			// The local copy has the user's changes: an element of theirs that stays as it is has to be named too.

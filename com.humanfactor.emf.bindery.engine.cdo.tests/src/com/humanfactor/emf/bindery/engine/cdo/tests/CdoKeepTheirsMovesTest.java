@@ -55,7 +55,7 @@ class CdoKeepTheirsMovesTest {
 
 	/** The random cases: the same ones every time, with those that have found a fault. */
 	private static final int[] SEEDS = IntStream
-			.concat(IntStream.range(0, 60), IntStream.of(128, 143, 187, 261, 323, 386, 486, 523, 551)).toArray();
+			.concat(IntStream.range(0, 60), IntStream.of(128, 143, 187, 261, 323, 386, 486, 523, 551)).distinct().toArray();
 
 	@TempDir
 	Path folder;
@@ -224,7 +224,7 @@ class CdoKeepTheirsMovesTest {
 	}
 
 	private enum Way {
-		ONLINE, OFFLINE
+		ONLINE, OFFLINE, BRANCH
 	}
 
 	/** Random moves, renames, deletions and additions of both users, and random choices. */
@@ -244,6 +244,11 @@ class CdoKeepTheirsMovesTest {
 					Tree.node("r", Tree.node("a", Tree.node("b", Tree.node("c"))), Tree.node("d", Tree.node("e")),
 							Tree.node("f", Tree.node("g"), Tree.node("h"))),
 					offline);
+			String branch = null;
+			if (way == Way.BRANCH) {
+				branch = anns.getBranches().createBranch("branch" + seed, null, null);
+				anns.getBranches().switchTo(branch, null);
+			}
 			Map<String, String> before = parents(mine.getRoot());
 			edit(mine, nodes -> change(nodes, random, "mine", "xyz"));
 			edit(anns, nodes -> change(nodes, random, "anns", "uvw"));
@@ -252,12 +257,14 @@ class CdoKeepTheirsMovesTest {
 			String story = seed + ": mine " + Tree.text(mine.getRoot()) + " anns " + Tree.text(anns.getRoot());
 			try {
 				anns.save(null, null);
-				if (offline) {
+				if (way != Way.ONLINE) {
 					mine.save(null, null);
 				}
 				try {
 					if (offline) {
 						mine.update(null, null);
+					} else if (branch != null) {
+						mine.getBranches().merge(branch, null);
 					} else {
 						mine.save(null, null);
 					}
@@ -272,7 +279,7 @@ class CdoKeepTheirsMovesTest {
 					}
 					story += " " + choices;
 					resolve(choices);
-				} else if (!offline) {
+				} else if (way == Way.ONLINE) {
 					mine.close(EDocument.UnsavedChanges.DISCARD, null, null);
 					continue;
 				}
@@ -281,6 +288,9 @@ class CdoKeepTheirsMovesTest {
 				lost.retainAll(byAnn.keySet());
 				lost.removeAll(nodes(mine.getRoot()).keySet());
 				assertEquals(Set.of(), lost, "lost");
+				if (branch != null) {
+					anns.getBranches().switchTo("MAIN", null);
+				}
 				finish(offline);
 			} catch (Exception | AssertionError e) {
 				failures.add(story + "\n    " + e);

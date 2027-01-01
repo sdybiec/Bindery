@@ -44,9 +44,14 @@ import org.eclipse.emf.cdo.common.branch.CDOBranch;
 import org.eclipse.emf.cdo.common.branch.CDOBranchPoint;
 import org.eclipse.emf.cdo.common.branch.CDOBranchVersion;
 import org.eclipse.emf.cdo.common.branch.CDODuplicateBranchException;
+import org.eclipse.emf.cdo.common.commit.CDOChangeSet;
+import org.eclipse.emf.cdo.common.commit.CDOChangeSetData;
 import org.eclipse.emf.cdo.common.commit.CDOCommitInfo;
 import org.eclipse.emf.cdo.internal.common.revision.delta.CDORevisionDeltaImpl;
 import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevisionDelta;
+import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevisionManager;
+import org.eclipse.emf.cdo.spi.common.revision.ManagedRevisionProvider;
+import org.eclipse.emf.cdo.spi.common.revision.SyntheticCDORevision;
 import org.eclipse.emf.cdo.transaction.CDOTransactionHandler1;
 import org.eclipse.emf.edit.command.ChangeCommand;
 import org.eclipse.emf.spi.cdo.DefaultCDOMerger;
@@ -86,13 +91,13 @@ import org.eclipse.emf.cdo.CDOState;
 import org.eclipse.emf.cdo.common.revision.CDOIDAndVersion;
 import org.eclipse.emf.cdo.common.revision.CDORevision;
 import org.eclipse.emf.cdo.common.revision.CDORevisionKey;
+import org.eclipse.emf.cdo.common.revision.CDORevisionManager;
 import org.eclipse.emf.cdo.common.revision.CDORevisionUtil;
 import org.eclipse.emf.cdo.common.revision.delta.CDOContainerFeatureDelta;
 import org.eclipse.emf.cdo.common.revision.delta.CDOFeatureDelta;
 import org.eclipse.emf.cdo.common.revision.delta.CDORevisionDelta;
 import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevision;
 import org.eclipse.emf.spi.cdo.InternalCDOTransaction.ChangeSetOutdatedException;
-import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.spi.cdo.InternalCDOObject;
 import org.eclipse.emf.spi.cdo.InternalCDOTransaction;
@@ -129,8 +134,6 @@ import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
-import org.eclipse.emf.ecore.util.InternalEList;
-import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.ecore.xmi.XMIResource;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.emf.edit.domain.AdapterFactoryEditingDomain;
@@ -1944,7 +1947,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 				}
 				try {
 					takeNewest(internal, mine.deleted());
-					CdoResolution resolution = new CdoResolution(mine, theirs, origins::get,
+					CdoResolution resolution = new CdoResolution(mine, (id, feature) -> theirs.contains(id), origins::get,
 							id -> (InternalCDORevision) internal.getRevision(id),
 							(id, holder) -> before(internal, id, origins.get(holder), holder));
 					Map<CDOID, CDORevision> before = new HashMap<>();
@@ -2082,39 +2085,137 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		 * or deletes the element if the merged branch deleted it; keeping mine leaves the element as it is, even one
 		 * the merged branch deleted. Unnamed conflicts stay open.
 		 */
-		private void resolveMerge(Map<? extends EObject, EDocumentConflict.Resolution> choices) {
+		private void resolveMerge(Map<? extends EObject, EDocumentConflict.Resolution> choices)
+				throws EDocumentException {
 			PendingMerge merge = pendingMerge;
 			if (merge == null) {
 				return;
 			}
-			for (CDOID id : new ArrayList<>(merge.deleted.keySet())) {
+			Set<CDOID> theirs = new LinkedHashSet<>();
+			Set<CDOID> decided = new LinkedHashSet<>();
+			for (CDOID id : merge.deleted.keySet()) {
 				CDOObject object = mine(id);
 				EDocumentConflict.Resolution choice = object == null ? null : choices.get(object);
 				if (object != null && choice == null) {
 					choice = choices.get(CDOUtil.getEObject(object));
 				}
-				if (object == null) {
-					merge.deleted.remove(id);
-					continue;
-				}
-				if (choice == null) {
-					continue;
+				if (object == null || choice != null) {
+					decided.add(id);
 				}
 				if (choice == EDocumentConflict.Resolution.KEEP_THEIRS) {
-					EObject element = CDOUtil.getEObject(object);
-					if (merge.deleted.get(id)) {
-						EcoreUtil.remove(element);
-					} else {
-						EObject theirs = theirs(merge, id);
-						for (EStructuralFeature feature : merge.features.getOrDefault(id, List.of())) {
-							element.eSet(feature, inThisView(emfValue(theirs, feature)));
-						}
-					}
+					theirs.add(id);
 				}
-				merge.deleted.remove(id);
 			}
+			if (!theirs.isEmpty()) {
+				keepTheirs(merge, theirs);
+			}
+			merge.deleted.keySet().removeAll(decided);
 			if (merge.deleted.isEmpty()) {
 				endMerge();
+			}
+		}
+
+		/** Merges again with theirs for these elements too, and makes the edits since the merge in the result. */
+		private void keepTheirs(PendingMerge merge, Set<CDOID> theirs) throws EDocumentException {
+			InternalCDOTransaction internal = (InternalCDOTransaction) transaction();
+			Map<CDOID, InternalCDOObject> created = new LinkedHashMap<>();
+			for (CDOObject object : internal.getNewObjects().values()) {
+				created.put(object.cdoID(), (InternalCDOObject) object);
+			}
+			CdoResolution.Mine mine = mine(internal);
+			Map<CDOID, InternalCDORevision> now = new LinkedHashMap<>();
+			Set<CDOID> ids = new LinkedHashSet<>(merge.result.changed());
+			ids.addAll(mine.added().keySet());
+			ids.addAll(mine.changed().keySet());
+			ids.addAll(mine.deleted());
+			ids.forEach(id -> now.put(id, mine.added().containsKey(id) ? mine.added().get(id)
+					: mine.changed().containsKey(id) ? mine.changed().get(id)
+							: mine.deleted().contains(id) ? null : merge.before.get(id)));
+			CdoStates edited = merge.before.with(now);
+			merge.keepingTheirs.addAll(theirs);
+			CdoStates result = merge.result();
+			merge.result = result.plus(merge.result, edited, ids,
+					(id, feature) -> theirs.contains(id) && feature != null && merge.isTheirs(id, feature));
+			moving = true;
+			listeners.fire(l -> l.updating(CdoDocument.this));
+			try {
+				boolean release = internal.options().isAutoReleaseLocksEnabled();
+				internal.options().setAutoReleaseLocksEnabled(false);
+				try {
+					internal.rollback();
+				} finally {
+					internal.options().setAutoReleaseLocksEnabled(release);
+				}
+				takeNewest(internal, mine.deleted());
+				internal.merge(merge.source, new Merger());
+				merged = true;
+				apply(merge.result, merge.before, created);
+			} catch (RuntimeException e) {
+				throw engine.failure(e, uri, address.server());
+			} finally {
+				moving = false;
+				stack().flush();
+				listeners.fire(l -> l.updated(CdoDocument.this));
+			}
+		}
+
+		/** Changes the document, which has no changes, to {@code goal}, worked out from {@code before}. */
+		private void apply(CdoStates goal, CdoStates before, Map<CDOID, InternalCDOObject> created) {
+			InternalCDOTransaction internal = (InternalCDOTransaction) transaction();
+			// Commits may have arrived since the merge began.
+			CdoStates newest = CdoStates.at(internal.getSession().getRevisionManager(), internal.getBranch().getHead());
+			CdoStates result = newest.plus(before, goal, goal.changed(), (id, feature) -> false);
+			List<CDOIDAndVersion> added = new ArrayList<>();
+			List<InternalCDORevision> again = new ArrayList<>();
+			List<CDORevisionKey> changed = new ArrayList<>();
+			List<CDOIDAndVersion> detached = new ArrayList<>();
+			Map<CDOID, CDORevision> clean = new HashMap<>();
+			for (CDOID id : result.changed()) {
+				InternalCDORevision revision = result.get(id);
+				InternalCDORevision current = newest.get(id);
+				if (revision == null) {
+					if (current != null) {
+						detached.add(CDOIDUtil.createIDAndVersion(id, CDOBranchVersion.UNSPECIFIED_VERSION));
+					}
+				} else if (current == null) {
+					if (created.containsKey(id)) {
+						again.add(revision);
+					} else {
+						added.add(revision);
+					}
+				} else {
+					CDORevisionDelta delta = revision.compare(current);
+					if (!delta.isEmpty()) {
+						clean.put(id, current);
+						changed.add(delta);
+					}
+				}
+			}
+			ManagedRevisionProvider head = new ManagedRevisionProvider(internal.getSession().getRevisionManager(),
+					internal.getBranch().getHead());
+			reattach(internal, again, created);
+			continueVersions(head, again, created);
+			CDOChangeSetData changes = CDORevisionUtil.createChangeSetData(added, changed, detached);
+			internal.applyChangeSet(changes, head.withSynthetics(), head, null, false);
+			// As after resolving a commit's conflicts: CDO leaves the changed elements dirty without the revision a
+			// later edit compares with, so record this branch's committed one (SH-09).
+			registerCleanRevisions(internal, clean);
+		}
+
+		/** An element that was deleted on this branch, and is back, goes on with the versions it had. */
+		private void continueVersions(ManagedRevisionProvider head, List<InternalCDORevision> added,
+				Map<CDOID, InternalCDOObject> created) {
+			if (added.isEmpty()) {
+				return;
+			}
+			SyntheticCDORevision[] deletions = new SyntheticCDORevision[added.size()];
+			((InternalCDORevisionManager) head.getRevisionManager()).getRevisions(
+					added.stream().map(InternalCDORevision::getID).toList(), head.getBranchPoint(), CDORevision.UNCHUNKED,
+					CDORevision.DEPTH_NONE, true, deletions);
+			for (int i = 0; i < deletions.length; i++) {
+				if (deletions[i] != null) {
+					created.get(added.get(i).getID()).cdoRevision().setVersion(deletions[i].getVersion());
+				}
 			}
 		}
 
@@ -2225,29 +2326,78 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		}
 	}
 
-	/** A merge whose conflicts are still open (ON-06). */
+	/** A merge of branches (ON-06), until its conflicts are decided. */
 	private static final class PendingMerge {
-		/** The merged branch as it was merged, for their values. */
-		final CDOView theirs;
-		/** Each conflict's element, and whether the merged branch deleted it. */
+		/** What was merged: the newest state of the other branch then. */
+		final CDOBranchPoint source;
+		/** Each conflict's element that is still open, and whether the merged branch deleted it. */
 		final Map<CDOID, Boolean> deleted;
 		/** The features both branches changed, for each element both changed. */
 		final Map<CDOID, List<EStructuralFeature>> features;
+		/** This branch when the merge began, and its changes since the branches last met. */
+		final CdoStates before;
+		private final CdoStates base;
+		private final Set<CDOID> changes;
+		/** What both started from, with the other branch's changes. */
+		private final CdoStates theirState;
+		/** The elements that the merged branch deleted and this one changed. */
+		private final Set<CDOID> gone = new LinkedHashSet<>();
+		private final Set<CDOID> keepingTheirs = new HashSet<>();
+		/** The document as the merge left it, without later edits. */
+		CdoStates result;
+		/** The merged branch as it was merged, for their values. */
+		CDOView theirs;
 
-		PendingMerge(CDOView theirs, Map<CDOID, Boolean> deleted, Map<CDOID, List<EStructuralFeature>> features) {
-			this.theirs = theirs;
-			this.deleted = deleted;
-			this.features = features;
+		PendingMerge(Merger merger, CDORevisionManager revisions) {
+			source = merger.source.getEndPoint();
+			deleted = merger.deleted;
+			features = merger.features;
+			before = CdoStates.at(revisions, merger.target.getEndPoint());
+			base = CdoStates.at(revisions, merger.target.getStartPoint());
+			changes = CdoStates.ids(merger.target);
+			CdoStates state = CdoStates.at(revisions, source);
+			// The branches may have met before at states that differ: where a conflict was decided for one of them.
+			theirState = base.plus(CdoStates.at(revisions, merger.source.getStartPoint()), state,
+					CdoStates.ids(merger.source), (id, feature) -> false);
+			deleted.forEach((id, isGone) -> {
+				if (isGone) {
+					gone.add(id);
+				}
+			});
+			result = result();
+		}
+
+		/** Whether the merged branch's value of {@code feature}, or its place if null, is taken for the element. */
+		boolean isTheirs(CDOID id, EStructuralFeature feature) {
+			return keepingTheirs.contains(id) && (feature == null || gone.contains(id)
+					|| features.getOrDefault(id, List.of()).contains(feature));
+		}
+
+		/** @return both branches' changes together */
+		CdoStates result() {
+			Set<CDOID> kept = new LinkedHashSet<>(gone);
+			kept.removeAll(keepingTheirs);
+			return theirState.keeping(kept, base, before).plus(base, before, changes, this::isTheirs);
 		}
 	}
 
 	/**
-	 * Merges per feature, as CDO's many-valued merger does, but resolves every conflict in favor of this branch
-	 * (the target), recording it for {@link EDocument#getConflicts()} (ON-06).
+	 * Finds the conflicts of a merge of branches as CDO's many-valued merger does, for {@link EDocument#getConflicts()}
+	 * (ON-06). It changes nothing: {@link PendingMerge} merges, by values instead of positions.
 	 */
 	private static final class Merger extends DefaultCDOMerger.PerFeature.ManyValued {
 		final Map<CDOID, Boolean> deleted = new LinkedHashMap<>();
 		final Map<CDOID, List<EStructuralFeature>> features = new HashMap<>();
+		CDOChangeSet target;
+		CDOChangeSet source;
+
+		@Override
+		public synchronized CDOChangeSetData merge(CDOChangeSet target, CDOChangeSet source) throws ConflictException {
+			this.target = target;
+			this.source = source;
+			super.merge(target, source); // finds the conflicts
+			return CDORevisionUtil.createChangeSetData(List.of(), List.of(), List.of());
+		}
 
 		@Override
 		protected Object changedInSourceAndTarget(CDORevisionDelta targetDelta, CDORevisionDelta sourceDelta) {
@@ -2262,7 +2412,9 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			List<EStructuralFeature> changed = new ArrayList<>();
 			for (CDOFeatureDelta mine : both.getTargetDelta().getFeatureDeltas()) {
 				result.addFeatureDelta(mine, null); // this branch's value is kept
-				changed.add(mine.getFeature());
+				if (mine.getFeature() != CDOContainerFeatureDelta.CONTAINER_FEATURE) { // a move shows in the lists
+					changed.add(mine.getFeature());
+				}
 			}
 			deleted.put(targetDelta.getID(), false);
 			features.put(targetDelta.getID(), changed);
@@ -2699,19 +2851,11 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 				CDOTransaction transaction = transaction();
 				transaction.merge(source.getHead(), merger);
 				merged = true;
-				// As after resolving a commit's conflicts: CDO leaves the merged elements dirty without the
-				// revision a later edit compares with, so record this branch's committed one (SH-09).
-				Map<CDOID, CDORevision> before = new HashMap<>();
-				for (CDOObject object : transaction.getDirtyObjects().values()) {
-					before.put(object.cdoID(), session.getRevisionManager().getRevision(object.cdoID(),
-							view.getBranch().getHead(), CDORevision.UNCHUNKED, CDORevision.DEPTH_NONE, true));
-				}
-				conflicts.registerCleanRevisions((InternalCDOTransaction) transaction, before);
-				keepDeleted(merger.deleted);
-				if (!merger.deleted.isEmpty()) {
-					pendingMerge = new PendingMerge(
-							session.openView(source, CDOBranchPoint.UNSPECIFIED_DATE, new ResourceSetImpl()),
-							merger.deleted, merger.features);
+				PendingMerge merge = new PendingMerge(merger, session.getRevisionManager());
+				conflicts.apply(merge.result, merge.before, Map.of());
+				if (!merge.deleted.isEmpty()) {
+					merge.theirs = session.openView(merge.source, new ResourceSetImpl());
+					pendingMerge = merge;
 				}
 			} catch (RuntimeException e) {
 				throw engine.failure(e, uri, address.server());
@@ -2740,52 +2884,6 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 
 	/** How long {@link #catchUp} waits for a commit to reach the session, in milliseconds. */
 	private static final long CATCH_UP_TIMEOUT = 10000;
-
-	/**
-	 * Puts each element this branch changed that the merged branch deleted back in its parent, where it was before
-	 * the merge: the merge took the merged branch's removal of it, which keeping theirs repeats (ON-06).
-	 */
-	private void keepDeleted(Map<CDOID, Boolean> conflicts) {
-		InternalCDOTransaction internal = (InternalCDOTransaction) transaction();
-		for (Map.Entry<CDOID, Boolean> conflict : conflicts.entrySet()) {
-			if (!conflict.getValue()) {
-				continue;
-			}
-			CDOObject cdo;
-			try {
-				cdo = view.getObject(conflict.getKey());
-			} catch (RuntimeException e) {
-				continue;
-			}
-			EObject element = CDOUtil.getEObject(cdo);
-			EObject parent = element.eContainer();
-			EReference feature = element.eContainmentFeature();
-			if (parent == null || feature == null) {
-				continue;
-			}
-			if (!feature.isMany()) {
-				if (parent.eGet(feature) != element) {
-					parent.eSet(feature, element);
-				}
-				continue;
-			}
-			@SuppressWarnings("unchecked")
-			List<EObject> list = (List<EObject>) parent.eGet(feature);
-			if (list.contains(element)) {
-				continue;
-			}
-			int index = list.size();
-			InternalCDORevision before = internal.getCleanRevisions().get(CDOUtil.getCDOObject(parent));
-			if (before != null && before.getValue(feature) instanceof List<?> ids) {
-				index = Math.min(Math.max(ids.indexOf(cdo.cdoID()), 0), list.size());
-			}
-			// The element still names the parent as its container: a plain add would take it out again.
-			((InternalEList<EObject>) list).basicAdd(element, null);
-			if (index < list.size() - 1) {
-				((EList<EObject>) list).move(index, element);
-			}
-		}
-	}
 
 	private static boolean cause(Throwable e, Class<? extends Throwable> type) {
 		for (Throwable t = e; t != null; t = t.getCause()) {

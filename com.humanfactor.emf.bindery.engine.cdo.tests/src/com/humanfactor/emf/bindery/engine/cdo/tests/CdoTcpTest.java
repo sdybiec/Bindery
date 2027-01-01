@@ -12,6 +12,7 @@ package com.humanfactor.emf.bindery.engine.cdo.tests;
 import static com.humanfactor.emf.bindery.engine.cdo.tests.CdoLockingTest.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -20,6 +21,8 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -31,6 +34,7 @@ import org.eclipse.emf.cdo.util.CDOUtil;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.net4j.Net4jUtil;
 import org.eclipse.net4j.channel.IChannel;
+import org.eclipse.net4j.connector.IConnector;
 import org.eclipse.net4j.internal.tcp.TCPClientConnector;
 import org.eclipse.net4j.internal.tcp.TCPConnector;
 import org.eclipse.net4j.internal.tcp.TCPConnectorFactory;
@@ -124,6 +128,44 @@ class CdoTcpTest {
 		try {
 			int port = server.listen();
 			assertTimeout(SOON, () -> CdoDocumentEngine.TCP.connect(container, "localhost:" + port));
+		} finally {
+			LifecycleUtil.deactivate(container);
+		}
+	}
+
+	/** Net4j ends the calls on a lost connection before it lets go of the connector, and they connect again at once. */
+	@Test
+	void edoc602_aConnectorThatIsGoingAwayIsntTakenAgain() {
+		IManagedContainer container = ContainerUtil.createContainer();
+		Net4jUtil.prepareContainer(container);
+		TCPUtil.prepareContainer(container);
+		List<IConnector> again = new ArrayList<>();
+		String address = "localhost:" + server.listen();
+		container.registerFactory(new TCPConnectorFactory() {
+			@Override
+			protected TCPConnector createConnector() {
+				return new TCPClientConnector() {
+					@Override
+					protected void doDeactivate() throws Exception {
+						super.doDeactivate();
+						if (again.isEmpty()) {
+							again.add(null);
+							again.add(CdoDocumentEngine.TCP.connect(container, address));
+						}
+					}
+				};
+			}
+		});
+		LifecycleUtil.activate(container);
+		try {
+			IConnector lost = CdoDocumentEngine.TCP.connect(container, address);
+			LifecycleUtil.deactivate(lost);
+			assertEquals(2, again.size(), "connected while the old one was going away");
+			assertNotSame(lost, again.get(1));
+			assertTrue(LifecycleUtil.isActive(again.get(1)));
+
+			container.putElement(TCPConnectorFactory.PRODUCT_GROUP, TCPUtil.FACTORY_TYPE, address, lost); // gone, but still there
+			assertTrue(LifecycleUtil.isActive(CdoDocumentEngine.TCP.connect(container, address)));
 		} finally {
 			LifecycleUtil.deactivate(container);
 		}

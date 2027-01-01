@@ -62,6 +62,11 @@ final class CdoTcp {
 		synchronized (container) { // or two threads could each create one
 			connector = (TCPConnector) container.getElement(TCPConnectorFactory.PRODUCT_GROUP, TCPUtil.FACTORY_TYPE,
 					server, false);
+			if (isGoingAway(connector)) {
+				container.removeElement(TCPConnectorFactory.PRODUCT_GROUP, TCPUtil.FACTORY_TYPE, server);
+				connector = (TCPConnector) container.getElement(TCPConnectorFactory.PRODUCT_GROUP,
+						TCPUtil.FACTORY_TYPE, server, false);
+			}
 		}
 		ILifecycle lifecycle = connector;
 		try {
@@ -81,6 +86,16 @@ final class CdoTcp {
 		}
 		forget(container, connector);
 		throw new ConnectorException("Could not connect to " + server);
+	}
+
+	/**
+	 * When a connection is lost, Net4j first ends the calls on it, which connect again, and only then takes its
+	 * connector out of the container. Such a connector can't be used again. A new one has its socket already.
+	 */
+	private static boolean isGoingAway(TCPConnector connector) {
+		LifecycleState state = ((ILifecycle) connector).getLifecycleState();
+		return state == LifecycleState.DEACTIVATING
+				|| state == LifecycleState.INACTIVE && connector.getSocketChannel() == null;
 	}
 
 	/** Lets the next call try again with a new connector: the container keeps one that never connected. */

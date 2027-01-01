@@ -565,7 +565,7 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 	static boolean isTransportFailure(Throwable exception) {
 		return exception instanceof TransportException || exception instanceof ChannelException
 				|| exception instanceof ConnectorException || exception instanceof IORuntimeException
-				|| exception instanceof LifecycleException // or the server ended the session:
+				|| exception instanceof CdoCalls.LostException || exception instanceof LifecycleException // or the server ended the session:
 				|| exception instanceof RemoteException && exception.getCause() instanceof LifecycleException;
 	}
 

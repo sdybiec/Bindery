@@ -25,7 +25,7 @@
     "@emf-sapwood/storage": "0.5.2",
     "@emf-sapwood/xmi": "0.5.2",
     "@humanfactor/bindery-web": "file:../web",
-    "emfstore-web-client": "2.14.0"
+    "emfstore-web-client": "2.16.0"
   },
   "devDependencies": {
     "@vitest/browser": "2.1.9",

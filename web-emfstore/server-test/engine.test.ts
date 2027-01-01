@@ -325,9 +325,7 @@ test("a read-only document can't be saved or committed", async () => {
   await expect(orders.commit("")).rejects.toEqual(code("EDOC-402"));
 });
 
-// A page can't yet: over HTTP/1.1 a browser opens six connections to a server at most, and each project in use keeps one
-// for what other users commit, so with six every other request waits for good (05-browser.md, EMFStore engine).
-test.skipIf("document" in globalThis)("a page can have many projects in use", async () => {
+test("a page can have many projects in use", async () => {
   const page = await newPage();
   const documents = [];
   for (let i = 0; i < 8; i++) {

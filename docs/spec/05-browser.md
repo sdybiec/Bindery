@@ -217,6 +217,6 @@ The browser's EMFStore engine, `EmfStoreDocumentEngine`, short ID `emfstore`, wo
 
 **Not yet.** Attachments: New asks before it stores a model with attachment values, which arrive without their content (EDOC-801). Creating projects, business keys, version history, branches, changes that outlive the page, and all-or-nothing commands in a conflict, which the desktop has (02-engines.md, EMFStore engine).
 
-**At most five projects in use in one browser.** While a document is open, its project keeps a connection to the server for out-of-date notices. Over HTTP/1.1, the only version the server's interface for web clients speaks, a browser opens six connections to a server at most, for all its tabs together. With six projects in use, every further request waits until one of them is closed, without an error.
+**Connections.** While a document is open, its project keeps a request to the server open for out-of-date notices. A browser opens six connections to a server at most over HTTP/1.1, for all its tabs together, so with six projects in use every further request would wait without an error. The server therefore has to offer browsers HTTP/2, where the requests share one connection. EMFStore does so since 2.15.0, and a web server in front of it has to as well.
 
 **Tests.** `EmfStoreBrowserTest`, a desktop test, starts a server, fills projects with the desktop engine, runs `web-emfstore/server-test` on them in Node.js and in Chromium, and opens what the browser made.

@@ -82,7 +82,7 @@ export async function newPage(): Promise<EmfStoreDocumentEngine> {
   return engine;
 }
 
-/** Ends what a test left open. A browser keeps six connections to a server, and each project in use has one. */
+/** Ends what a test left open, and with it the connections for what other users commit. */
 export async function closeAll(): Promise<void> {
   for (const document of opened) {
     await document.close("discard", answering(true));

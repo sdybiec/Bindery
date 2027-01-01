@@ -11,6 +11,7 @@ package com.humanfactor.emf.bindery.engine.cdo.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import org.eclipse.emf.common.util.EList;
@@ -33,6 +35,7 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.edit.command.ChangeCommand;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -227,6 +230,92 @@ class CdoKeepTheirsMovesTest {
 		assertEquals("r(o(l(s)))", finish(offline));
 	}
 
+	/** Both change {@link #tree()}, the other user on the branch "b", which is then merged. */
+	private void merge(String name, Consumer<Map<String, EObject>> mineChange,
+			Consumer<Map<String, EObject>> theirChange) throws Exception {
+		open(name, tree(), false);
+		String branch = anns.getBranches().createBranch("b" + name, null, null);
+		anns.getBranches().switchTo(branch, null);
+		edit(mine, mineChange);
+		edit(anns, theirChange);
+		mine.save(null, null);
+		anns.save(null, null);
+		mine.getBranches().merge(branch, null);
+	}
+
+	private String finishMerge() throws Exception {
+		anns.getBranches().switchTo("MAIN", null);
+		return finish(false);
+	}
+
+	@Test
+	void on06_editsSinceTheMergeStayWhenTheirsIsKept() throws Exception {
+		merge("Edits.tree", nodes -> nodes.get("l").eSet(Tree.NAME, "l-mine"), nodes -> {
+			moveAndDelete(nodes);
+			nodes.get("l").eSet(Tree.NAME, "l-anns");
+		});
+		assertEquals("r(n(l-mine(s)))", Tree.text(mine.getRoot()));
+		EObject merged = nodes(mine.getRoot()).get("l");
+		edit(mine, nodes -> {
+			nodes.get("s").eSet(Tree.NAME, "s-later");
+			Tree.children(nodes.get("n")).add(0, Tree.node("x", Tree.node("y")));
+		});
+		EObject later = nodes(mine.getRoot()).get("x");
+
+		resolve(Map.of("l", Resolution.KEEP_THEIRS));
+
+		assertTrue(mine.getConflicts().getConflicts().isEmpty());
+		assertSame(merged, nodes(mine.getRoot()).get("l"));
+		assertSame(later, nodes(mine.getRoot()).get("x"));
+		assertEquals("r(n(x(y),l-anns(s-later)))", finishMerge());
+	}
+
+	@Test
+	void on06_aCommitSinceTheMergeStaysWhenTheirsIsKept() throws Exception {
+		merge("Commit.tree", nodes -> nodes.get("l").eSet(Tree.NAME, "l-mine"), nodes -> {
+			moveAndDelete(nodes);
+			nodes.get("l").eSet(Tree.NAME, "l-anns");
+		});
+		anns.getBranches().switchTo("MAIN", null);
+		edit(anns, nodes -> nodes.get("s").eSet(Tree.NAME, "s-main"));
+		anns.save(null, null);
+		for (int i = 0; i < 500 && !Tree.text(mine.getRoot()).contains("s-main"); i++) {
+			Thread.sleep(10);
+		}
+
+		resolve(Map.of("l", Resolution.KEEP_THEIRS));
+
+		assertEquals("r(n(l-anns(s-main)))", finish(false));
+	}
+
+	@Test
+	void on06_anElementMovedIntoOneTheBranchDeletedIsNotLost() throws Exception {
+		merge("Into.branch", CdoKeepTheirsMovesTest::moveAndDelete, nodes -> EcoreUtil.remove(nodes.get("n")));
+		assertEquals("r(n(l(s)))", Tree.text(mine.getRoot()));
+
+		mine.getConflicts().resolve(mine.getConflicts().getConflicts().stream().collect(
+				Collectors.toMap(EDocumentConflict::element, each -> Resolution.KEEP_THEIRS)), null);
+
+		assertEquals("r(o(l(s)))", finishMerge());
+	}
+
+	@Test
+	void on06_aBranchIsMergedAgainAfterAChoice() throws Exception {
+		merge("Twice.tree", nodes -> nodes.get("l").eSet(Tree.NAME, "l-mine"), nodes -> {
+			moveAndDelete(nodes);
+			nodes.get("l").eSet(Tree.NAME, "l-anns");
+		});
+		resolve(Map.of("l", Resolution.KEEP_MINE));
+		mine.save(null, null);
+		edit(anns, nodes -> Tree.children(nodes.get("r")).add(0, nodes.get("s")));
+		anns.save(null, null);
+
+		mine.getBranches().merge("MAIN/bTwice.tree", null);
+
+		assertTrue(mine.getConflicts().getConflicts().isEmpty());
+		assertEquals("r(s,n(l-mine))", finishMerge());
+	}
+
 	private enum Way {
 		ONLINE, OFFLINE, BRANCH
 	}
@@ -305,6 +394,55 @@ class CdoKeepTheirsMovesTest {
 		}
 		assertEquals("", String.join("\n", failures), () -> failures.size() + " failures");
 		assertTrue(conflicts > SEEDS.length / 4, "only " + conflicts + " conflicts");
+	}
+
+	/** Two branches go on, and are merged into each other by turns. */
+	@Test
+	void on06_noMovedElementIsLostWhenBranchesAreMergedAgainAndAgain() throws Exception {
+		List<String> failures = new ArrayList<>();
+		String[][] added = { { "xyz", "uvw" }, { "mno", "ijk" }, { "123", "456" }, { "789", "pqt" } };
+		for (int seed : SEEDS) {
+			Random random = new Random(seed);
+			open("Again" + seed + ".tree",
+					Tree.node("r", Tree.node("a", Tree.node("b", Tree.node("c"))), Tree.node("d", Tree.node("e")),
+							Tree.node("f", Tree.node("g"), Tree.node("h"))),
+					false);
+			String branch = anns.getBranches().createBranch("again" + seed, null, null);
+			anns.getBranches().switchTo(branch, null);
+			String story = seed + ":";
+			try {
+				for (int round = 0; round < added.length; round++) {
+					String[] names = added[round];
+					edit(mine, nodes -> change(nodes, random, "mine", names[0]));
+					edit(anns, nodes -> change(nodes, random, "anns", names[1]));
+					story += " mine " + Tree.text(mine.getRoot()) + " anns " + Tree.text(anns.getRoot());
+					mine.save(null, null);
+					anns.save(null, null);
+					EDocument into = round % 2 == 0 ? mine : anns;
+					Set<String> both = new LinkedHashSet<>(parents(mine.getRoot()).keySet());
+					both.retainAll(parents(anns.getRoot()).keySet());
+					into.getBranches().merge(into == mine ? branch : "MAIN", null);
+					Map<EObject, Resolution> choices = new HashMap<>();
+					for (EDocumentConflict each : into.getConflicts().getConflicts()) {
+						choices.put(each.element(),
+								random.nextBoolean() ? Resolution.KEEP_THEIRS : Resolution.KEEP_MINE);
+					}
+					if (!choices.isEmpty()) {
+						into.getConflicts().resolve(choices, null);
+					}
+					story += " -> " + Tree.text(into.getRoot());
+					both.removeAll(nodes(into.getRoot()).keySet());
+					assertEquals(Set.of(), both, "lost");
+					into.save(null, null);
+				}
+				anns.getBranches().switchTo("MAIN", null);
+				finish(false);
+			} catch (Exception | AssertionError e) {
+				failures.add(story + "\n    " + e);
+			}
+			mine.close(EDocument.UnsavedChanges.DISCARD, null, null);
+		}
+		assertEquals("", String.join("\n", failures), () -> failures.size() + " failures");
 	}
 
 	private static Map<String, String> parents(EObject root) {

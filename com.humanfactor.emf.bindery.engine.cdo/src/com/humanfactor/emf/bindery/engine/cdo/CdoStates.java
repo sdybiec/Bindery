@@ -26,6 +26,7 @@ import org.eclipse.emf.cdo.common.commit.CDOChangeSet;
 import org.eclipse.emf.cdo.common.id.CDOID;
 import org.eclipse.emf.cdo.common.revision.CDORevision;
 import org.eclipse.emf.cdo.common.revision.CDORevisionManager;
+import org.eclipse.emf.cdo.common.revision.CDORevisionUtil;
 import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevision;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
@@ -36,29 +37,43 @@ import org.eclipse.emf.ecore.EStructuralFeature;
  */
 final class CdoStates {
 
-	private final Function<CDOID, InternalCDORevision> point;
+	private final CDOBranchPoint point;
+	private final Function<CDOID, InternalCDORevision> there;
+	private final Map<CDOID, InternalCDORevision> read;
 	/** The elements that differ from the point's; null for one that is deleted. */
 	private final Map<CDOID, InternalCDORevision> changed;
 
-	private CdoStates(Function<CDOID, InternalCDORevision> point, Map<CDOID, InternalCDORevision> changed) {
+	private CdoStates(CDOBranchPoint point, Function<CDOID, InternalCDORevision> there,
+			Map<CDOID, InternalCDORevision> read, Map<CDOID, InternalCDORevision> changed) {
 		this.point = point;
+		this.read = read;
+		this.there = there;
 		this.changed = changed;
 	}
 
 	static CdoStates at(CDORevisionManager revisions, CDOBranchPoint point) {
 		Map<CDOID, InternalCDORevision> read = new HashMap<>();
-		return new CdoStates(id -> {
+		return new CdoStates(point, id -> {
 			if (!read.containsKey(id)) {
 				read.put(id, (InternalCDORevision) revisions.getRevision(id, point, CDORevision.UNCHUNKED,
 						CDORevision.DEPTH_NONE, true));
 			}
 			return read.get(id);
-		}, Map.of());
+		}, read, Map.of());
 	}
 
 	/** @return the revision of the element with {@code id}, or null if there is none */
 	InternalCDORevision get(CDOID id) {
-		return changed.containsKey(id) ? changed.get(id) : point.apply(id);
+		return changed.containsKey(id) ? changed.get(id) : there.apply(id);
+	}
+
+	/** Takes what the server has at the point for the element with {@code id}; null if there is none. */
+	void learn(CDOID id, InternalCDORevision revision) {
+		read.put(id, revision);
+	}
+
+	CDOBranchPoint point() {
+		return point;
 	}
 
 	/** @return the elements that may differ from those at the point */
@@ -70,15 +85,13 @@ final class CdoStates {
 	CdoStates with(Map<CDOID, InternalCDORevision> revisions) {
 		Map<CDOID, InternalCDORevision> all = new LinkedHashMap<>(changed);
 		all.putAll(revisions);
-		return new CdoStates(point, all);
+		return new CdoStates(point, there, read, all);
 	}
 
-	static Set<CDOID> ids(CDOChangeSet changes) {
-		Set<CDOID> ids = new LinkedHashSet<>();
-		changes.getNewObjects().forEach(each -> ids.add(each.getID()));
-		changes.getChangedObjects().forEach(each -> ids.add(each.getID()));
-		changes.getDetachedObjects().forEach(each -> ids.add(each.getID()));
-		return ids;
+	/** @return what leads from this state to another, for the elements with {@code ids} */
+	CDOChangeSet changes(CdoStates to, Set<CDOID> ids) {
+		return CDORevisionUtil.createChangeSet(point, to.point,
+				CDORevisionUtil.createChangeSetData(ids, this::get, to::get));
 	}
 
 	/**

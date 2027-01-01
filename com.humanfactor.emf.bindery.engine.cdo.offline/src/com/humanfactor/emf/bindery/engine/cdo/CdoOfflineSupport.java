@@ -247,6 +247,7 @@ final class CdoOfflineSupport implements CdoOffline {
 		/** The newest commit on the server's {@code MAIN} that the watch has heard of, or 0. */
 		volatile long serverHead;
 		private volatile CDONet4jSession watch;
+		private volatile Thread watcher;
 		private volatile boolean closed;
 		/** Whether the workspace's next session on the server is a Commit's. */
 		private boolean committing;
@@ -397,6 +398,11 @@ final class CdoOfflineSupport implements CdoOffline {
 		void close() {
 			closed = true;
 			closed(this);
+			Thread watching = watcher;
+			if (watching != null) {
+				// Or closing the engine's connection waits up to 10 seconds for the answer this may be waiting for.
+				watching.interrupt();
+			}
 			CDONet4jSession session = watch;
 			watch = null;
 			if (session != null) {
@@ -423,10 +429,22 @@ final class CdoOfflineSupport implements CdoOffline {
 			}
 			Thread thread = new Thread(this::watch, "Bindery CDO offline watch: " + address.repository());
 			thread.setDaemon(true);
+			watcher = thread;
 			thread.start();
 		}
 
 		private void watch() {
+			try {
+				startSession();
+			} finally {
+				watcher = null;
+			}
+		}
+
+		private void startSession() {
+			if (closed) {
+				return;
+			}
 			CDONet4jSession session;
 			try {
 				session = remote().openNet4jSession();

@@ -63,7 +63,7 @@ options.put(EDocumentRecoveryHandler.OPTION_RECOVERY_HANDLER,
         (EDocumentRecoveryHandler) (question, time) -> EDocumentRecoveryHandler.Decision.RESTORE);
 ```
 
-The engine writes the changes there within about two seconds, and deletes them after Save, Rollback or Close. When the document is opened again after a crash, Open asks with EDOC-408 whether to restore or discard them. Restored changes are uncommitted, as before; where another user changed the same element meanwhile, it is in conflict. Only the same user is asked, for the same branch.
+The engine writes the changes there within about two seconds, and deletes them after Save, Rollback or Close. When the document is opened again after a crash, Open asks with EDOC-409 whether to restore or discard them. Restored changes are uncommitted, as before; where another user changed the same element meanwhile, it is in conflict. Only the same user is asked, for the same branch.
 
 Generated editors do all this by themselves, with a folder in the workspace. The files hold model content and aren't encrypted; see [Configure the engines](../operate/configuration.md#unsaved-edits) to move them or turn them off.
 
@@ -94,6 +94,26 @@ These are reached from the document, and each returns null where it doesn't appl
 - **Server queries (ON-05).** `getQueries()` returns an `EDocumentQueries`, whose `query(expression, context, parameters, monitor)` runs an OCL expression on the server and loads only the matching elements. A server without CDO's OCL query handler, or an expression it can't evaluate, fails with EDOC-306.
 
 Element states (SH-08) follow CDO's: `NEW`, `CHANGED`, `CONFLICT`, `NOT_LOADED` for a proxy not yet fetched, and `CLEAN`. When CDO reports a lock taken or released, listeners hear `locksChanged`; other users' commits arrive between `updating` and `updated` (SPI-11). See [Sharing and conflicts](sharing-and-conflicts.md).
+
+## What a repository offers
+
+History, branches and offline work need a repository set up for them. `CdoDocument.getRepository()` tells what an open document's repository offers, so an application can say why something is missing (ON-11):
+
+```java
+CdoRepository repository = document.getRepository();
+if (!repository.offers(CdoRepository.Offer.HISTORY)) {
+	// {supportingAudits=true}: what the server's administrator has to set
+	Map<String, String> settings = repository.getMissingSettings(CdoRepository.Offer.HISTORY);
+}
+```
+
+It returns null for an offline document, whose local copy doesn't know. `CdoDocumentEngine.getRepository(uri, options, monitor)` asks the server, for the address of a repository or of anything in it. For `OFFLINE`, your application needs the offline fragment as well.
+
+## Feature maps
+
+CDO can't store feature maps, which some models use for a list that mixes several features, often because they come from an XML Schema. New and Save On... refuse a model with one before anything is sent, and Save refuses an added element with one ([EDOC-408](../reference/errors.md#edoc-408)). The error names the feature. An empty feature map is refused too, but a class nobody uses in the document doesn't matter, and neither does a transient or derived feature map.
+
+Use one ordinary list of a common supertype instead. A reading list with a feature map over `books` and `recordings` becomes a list of `Work`, which both extend. It keeps one order, as the feature map did.
 
 ## Attachments
 
@@ -146,7 +166,8 @@ The editor tab shows the CDO engine icon with the Locked by you, Locked by someo
 | [EDOC-107](../reference/errors.md#edoc-107) | Creating a branch whose name is taken |
 | [EDOC-109](../reference/errors.md#edoc-109) | Offline mode without the fragment, or on a repository not set up for it |
 | [EDOC-306](../reference/errors.md#edoc-306) | A server query failed |
-| [EDOC-408](../reference/errors.md#edoc-408) | Open found unsaved edits that a crash left |
+| [EDOC-408](../reference/errors.md#edoc-408) | The model has a [feature map](#feature-maps) |
+| [EDOC-409](../reference/errors.md#edoc-409) | Open found unsaved edits that a crash left |
 | [EDOC-501](../reference/errors.md#edoc-501) | The server refused the sign-in, or none was given |
 | [EDOC-601](../reference/errors.md#edoc-601) | The server can't be reached |
 | [EDOC-602](../reference/errors.md#edoc-602) | The connection dropped; the document keeps its changes |

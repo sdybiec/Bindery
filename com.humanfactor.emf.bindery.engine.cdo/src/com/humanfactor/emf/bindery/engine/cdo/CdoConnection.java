@@ -349,7 +349,7 @@ final class CdoConnection extends DelegatingSessionProtocol {
 		return !unanswered(transaction).isEmpty();
 	}
 
-	/** {@code commit} of an earlier program, which the server took, is {@code transaction}'s own (EDOC-408). */
+	/** {@code commit} of an earlier program, which the server took, is {@code transaction}'s own (EDOC-409). */
 	void keep(InternalCDOTransaction transaction, CdoSentCommit commit) {
 		synchronized (unanswered) {
 			unanswered.put(transaction, new ArrayList<>(List.of(commit)));

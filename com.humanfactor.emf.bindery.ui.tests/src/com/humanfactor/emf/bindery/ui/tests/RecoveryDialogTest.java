@@ -37,7 +37,7 @@ import com.humanfactor.emf.bindery.ui.dialogs.EDocumentDialogs;
 import com.humanfactor.emf.bindery.ui.internal.RecoveryFolder;
 import com.humanfactor.emf.bindery.ui.internal.WorkbenchActions;
 
-/** Edits left by a crash (EDOC-408) in the workbench: the question, and where they are kept. */
+/** Edits left by a crash (EDOC-409) in the workbench: the question, and where they are kept. */
 class RecoveryDialogTest {
 
 	private static final String TITLE = "Unsaved edits found";
@@ -69,7 +69,7 @@ class RecoveryDialogTest {
 	}
 
 	@Test
-	void edoc408_restoresDiscardsOrCancels() {
+	void edoc409_restoresDiscardsOrCancels() {
 		driver.press(TITLE, "Restore Edits");
 		assertEquals(Decision.RESTORE, ask());
 		driver.press(TITLE, "Discard Edits");
@@ -79,13 +79,13 @@ class RecoveryDialogTest {
 	}
 
 	@Test
-	void edoc408_closingTheDialogCancels() {
+	void edoc409_closingTheDialogCancels() {
 		driver.when(TITLE, Shell::close);
 		assertEquals(Decision.CANCEL, ask());
 	}
 
 	@Test
-	void edoc408_theWorkbenchKeepsEditsInTheWorkspace() {
+	void edoc409_theWorkbenchKeepsEditsInTheWorkspace() {
 		Map<String, ?> options = WorkbenchActions.options(() -> parent);
 
 		File folder = (File) options.get(EDocument.OPTION_RECOVERY_FOLDER);
@@ -95,7 +95,7 @@ class RecoveryDialogTest {
 	}
 
 	@Test
-	void edoc408_aProductCanChooseTheFolderOrNone() {
+	void edoc409_aProductCanChooseTheFolderOrNone() {
 		File other = new File("other").getAbsoluteFile();
 		defaults.put(RecoveryFolder.FOLDER, other.getPath());
 		assertEquals(other, WorkbenchActions.options(() -> parent).get(EDocument.OPTION_RECOVERY_FOLDER));
@@ -105,7 +105,7 @@ class RecoveryDialogTest {
 	}
 
 	@Test
-	void edoc408_anEditorCanChooseTheFolderOrNone() {
+	void edoc409_anEditorCanChooseTheFolderOrNone() {
 		Map<String, Object> options = new HashMap<>();
 		options.put(EDocument.OPTION_RECOVERY_FOLDER, null);
 

@@ -20,7 +20,7 @@ import org.osgi.framework.FrameworkUtil;
 import com.humanfactor.emf.bindery.core.EDocument;
 
 /**
- * Where the workbench keeps edits that aren't saved yet, for after a crash (EDOC-408): in the workspace's metadata,
+ * Where the workbench keeps edits that aren't saved yet, for after a crash (EDOC-409): in the workspace's metadata,
  * unless the product's preferences or the editor's options say otherwise.
  */
 public final class RecoveryFolder {

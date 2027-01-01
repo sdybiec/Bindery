@@ -312,9 +312,9 @@ class CdoUpgradingTest {
 		assertEquals(1, upgrader.upgrades);
 	}
 
-	/** An upgrade that wasn't saved before a crash comes back with the edits made since (EDOC-408). */
+	/** An upgrade that wasn't saved before a crash comes back with the edits made since (EDOC-409). */
 	@Test
-	void edoc408_anUnsavedUpgradeIsRestoredWithoutUpgradingAgain(@TempDir Path temp) throws Exception {
+	void edoc409_anUnsavedUpgradeIsRestoredWithoutUpgradingAgain(@TempDir Path temp) throws Exception {
 		URI uri = writeOld("Orders.tracker", "One", "Two");
 		List<EDocumentDiagnostic> asked = new ArrayList<>();
 		Map<String, Object> options = new HashMap<>(answering(Decision.CONTINUE, asked));

@@ -34,6 +34,9 @@ Offline mode needs object IDs made on the client because the local copy creates 
 and it needs audits and branches because it compares itself with the server's history. Online mode works with
 either setup. Set these properties when you create the repository.
 
+An application can find out what a repository offers, and which of these settings it lacks, with
+[`CdoDocumentEngine.getRepository`](../guides/cdo.md#what-a-repository-offers) (ON-11).
+
 ## What Bindery stores in a repository
 
 - **Documents** are CDO resources at the path their address names.

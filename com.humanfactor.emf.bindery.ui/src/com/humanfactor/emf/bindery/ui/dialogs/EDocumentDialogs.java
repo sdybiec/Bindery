@@ -104,7 +104,7 @@ public final class EDocumentDialogs {
 	}
 
 	/**
-	 * @return a recovery handler (EDOC-408) that asks with the buttons Restore Edits, Discard Edits and Cancel. It may
+	 * @return a recovery handler (EDOC-409) that asks with the buttons Restore Edits, Discard Edits and Cancel. It may
 	 *         be called from any thread: it asks on the display's thread.
 	 */
 	public static EDocumentRecoveryHandler recoveryHandler(Supplier<Shell> shell) {

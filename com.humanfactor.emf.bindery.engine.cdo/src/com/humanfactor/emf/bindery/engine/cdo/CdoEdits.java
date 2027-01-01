@@ -44,8 +44,6 @@ import org.eclipse.emf.cdo.spi.common.revision.CDORevisionUnchunker;
 import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevision;
 import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevisionDelta;
 import org.eclipse.emf.ecore.EPackage;
-import org.eclipse.emf.ecore.EReference;
-import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.internal.cdo.view.AbstractCDOView;
 import org.eclipse.emf.internal.cdo.view.CDOStateMachine;
 import org.eclipse.emf.spi.cdo.InternalCDOObject;
@@ -55,7 +53,7 @@ import org.eclipse.net4j.util.io.ExtendedDataInput;
 import org.eclipse.net4j.util.io.ExtendedDataOutput;
 
 /**
- * The uncommitted edits of a transaction, as a recovery file holds them (EDOC-408; 02-engines.md, CDO engine, Recovery
+ * The uncommitted edits of a transaction, as a recovery file holds them (EDOC-409; 02-engines.md, CDO engine, Recovery
  * files): each element added, each changed one with the revision it was changed from, and that revision of each removed
  * one. With those, {@link #restore} puts a new transaction into the state the old one was in.
  * <p>
@@ -148,8 +146,6 @@ final class CdoEdits {
 		removed.forEach(each -> bases.put(each.getID(), each));
 		Map<CDOID, CDORevision> heads = heads(transaction, new ArrayList<>(bases.keySet()));
 
-		Set<CDOID> gone = new HashSet<>();
-		removed.forEach(each -> gone.add(each.getID()));
 		Map<CDOID, InternalCDOObject> objects = new HashMap<>();
 		List<InternalCDOObject> behind = new ArrayList<>();
 		for (InternalCDORevision base : bases.values()) {
@@ -172,9 +168,6 @@ final class CdoEdits {
 		for (InternalCDORevision base : removed) {
 			InternalCDOObject object = objects.get(base.getID());
 			transaction.getCleanRevisions().put(object, base);
-			// CDO detaches what an element contains along with it, but the user may have moved that elsewhere before.
-			object.cdoInternalSetRevision(withoutOthers(base, gone));
-			object.cdoInternalSetState(CDOState.CLEAN);
 			detached.add(base);
 		}
 		List<CDORevisionKey> changes = new ArrayList<>();
@@ -267,29 +260,6 @@ final class CdoEdits {
 		for (int i = 0; i < last; i++) {
 			transaction.createIDForNewObject(null);
 		}
-	}
-
-	/** @return a copy of {@code revision} that contains only the elements in {@code ids} */
-	private static InternalCDORevision withoutOthers(InternalCDORevision revision, Set<CDOID> ids) {
-		InternalCDORevision copy = revision.copy();
-		for (EStructuralFeature feature : copy.getClassInfo().getAllPersistentFeatures()) {
-			if (!(feature instanceof EReference reference) || !reference.isContainment()) {
-				continue;
-			}
-			if (feature.isMany()) {
-				List<?> list = copy.getListOrNull(feature);
-				if (list != null) {
-					for (int i = list.size() - 1; i >= 0; i--) {
-						if (!ids.contains(list.get(i))) {
-							list.remove(i);
-						}
-					}
-				}
-			} else if (copy.getValue(feature) instanceof CDOID id && !ids.contains(id)) {
-				copy.setValue(feature, null);
-			}
-		}
-		return copy;
 	}
 
 	// --- Reading and writing ---

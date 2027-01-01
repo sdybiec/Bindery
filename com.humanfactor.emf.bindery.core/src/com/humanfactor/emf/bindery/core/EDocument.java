@@ -83,7 +83,7 @@ public interface EDocument {
 
 	/**
 	 * New and Open option, a {@link java.io.File}: the folder in which an engine whose Save sends the changes to a
-	 * server keeps those not saved yet, to restore them after a crash (EDOC-408, {@link EDocumentRecoveryHandler}). The
+	 * server keeps those not saved yet, to restore them after a crash (EDOC-409, {@link EDocumentRecoveryHandler}). The
 	 * files hold model content and aren't encrypted. Without it, or with another value, none are kept. Only CDO
 	 * documents in online mode use it: other engines keep changes where they are.
 	 */

@@ -1,6 +1,6 @@
 # Error catalog (SPI-07)
 
-Every engine reports persistence failures with the 54 codes below, so applications handle the same situation the same way on any engine. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
+Every engine reports persistence failures with the 55 codes below, so applications handle the same situation the same way on any engine. [errors.json](errors.json) holds the same entries in machine-readable form; change both in the same commit.
 
 ## Rules for every error
 
@@ -64,7 +64,8 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-405 | Invalid model | Error | All | {uri} has {count} validation {count:error/errors} and was not saved. | Fix the errors, then save |
 | EDOC-406 | Content not removed | Error | FS | {count} unused {count:attachment/attachments} of {uri} could not be removed. | Retry |
 | EDOC-407 | Other unsaved changes | Warning | EMFStore | {documents} {count:has/have} unsaved changes that must be {action} too. | Agree, or cancel |
-| EDOC-408 | Unsaved edits found | Warning | CDO | {uri} has edits from {time} that were never saved. | Restore them, discard them, or cancel |
+| EDOC-408 | Model not supported | Error | CDO | {uri} can't be stored on {engine}, which doesn't support the feature map {feature}. | Choose another engine, or replace the feature map in the metamodel |
+| EDOC-409 | Unsaved edits found | Warning | CDO | {uri} has edits from {time} that were never saved. | Restore them, discard them, or cancel |
 
 ## Access (5xx)
 
@@ -110,7 +111,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 
 Save On... (SPI-09) asks EDOC-801 for each feature the document holds that its copy leaves behind. So far that is the version history of a shared Vellum or EMFStore document and of a CDO document, which stays with the original whichever engine the copy goes to: "XMI can't keep the version history of Orders."
 
-EDOC-408 is asked by Open when a program ended without closing the document. An `EDocumentRecoveryHandler` can answer it with Restore, Discard or Cancel; where a warning handler answers it, Continue restores the edits (02-engines.md, CDO engine, Recovery files).
+EDOC-409 is asked by Open when a program ended without closing the document. An `EDocumentRecoveryHandler` can answer it with Restore, Discard or Cancel; where a warning handler answers it, Continue restores the edits (02-engines.md, CDO engine, Recovery files).
 
 EDOC-804 (DIR-05) is asked by every action that stores a document on a shared engine, not only by Save On.... `{target}` is the CDO repository's name, or "its project" on Vellum and EMFStore. An `EDocumentLinkHandler` can answer it with more than Continue or Cancel (02-engines.md, Linked documents).
 

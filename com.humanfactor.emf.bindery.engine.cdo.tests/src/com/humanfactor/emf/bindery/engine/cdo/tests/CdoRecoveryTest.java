@@ -68,7 +68,7 @@ import com.humanfactor.emf.bindery.core.tests.contract.board.BoardFactory;
 import com.humanfactor.emf.bindery.core.tests.contract.board.Task;
 import com.humanfactor.emf.bindery.engine.cdo.CdoDocumentEngine;
 
-/** Unsaved edits that outlast a crash (EDOC-408), as 02-engines.md, CDO engine, Recovery files, has it. */
+/** Unsaved edits that outlast a crash (EDOC-409), as 02-engines.md, CDO engine, Recovery files, has it. */
 @Timeout(90)
 class CdoRecoveryTest {
 
@@ -250,7 +250,7 @@ class CdoRecoveryTest {
 	}
 
 	@Test
-	void edoc408_editsAreRestoredAfterACrash() throws Exception {
+	void edoc409_editsAreRestoredAfterACrash() throws Exception {
 		editAll();
 		awaitWritten();
 		Instant before = Instant.now();
@@ -273,7 +273,7 @@ class CdoRecoveryTest {
 	}
 
 	@Test
-	void edoc408_restoredEditsSurviveTheNextCrash() throws Exception {
+	void edoc409_restoredEditsSurviveTheNextCrash() throws Exception {
 		editAll();
 		awaitWritten();
 		reopen(crash());
@@ -289,7 +289,7 @@ class CdoRecoveryTest {
 	}
 
 	@Test
-	void edoc408_discardDeletesThem() throws Exception {
+	void edoc409_discardDeletesThem() throws Exception {
 		editAll();
 		awaitWritten();
 		Path left = crash();
@@ -303,7 +303,7 @@ class CdoRecoveryTest {
 	}
 
 	@Test
-	void edoc408_cancelOpensNothingAndKeepsThem() throws Exception {
+	void edoc409_cancelOpensNothingAndKeepsThem() throws Exception {
 		editAll();
 		awaitWritten();
 		Path left = crash();
@@ -319,7 +319,7 @@ class CdoRecoveryTest {
 	}
 
 	@Test
-	void edoc408_withoutAHandlerOpenFails_andContinueRestores() throws Exception {
+	void edoc409_withoutAHandlerOpenFails_andContinueRestores() throws Exception {
 		editAll();
 		awaitWritten();
 		Path left = crash();
@@ -335,7 +335,7 @@ class CdoRecoveryTest {
 	}
 
 	@Test
-	void edoc408_onlyTheSameUserIsAsked() throws Exception {
+	void edoc409_onlyTheSameUserIsAsked() throws Exception {
 		editAll();
 		awaitWritten();
 		Path left = crash();
@@ -348,7 +348,7 @@ class CdoRecoveryTest {
 	}
 
 	@Test
-	void edoc408_aReadOnlyDocumentDoesNotAsk() throws Exception {
+	void edoc409_aReadOnlyDocumentDoesNotAsk() throws Exception {
 		editAll();
 		awaitWritten();
 		Path left = crash();
@@ -362,7 +362,7 @@ class CdoRecoveryTest {
 	}
 
 	@Test
-	void edoc408_editsOfAnOpenDocumentAreNotOffered() throws Exception {
+	void edoc409_editsOfAnOpenDocumentAreNotOffered() throws Exception {
 		editAll();
 		awaitWritten();
 
@@ -375,7 +375,7 @@ class CdoRecoveryTest {
 	}
 
 	@Test
-	void edoc408_theFileGoesWithSaveRollbackUndoAndClose() throws Exception {
+	void edoc409_theFileGoesWithSaveRollbackUndoAndClose() throws Exception {
 		editAll();
 		awaitWritten();
 		doc.save(null, null);
@@ -391,6 +391,13 @@ class CdoRecoveryTest {
 		doc.getEditingDomain().getCommandStack().undo();
 		await(() -> files(folder).isEmpty(), "undone: there is nothing to restore");
 
+		EObject one = issue(0);
+		edit(() -> Tracker.issues(doc.getRoot()).add(2, Tracker.issues(doc.getRoot()).remove(0)));
+		awaitWritten();
+		edit(() -> Tracker.issues(doc.getRoot()).add(0, Tracker.issues(doc.getRoot()).remove(2)));
+		assertEquals(one, issue(0));
+		await(() -> files(folder).isEmpty(), "moved back: there is nothing to restore");
+
 		edit(() -> issue(0).eSet(Tracker.TITLE, "Uno."));
 		awaitWritten();
 		doc.close(UnsavedChanges.DISCARD, null, null);
@@ -400,7 +407,7 @@ class CdoRecoveryTest {
 	}
 
 	@Test
-	void edoc408_aRefusedSaveKeepsTheFile() throws Exception {
+	void edoc409_aRefusedSaveKeepsTheFile() throws Exception {
 		edit(() -> issue(0).eSet(Tracker.TITLE, "Uno"));
 		awaitWritten();
 		ann(theirs -> Tracker.issues(theirs.getRoot()).get(0).eSet(Tracker.TITLE, "Eins"));
@@ -521,7 +528,7 @@ class CdoRecoveryTest {
 
 	/** Two programs crashed with the document open: Open asks about the later edits first. */
 	@Test
-	void edoc408_severalLeftoversAreAskedLatestFirst() throws Exception {
+	void edoc409_severalLeftoversAreAskedLatestFirst() throws Exception {
 		edit(() -> issue(0).eSet(Tracker.TITLE, "Uno"));
 		await(() -> holds(folder, "Uno"), "the edits are written");
 		Path left = crash();
@@ -593,7 +600,7 @@ class CdoRecoveryTest {
 
 	/** Generated classes that aren't CDO's own keep their values in the objects, not in CDO's revisions. */
 	@Test
-	void edoc408_plainEmfClasses() throws Exception {
+	void edoc409_plainEmfClasses() throws Exception {
 		doc.close(UnsavedChanges.DISCARD, null, null);
 		Board board = BoardFactory.eINSTANCE.createBoard();
 		for (String title : List.of("One", "Two", "Three")) {
@@ -628,9 +635,9 @@ class CdoRecoveryTest {
 
 	@ParameterizedTest
 	@ValueSource(booleans = { false, true })
-	void edoc408_anElementMovedOutOfADeletedOneIsKept(boolean conflict) throws Exception {
+	void edoc409_anElementMovedOutOfADeletedOneIsKept(boolean conflict) throws Exception {
 		doc.close(UnsavedChanges.DISCARD, null, null);
-		doc = engine.create(server.uri("repo/Nested.tree"), Tree.node("root", Tree.node("old", Tree.node("leaf")),
+		doc = engine.create(server.uri("repo/Nested.tree"), Tree.node("root", Tree.node("old", Tree.node("leaf", Tree.node("sub"))),
 				Tree.node("new")), options("sam", folder), null);
 		edit(() -> {
 			List<EObject> top = Tree.children(doc.getRoot());
@@ -646,22 +653,20 @@ class CdoRecoveryTest {
 
 		reopen(left);
 
-		assertEquals("root(new(leaf))", Tree.text(doc.getRoot()));
+		assertEquals("root(new(leaf(sub)))", Tree.text(doc.getRoot()));
 		if (conflict) {
 			doc.getConflicts().resolve(Map.of(doc.getRoot(), EDocumentConflict.Resolution.KEEP_MINE), null);
-			assertEquals("root(new(leaf),Ann's)", Tree.text(doc.getRoot()));
-			doc.save(null, null);
-			return;
+			assertEquals("root(new(leaf(sub)),Ann's)", Tree.text(doc.getRoot()));
 		}
 		doc.save(null, null);
 		EDocument theirs = newEngine().open(doc.getURI(), options("ann", null), null);
-		assertEquals("root(new(leaf))", Tree.text(theirs.getRoot()));
+		assertEquals("root(new(leaf(sub))" + (conflict ? ",Ann's)" : ")"), Tree.text(theirs.getRoot()));
 	}
 
 	/** A model whose elements nest. */
-	private static final class Tree {
+	static final class Tree {
 		private static final EClass NODE = EcoreFactory.eINSTANCE.createEClass();
-		private static final EAttribute NAME = EcoreFactory.eINSTANCE.createEAttribute();
+		static final EAttribute NAME = EcoreFactory.eINSTANCE.createEAttribute();
 		private static final EReference CHILDREN = EcoreFactory.eINSTANCE.createEReference();
 
 		static {
@@ -849,7 +854,7 @@ class CdoRecoveryTest {
 	}
 
 	@Test
-	void edoc408_theEngineShutDownWithAnOpenDocument() throws Exception {
+	void edoc409_theEngineShutDownWithAnOpenDocument() throws Exception {
 		editAll();
 		engine.dispose();
 
@@ -859,7 +864,7 @@ class CdoRecoveryTest {
 	}
 
 	@Test
-	void edoc408_noFolderNoFile() throws Exception {
+	void edoc409_noFolderNoFile() throws Exception {
 		engine.dispose();
 		File[] before = temp.toFile().listFiles();
 		doc = newEngine().open(doc.getURI(), options("sam", null), null);
@@ -870,7 +875,7 @@ class CdoRecoveryTest {
 	}
 
 	@Test
-	void edoc408_aFolderThatCannotBeUsedStopsNothing() throws Exception {
+	void edoc409_aFolderThatCannotBeUsedStopsNothing() throws Exception {
 		engine.dispose();
 		Path file = Files.writeString(temp.resolve("file"), "not a folder");
 		doc = newEngine().open(doc.getURI(), options("sam", file), null);
@@ -882,7 +887,7 @@ class CdoRecoveryTest {
 	}
 
 	@Test
-	void edoc408_onlyTheUserCanReadTheFolder() throws Exception {
+	void edoc409_onlyTheUserCanReadTheFolder() throws Exception {
 		editAll();
 		awaitWritten();
 		FileStore store = Files.getFileStore(folder);

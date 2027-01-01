@@ -60,7 +60,7 @@ Open a CDO resource in a server transaction. Each open document has its own tran
 - **Rollback:** Discards the entire uncommitted transaction after confirmation. The editor cannot undo it.
 - **Locks, queries and history:** Applications can expose explicit element write locks, server-side OCL queries, and audit and branch features where the repository supports them (ON-05, ON-06, ON-10). Locks are not taken automatically; Save, Rollback and Close release them.
 - **Lost connection:** The editor tab shows the Disconnected overlay and the status line says so. Loaded objects and existing changes remain in the transaction, and Bindery connects again by itself. Save once it is back, or Save On... to XMI if the model is reachable; a disconnected save to CDO fails (EDOC-602).
-- **Crash:** If Eclipse ends without closing the document, opening it again asks whether to restore the unsaved edits or discard them (EDOC-408). Restored edits are still unsaved; review them, then Save. Edits from the last seconds before the crash can be missing.
+- **Crash:** If Eclipse ends without closing the document, opening it again asks whether to restore the unsaved edits or discard them (EDOC-409). Restored edits are still unsaved; review them, then Save. Edits from the last seconds before the crash can be missing.
 
 ### Offline CDO: local repository copy
 

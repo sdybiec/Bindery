@@ -14,9 +14,9 @@ import java.util.Map;
 
 /**
  * Decides what happens to edits of a document that were never saved, because the program ended without closing it
- * (EDOC-408). The caller passes one with {@link #OPTION_RECOVERY_HANDLER} to Open, along with
- * {@link EDocument#OPTION_RECOVERY_FOLDER}. Without one, the {@link EDocumentWarningHandler} gets EDOC-408, where
- * Continue means {@link Decision#RESTORE}; without either, Open fails with EDOC-408 and the edits stay where they are.
+ * (EDOC-409). The caller passes one with {@link #OPTION_RECOVERY_HANDLER} to Open, along with
+ * {@link EDocument#OPTION_RECOVERY_FOLDER}. Without one, the {@link EDocumentWarningHandler} gets EDOC-409, where
+ * Continue means {@link Decision#RESTORE}; without either, Open fails with EDOC-409 and the edits stay where they are.
  * <p>
  * The engine calls the handler on the thread running Open. A handler that shows a dialog must switch to the UI thread
  * itself.
@@ -27,18 +27,18 @@ public interface EDocumentRecoveryHandler {
 	/** Option key: the handler to ask. */
 	String OPTION_RECOVERY_HANDLER = "com.humanfactor.emf.bindery.core.recoveryHandler";
 
-	/** The answer to EDOC-408. */
+	/** The answer to EDOC-409. */
 	enum Decision {
 		/** Open the document with the edits as unsaved changes. */
 		RESTORE,
 		/** Delete the edits, and open the document as it was last saved. */
 		DISCARD,
-		/** Open nothing and keep the edits; Open fails with EDOC-408. */
+		/** Open nothing and keep the edits; Open fails with EDOC-409. */
 		CANCEL
 	}
 
 	/**
-	 * @param question EDOC-408, ready to show the user
+	 * @param question EDOC-409, ready to show the user
 	 * @param time     when the edits were last kept
 	 * @return the decision
 	 */

@@ -97,7 +97,7 @@ final class CdoSentCommit {
 		packages = List.copyOf(context.getNewPackageUnits());
 	}
 
-	/** A commit that a recovery file tells of (EDOC-408): the elements as they were sent. */
+	/** A commit that a recovery file tells of (EDOC-409): the elements as they were sent. */
 	CdoSentCommit(InternalCDOTransaction transaction, Map<CDOID, InternalCDORevision> added,
 			Map<CDOID, InternalCDORevision> changed, Set<CDOID> detached) {
 		this.transaction = transaction;

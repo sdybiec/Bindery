@@ -49,7 +49,7 @@ final class CdoAttachments extends EDocumentAttachments {
 	private final CdoDocumentEngine engine;
 	/** Content created since the last Save, one file per digest; {@code null} until there is some. */
 	private Path pending;
-	/** Whether {@link #pending} goes with the document; otherwise it is the recovery file's (EDOC-408). */
+	/** Whether {@link #pending} goes with the document; otherwise it is the recovery file's (EDOC-409). */
 	private boolean temporary;
 	/** The digests the last commit stored, whose pending copies it drops. */
 	private final Set<String> storing = new HashSet<>();
@@ -235,7 +235,7 @@ final class CdoAttachments extends EDocumentAttachments {
 		return pending;
 	}
 
-	/** The content of restored edits is in {@code folder} (EDOC-408). */
+	/** The content of restored edits is in {@code folder} (EDOC-409). */
 	void restored(Path folder) {
 		pending = folder;
 		temporary = false;

@@ -212,7 +212,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	/** An offline document's actions beyond NOSSC and its state against the server, else {@code null}. */
 	private final CdoOffline.Document offline;
 	private boolean copyReleased;
-	/** Keeps the uncommitted edits in a file (EDOC-408), or {@code null}. */
+	/** Keeps the uncommitted edits in a file (EDOC-409), or {@code null}. */
 	private CdoRecovery recovery;
 	private volatile boolean merged;
 
@@ -304,7 +304,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			others.remove(resource);
 			resource.getContents().clear();
 			resource.getContents().add(copy.root());
-			for (CDOResourceNode added : CdoProject.add(copy.added(), transaction)) {
+			for (CDOResourceNode added : addLinked(copy.added(), transaction)) {
 				if (added instanceof Resource other) {
 					others.add(other);
 				}
@@ -319,6 +319,15 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			attachments.setSource(null);
 		}
 		open = true;
+	}
+
+	/** Adds documents this one links to (DIR-05), unless CDO can't store one (EDOC-408). */
+	private List<CDOResourceNode> addLinked(List<EDocumentLinks.Addition> added, CDOTransaction transaction)
+			throws EDocumentException {
+		for (EDocumentLinks.Addition each : added) {
+			CdoFeatureMaps.check(engine, each.target(), each.root());
+		}
+		return CdoProject.add(added, transaction);
 	}
 
 	/** The handlers given to New or Open, for a save that Resolve makes, which takes no options. */
@@ -377,7 +386,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		open = true;
 	}
 
-	// --- Recovery files (EDOC-408) ---
+	// --- Recovery files (EDOC-409) ---
 
 	/** Keeps the uncommitted edits in the folder of {@link #OPTION_RECOVERY_FOLDER}, if the document can have any. */
 	private void startRecovery() {
@@ -388,10 +397,10 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	}
 
 	/**
-	 * Asks about edits that a program left without saving or discarding them (EDOC-408).
+	 * Asks about edits that a program left without saving or discarding them (EDOC-409).
 	 *
 	 * @return whether the document has them now, upgraded if need be
-	 * @throws EDocumentException EDOC-408 if the user cancelled; EDOC-301 if they can't be restored; the file stays
+	 * @throws EDocumentException EDOC-409 if the user cancelled; EDOC-301 if they can't be restored; the file stays
 	 */
 	private boolean restoreEdits() throws EDocumentException {
 		if (recovery == null) {
@@ -721,7 +730,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		try {
 			if (links != null) {
 				links.apply();
-				added = CdoProject.add(links.getAdded(), transaction);
+				added = addLinked(links.getAdded(), transaction);
 				attachments.setSource(links.getContent());
 			}
 			commitTransaction(transaction, CdoDocumentEngine.monitor(monitor));
@@ -937,7 +946,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			CDOResource resource = other.getOrCreateResource(target.path());
 			resource.getContents().clear();
 			resource.getContents().add(copy.root() == getRoot() ? EcoreUtil.copy(getRoot()) : copy.root());
-			CdoProject.add(copy.added(), other);
+			addLinked(copy.added(), other);
 			attachments.setSource(copy.content());
 			commitTransaction(other, CdoDocumentEngine.monitor(monitor));
 			committed = other.getLastCommitTime();
@@ -1076,6 +1085,17 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	@Override
 	public EDocumentConflicts getConflicts() {
 		return offline == null ? conflicts : offline.conflicts();
+	}
+
+	/**
+	 * Tells what the document's repository offers, and which settings it lacks for the rest (ON-11), without asking the
+	 * server.
+	 *
+	 * @return the repository, or {@code null} for a closed document, and for an offline one, whose local copy doesn't
+	 *         say: {@link CdoDocumentEngine#getRepository} asks the server
+	 */
+	public CdoRepository getRepository() {
+		return open && offline == null ? CdoRepository.of(address, session.getRepositoryInfo()) : null;
 	}
 
 	/** History (ON-06), or null if the repository keeps none. */
@@ -1407,6 +1427,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	 * the binary resources this call added are taken out again, and the transaction keeps the model's changes.
 	 */
 	private void commitTransaction(CDOTransaction transaction, Monitor monitor) throws EDocumentException {
+		CdoFeatureMaps.check(engine, uri, transaction.getNewObjects().values().iterator());
 		// Only new and changed objects can hold values whose content the repository doesn't have yet; reading
 		// them all would load the whole model (ON-04).
 		EDocumentException locked;

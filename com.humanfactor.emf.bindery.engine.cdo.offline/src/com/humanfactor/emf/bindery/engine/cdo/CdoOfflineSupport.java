@@ -25,10 +25,10 @@ import java.util.Map;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.eclipse.emf.cdo.CDOObject;
-import org.eclipse.emf.cdo.common.CDOCommonRepository.IDGenerationLocation;
 import org.eclipse.emf.cdo.common.CDOCommonSession.Options.PassiveUpdateMode;
 import org.eclipse.emf.cdo.common.branch.CDOBranch;
 import org.eclipse.emf.cdo.common.commit.CDOChangeSetData;
@@ -327,10 +327,9 @@ final class CdoOfflineSupport implements CdoOffline {
 				onServer(() -> {
 					CDONet4jSession session = remote().openNet4jSession();
 					try {
-						var info = session.getRepositoryInfo();
-						if (info.getIDGenerationLocation() != IDGenerationLocation.CLIENT || !info.isSupportingAudits()
-								|| !info.isSupportingBranches()) {
-							throw new NotSetUp(address.repository());
+						CdoRepository repository = CdoRepository.of(address, session.getRepositoryInfo());
+						if (!repository.offers(CdoRepository.Offer.OFFLINE)) {
+							throw new NotSetUp(repository);
 						}
 					} finally {
 						LifecycleUtil.deactivate(session);
@@ -519,10 +518,10 @@ final class CdoOfflineSupport implements CdoOffline {
 	private static final class NotSetUp extends RuntimeException {
 		private static final long serialVersionUID = 1L;
 
-		NotSetUp(String repository) {
-			super("The repository " + repository
-					+ " must make object IDs on the client (idGenerationLocation CLIENT) and keep audits and branches"
-					+ " to be used offline");
+		NotSetUp(CdoRepository repository) {
+			super("To be used offline, the repository " + repository.uri() + " must have " + repository
+					.getMissingSettings(CdoRepository.Offer.OFFLINE).entrySet().stream()
+					.map(setting -> setting.getKey() + " set to " + setting.getValue()).collect(Collectors.joining(", ")));
 		}
 	}
 

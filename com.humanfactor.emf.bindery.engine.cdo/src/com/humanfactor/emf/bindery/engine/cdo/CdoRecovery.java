@@ -49,7 +49,7 @@ import org.eclipse.net4j.util.io.ExtendedDataInputStream;
 import org.eclipse.net4j.util.io.ExtendedDataOutputStream;
 
 /**
- * Keeps the uncommitted edits of one document in a file, so that they outlast a crash (EDOC-408; 02-engines.md, CDO
+ * Keeps the uncommitted edits of one document in a file, so that they outlast a crash (EDOC-409; 02-engines.md, CDO
  * engine, Recovery files).
  * <p>
  * Each document that has edits has a folder of its own, whose lock says that the document is open. A folder that nobody

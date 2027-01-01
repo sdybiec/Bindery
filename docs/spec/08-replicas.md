@@ -28,7 +28,7 @@ In this page a replica is always this copy in memory. It is not a second server 
 
 ## What the engines offer
 
-Checked against EMFStore 2.7.0 and Vellum 1.8.0, whose follower was written for this. Bindery uses EMFStore 2.14.0; its replicas need 2.10.0 or later. Since 2.8.0 its replicas can also keep a second copy of the model, so that readers and updates don't wait for each other, and since 2.9.0 an application can say which metamodel versions they accept.
+Checked against EMFStore 2.7.0 and Vellum 1.8.0, whose follower was written for this. Bindery uses EMFStore 2.15.0; its replicas need 2.10.0 or later. Since 2.8.0 its replicas can also keep a second copy of the model, so that readers and updates don't wait for each other, and since 2.9.0 an application can say which metamodel versions they accept.
 
 | | EMFStore | Vellum |
 | --- | --- | --- |

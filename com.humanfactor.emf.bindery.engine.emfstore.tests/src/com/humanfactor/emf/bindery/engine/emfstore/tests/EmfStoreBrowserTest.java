@@ -39,23 +39,35 @@ import com.humanfactor.emf.bindery.engine.emfstore.EmfStoreDocumentEngine;
 
 /**
  * WEB-08: the EMFStore engine for browsers, {@code web-emfstore/}, works on the projects of the desktop engine. The
- * desktop makes the projects, Node.js runs the browser engine's tests on them, and the desktop then opens what they
- * left.
+ * desktop makes the projects, Node.js or Chromium runs the browser engine's tests on them, and the desktop then opens
+ * what they left.
  */
 class EmfStoreBrowserTest {
 
-	private static final int PROJECTS = 20;
+	private static final int PROJECTS = 40;
 
 	@TempDir
 	private Path folder;
 
 	@Test
 	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "CI runs the browser packages' tests on Linux only")
-	void theBrowserAndTheDesktopWorkOnTheSameProjects() throws Exception {
+	void nodeAndTheDesktopWorkOnTheSameProjects() throws Exception {
+		workOnTheSameProjects("test:server", "node_modules/vitest", "npm ci");
+	}
+
+	/** A page differs from Node.js: the server has to allow its origin, and it can keep few connections open. */
+	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "CI runs the browser packages' tests on Linux only")
+	void chromiumAndTheDesktopWorkOnTheSameProjects() throws Exception {
+		workOnTheSameProjects("test:chromium", "node_modules/playwright",
+				"npm install --no-save playwright@1 and npx playwright install chromium");
+	}
+
+	private void workOnTheSameProjects(String script, String needed, String install) throws Exception {
 		Path tests = browserEngine();
-		if (!Files.isDirectory(tests.resolve("node_modules"))) {
-			assertTrue(System.getenv("CI") == null, "Run npm ci in web-emfstore before the build");
-			assumeTrue(false, "Run npm ci in web-emfstore for this test");
+		if (!Files.isDirectory(tests.resolve(needed))) {
+			assertTrue(System.getenv("CI") == null, "Run " + install + " in web-emfstore before the build");
+			assumeTrue(false, "Run " + install + " in web-emfstore for this test");
 		}
 		TestServer server = TestServer.start();
 		TestServer.deleteLocalCopies();
@@ -79,7 +91,7 @@ class EmfStoreBrowserTest {
 					{"url": "%s", "server": "localhost:%d", "user": "%s", "password": "%s", "model": "%s",
 					"projects": ["%s"], "old": "%s"}""".formatted(server.webUrl(), server.port(), TestServer.SUPER_USER,
 					TestServer.SUPER_PASSWORD, saveModel(), String.join("\", \"", projects), old.getURI().segment(0)));
-			run(tests, setup, server.certificate());
+			run(tests, script, setup, server.certificate());
 
 			old.getSynchronization().update(options(), null);
 			assertEquals(List.of("One"), titles(old));
@@ -122,9 +134,9 @@ class EmfStoreBrowserTest {
 		return file;
 	}
 
-	private void run(Path tests, Path setup, Path certificate) throws Exception {
+	private void run(Path tests, String script, Path setup, Path certificate) throws Exception {
 		Path output = folder.resolve("output.txt");
-		ProcessBuilder builder = new ProcessBuilder("npm", "run", "test:server").directory(tests.toFile())
+		ProcessBuilder builder = new ProcessBuilder("npm", "run", script).directory(tests.toFile())
 				.redirectErrorStream(true).redirectOutput(output.toFile());
 		builder.environment().put("BINDERY_EMFSTORE_SETUP", setup.toString());
 		builder.environment().put("NODE_EXTRA_CA_CERTS", certificate.toString());

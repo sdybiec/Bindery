@@ -131,9 +131,10 @@ jobs:
       # 47802 is in use". Windows starts at 49152.
       - name: Keep the demo servers' ports free
         if: runner.os == 'Linux'
-        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=47801-47803
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=47801-47804
       # EmfStoreBrowserTest runs the browser's EMFStore engine (web-emfstore/, 05-browser.md, EMFStore engine) on a
-      # server and the desktop's projects. Linux only, like the other browser checks.
+      # server and the desktop's projects, in Node.js and in Chromium. Linux only, like the other browser checks. Playwright
+      # isn't kept in the package, as for the showcase below.
       - name: Set up Node.js 22
         if: runner.os == 'Linux'
         uses: actions/setup-node@v4
@@ -145,6 +146,9 @@ jobs:
           npm ci --prefix web --no-audit --no-fund
           npm ci --prefix web-emfstore --no-audit --no-fund
           npm --prefix web-emfstore test
+          cd web-emfstore
+          npm install --no-save --no-audit --no-fund playwright@1
+          npx playwright install --with-deps chromium
       # The UI tests open dialogs (com.humanfactor.emf.bindery.ui.tests): on Linux they need a virtual display.
       - name: Build and test
         run: |

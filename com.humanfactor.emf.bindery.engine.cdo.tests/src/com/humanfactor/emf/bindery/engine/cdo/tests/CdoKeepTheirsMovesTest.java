@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.common.util.URI;
@@ -52,9 +53,9 @@ import com.humanfactor.emf.bindery.engine.cdo.tests.CdoRecoveryTest.Tree;
  */
 class CdoKeepTheirsMovesTest {
 
-	/** The random cases: the same ones every time. */
-	private static final int FIRST = 0;
-	private static final int COUNT = 60;
+	/** The random cases: the same ones every time, with those that have found a fault. */
+	private static final int[] SEEDS = IntStream
+			.concat(IntStream.range(0, 60), IntStream.of(128, 143, 187, 261, 323, 386, 486, 523, 551)).toArray();
 
 	@TempDir
 	Path folder;
@@ -237,7 +238,7 @@ class CdoKeepTheirsMovesTest {
 			keeper = mine;
 		}
 		List<String> failures = new ArrayList<>();
-		for (int seed = FIRST; seed < FIRST + COUNT; seed++) {
+		for (int seed : SEEDS) {
 			Random random = new Random(seed);
 			open("Random" + seed + ".tree",
 					Tree.node("r", Tree.node("a", Tree.node("b", Tree.node("c"))), Tree.node("d", Tree.node("e")),
@@ -276,12 +277,8 @@ class CdoKeepTheirsMovesTest {
 					continue;
 				}
 				story += " -> " + Tree.text(mine.getRoot());
-				Set<String> lost = new LinkedHashSet<>();
-				byMe.forEach((key, parent) -> {
-					if (byAnn.containsKey(key) && !parent.equals(before.get(key))) {
-						lost.add(key);
-					}
-				});
+				Set<String> lost = new LinkedHashSet<>(byMe.keySet()); // what both still have
+				lost.retainAll(byAnn.keySet());
 				lost.removeAll(nodes(mine.getRoot()).keySet());
 				assertEquals(Set.of(), lost, "lost");
 				finish(offline);
@@ -293,7 +290,7 @@ class CdoKeepTheirsMovesTest {
 			}
 		}
 		assertEquals("", String.join("\n", failures), () -> failures.size() + " failures");
-		assertTrue(conflicts > COUNT / 4, "only " + conflicts + " conflicts");
+		assertTrue(conflicts > SEEDS.length / 4, "only " + conflicts + " conflicts");
 	}
 
 	private static Map<String, String> parents(EObject root) {

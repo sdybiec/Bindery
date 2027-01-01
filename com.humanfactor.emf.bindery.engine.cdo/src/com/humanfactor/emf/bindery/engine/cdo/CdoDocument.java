@@ -1943,8 +1943,10 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 					transaction.options().setAutoReleaseLocksEnabled(release);
 				}
 				try {
+					takeNewest(internal, mine.deleted());
 					CdoResolution resolution = new CdoResolution(mine, theirs, origins::get,
-							id -> (InternalCDORevision) internal.getRevision(id));
+							id -> (InternalCDORevision) internal.getRevision(id),
+							(id, holder) -> before(internal, id, origins.get(holder), holder));
 					Map<CDOID, CDORevision> before = new HashMap<>();
 					List<CDORevisionKey> changed = new ArrayList<>();
 					resolution.changed().forEach((id, revision) -> {
@@ -1978,6 +1980,40 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			stack().flush();
 			changed();
 			findKeyConflicts();
+		}
+
+		/**
+		 * @return the element with {@code id} as it was before another user put it into {@code holder}; its newest
+		 *         revision if the repository keeps no history to tell; or null if the other user created it
+		 */
+		private static InternalCDORevision before(InternalCDOTransaction transaction, CDOID id,
+				InternalCDORevision origin, CDOID holder) {
+			InternalCDORevision newest = (InternalCDORevision) transaction.getRevision(id);
+			if (!transaction.getSession().getRepositoryInfo().isSupportingAudits()) {
+				return newest.getVersion() == CDOBranchVersion.FIRST_VERSION ? null : newest;
+			}
+			long time = origin == null ? CDOBranchPoint.UNSPECIFIED_DATE : origin.getRevised();
+			if (time == CDOBranchPoint.UNSPECIFIED_DATE) {
+				time = transaction.getRevision(holder).getTimeStamp() - 1;
+			}
+			CDOBranch branch = transaction.getBranch();
+			CDOBranchPoint base = branch.getBase();
+			CDOBranchPoint point = !branch.isMainBranch() && time < base.getTimeStamp() ? base : branch.getPoint(time);
+			return (InternalCDORevision) transaction.getSession().getRevisionManager().getRevision(id, point,
+					CDORevision.UNCHUNKED, CDORevision.DEPTH_NONE, true);
+		}
+
+		/** A rollback brings a deleted element back as it was when the user deleted it, not as the repository has it. */
+		private static void takeNewest(InternalCDOTransaction transaction, Collection<CDOID> ids) {
+			for (CDOID id : ids) {
+				InternalCDORevision newest = (InternalCDORevision) transaction.getRevision(id);
+				InternalCDOObject object = (InternalCDOObject) transaction.getObject(id, false);
+				if (object != null && newest != null && object.cdoState() == CDOState.CLEAN
+						&& object.cdoRevision() != newest) {
+					object.cdoInternalSetRevision(newest);
+					object.cdoInternalPostLoad();
+				}
+			}
 		}
 
 		private CdoResolution.Mine mine(InternalCDOTransaction transaction) {

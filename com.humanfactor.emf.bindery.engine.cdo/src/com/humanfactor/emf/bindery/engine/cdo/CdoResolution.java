@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import org.eclipse.emf.cdo.CDOObject;
@@ -45,6 +46,7 @@ import org.eclipse.emf.ecore.InternalEObject;
  * user moved it too and theirs is kept for it.
  * <li>If that place is gone, the element is where the other user has it. If the user deleted the element it was in there,
  * that one is back, without what else it contained.
+ * <li>An element that the other user moved into one that the user deleted is where the user has it.
  * <li>An element the user created is dropped if theirs is kept for the one it is in, or if that one is gone.
  * </ul>
  */
@@ -70,6 +72,9 @@ final class CdoResolution {
 	private final Set<CDOID> theirs;
 	private final Function<CDOID, InternalCDORevision> origin;
 	private final Function<CDOID, InternalCDORevision> server;
+	private final BiFunction<CDOID, CDOID, InternalCDORevision> before;
+	/** The elements the other user moved into ones that the user deleted, as they were before that. */
+	private final Map<CDOID, InternalCDORevision> movedByOther = new HashMap<>();
 
 	private final Map<CDOID, InternalCDORevision> servers = new HashMap<>();
 	/** The elements deleted by the user that stay deleted, and those of the server that the user's replace. */
@@ -85,13 +90,17 @@ final class CdoResolution {
 	 * @param theirs the elements that theirs is kept for
 	 * @param origin gives the revision that the user's changes to an element started from
 	 * @param server gives the server's revision of an element, or null if it has none
+	 * @param before gives, for an element that the server has in one that the user deleted, and for that one, the
+	 *               element's revision before the other user put it there, or null if the other user created it
 	 */
 	CdoResolution(Mine mine, Set<CDOID> theirs, Function<CDOID, InternalCDORevision> origin,
-			Function<CDOID, InternalCDORevision> server) {
+			Function<CDOID, InternalCDORevision> server,
+			BiFunction<CDOID, CDOID, InternalCDORevision> before) {
 		this.mine = mine;
 		this.theirs = theirs;
 		this.origin = origin;
 		this.server = server;
+		this.before = before;
 		deleted = new LinkedHashSet<>(mine.deleted());
 		resolve();
 	}
@@ -138,6 +147,9 @@ final class CdoResolution {
 				placed.add(id);
 			}
 		});
+		for (CDOID id : List.copyOf(deleted)) {
+			emptied(id);
+		}
 		for (CDOID id : placed) {
 			decide(id);
 		}
@@ -156,6 +168,38 @@ final class CdoResolution {
 			}
 		});
 		contain();
+	}
+
+	/**
+	 * The element with {@code id} stays deleted: what the other user created in it goes with it, and what the other user
+	 * moved into it needs another place.
+	 */
+	private void emptied(CDOID id) {
+		InternalCDORevision revision = server(id);
+		if (revision == null) {
+			return;
+		}
+		for (EStructuralFeature feature : revision.getClassInfo().getAllPersistentFeatures()) {
+			if (feature instanceof EReference reference && reference.isContainment()) {
+				for (Object each : values(revision, feature)) {
+					if (!(each instanceof CDOID child) || mine.deleted().contains(child)) {
+						continue;
+					}
+					if (mine.changed().containsKey(child)) {
+						placed.add(child);
+						continue;
+					}
+					InternalCDORevision from = before.apply(child, id);
+					if (from == null) {
+						deleted.add(child);
+						emptied(child);
+					} else {
+						movedByOther.put(child, from);
+						placed.add(child);
+					}
+				}
+			}
+		}
 	}
 
 	// --- Places ---
@@ -178,9 +222,10 @@ final class CdoResolution {
 				place = null;
 			}
 		} else {
-			place = place(mine.changed().get(id));
+			InternalCDORevision changed = mine.changed().get(id);
+			place = place(changed != null ? changed : movedByOther.get(id));
 			Place other = place(server(id));
-			if (theirs.contains(id) && !other.isSame(place(origin.apply(id))) || !isOpen(place, id, false)) {
+			if (theirs.contains(id) && (changed == null || !other.isSame(place(origin.apply(id)))) || !isOpen(place, id, false)) {
 				place = other;
 			}
 		}

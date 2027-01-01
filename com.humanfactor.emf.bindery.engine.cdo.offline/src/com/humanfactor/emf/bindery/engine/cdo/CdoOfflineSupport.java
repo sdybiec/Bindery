@@ -46,6 +46,7 @@ import org.eclipse.emf.cdo.common.revision.CDORevision;
 import org.eclipse.emf.cdo.common.revision.CDORevisionKey;
 import org.eclipse.emf.cdo.common.revision.CDORevisionProvider;
 import org.eclipse.emf.cdo.common.revision.CDORevisionUtil;
+import org.eclipse.emf.cdo.common.revision.delta.CDOContainerFeatureDelta;
 import org.eclipse.emf.cdo.common.revision.delta.CDOFeatureDelta;
 import org.eclipse.emf.cdo.common.revision.delta.CDORevisionDelta;
 import org.eclipse.emf.cdo.eresource.CDOResource;
@@ -818,13 +819,15 @@ final class CdoOfflineSupport implements CdoOffline {
 						accessor.rawDelete(id, -version, transaction.getBranch(), deletion[0].getEClass(),
 								new org.eclipse.net4j.util.om.monitor.Monitor());
 						((InternalCDORevision) transaction.getObject(id).cdoRevision()).setVersion(version - 1);
+						// Only this one: the commit tells the local session of a deletion only if the cache has the element.
+						repository.getRevisionManager().getCache().removeRevision(id,
+								transaction.getBranch().getVersion(version));
 					}
 				}
 				accessor.rawCommit(1, new org.eclipse.net4j.util.om.monitor.Monitor());
 			} finally {
 				StoreThreadLocal.release();
 			}
-			repository.getRevisionManager().getCache().clear();
 		}
 
 		@Override
@@ -992,7 +995,7 @@ final class CdoOfflineSupport implements CdoOffline {
 				return revision != null || added.containsKey(id) || theirsDeleted.contains(id) ? revision : base(id);
 			};
 			CdoResolution resolution = new CdoResolution(new CdoResolution.Mine(added, changed, deleted), keepingTheirs,
-					this::base, server);
+					this::base, server, (id, holder) -> theirsAdded.containsKey(id) ? null : base(id));
 
 			// The local copy has the user's changes: an element of theirs that stays as it is has to be named too.
 			Map<CDOID, InternalCDORevision> goals = new LinkedHashMap<>(theirsChanged);
@@ -1006,8 +1009,10 @@ final class CdoOfflineSupport implements CdoOffline {
 			gone.addAll(resolution.deleted());
 			gone.addAll(added.keySet());
 			List<CDOIDAndVersion> newObjects = new ArrayList<>();
+			List<CDORevisionKey> changes = new ArrayList<>();
 			for (InternalCDORevision each : resolution.added()) {
-				newObjects.add(each);
+				// The local copy has the element: CDO passes over a new one that is there already.
+				changes.add(each.compare(base(each.getID())));
 				gone.remove(each.getID());
 			}
 			Set<CDOID> again = new LinkedHashSet<>(theirsAdded.keySet());
@@ -1020,7 +1025,6 @@ final class CdoOfflineSupport implements CdoOffline {
 				}
 			}
 			goals.keySet().removeAll(gone);
-			List<CDORevisionKey> changes = new ArrayList<>();
 			goals.forEach((id, goal) -> changes.add(goal.compare(base(id))));
 			List<CDOIDAndVersion> detached = new ArrayList<>();
 			for (CDOID id : gone) {
@@ -1124,6 +1128,9 @@ final class CdoOfflineSupport implements CdoOffline {
 							List<EDocumentConflict.FeatureConflict> features = new ArrayList<>();
 							for (CDOFeatureDelta delta : both.getTargetDelta().getFeatureDeltas()) {
 								EStructuralFeature feature = delta.getFeature();
+								if (feature == CDOContainerFeatureDelta.CONTAINER_FEATURE) {
+									continue; // a move shows in the elements it was between
+								}
 								features.add(new EDocumentConflict.FeatureConflict(feature, value(element, feature),
 										theirs == null ? null : inView(view, value(theirs, feature))));
 							}

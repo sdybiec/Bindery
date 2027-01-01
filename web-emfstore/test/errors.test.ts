@@ -27,6 +27,9 @@ test("WEB-08: what the server answers has the desktop's codes", () => {
     [500, "EDOC-401"],
     [503, "EDOC-604"],
   ] as const;
+  for (const reason of ["Too many others commit. Try again.", "Others commit all the time. Try again."]) {
+    expect(failure(new ServerError(503, reason), uri, server, "write").code, reason).toBe("EDOC-707");
+  }
   for (const [status, code] of codes) {
     const cause = new ServerError(status, "The reason.");
     const made = failure(cause, uri, server, "write");

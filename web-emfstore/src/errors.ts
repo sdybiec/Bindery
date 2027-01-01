@@ -19,6 +19,9 @@ import {
 } from "@humanfactor/bindery-web";
 import { CopyInUseError, ModelChangedError, ServerError, UnknownModelError } from "emfstore-web-client";
 
+/** What the server says with status 503 when it isn't in maintenance, which has the operator's own words. */
+const OTHERS_COMMIT = ["Too many others commit. Try again", "Others commit all the time. Try again"];
+
 /** Asks before a model with attachments is stored without their content, which this engine doesn't have (EDOC-801). */
 export async function confirmWithoutAttachments(
   root: EObject,
@@ -76,6 +79,9 @@ export function failure(
       case 423:
         return as(EDocumentError.BUSY, {});
       case 503:
+        if (OTHERS_COMMIT.includes(detail)) {
+          return as(EDocumentError.BUSY, {});
+        }
         return as(EDocumentError.IN_MAINTENANCE, { detail });
     }
   }

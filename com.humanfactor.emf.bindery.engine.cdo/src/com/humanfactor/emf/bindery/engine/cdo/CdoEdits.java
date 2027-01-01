@@ -184,7 +184,7 @@ final class CdoEdits {
 			CDOID id = change.getID();
 			InternalCDOObject object = objects.get(id);
 			// CDO needs it to tell whether a later edit undoes the change, and for the conflicts' values.
-			transaction.getCleanRevisions().put(object, bases.get(id));
+			CdoDocument.registerCleanRevision(transaction, object, bases.get(id));
 			CDORevision head = heads.get(id);
 			if (settled.contains(id) || head != null && isSame(head, bases.get(id))) {
 				continue;

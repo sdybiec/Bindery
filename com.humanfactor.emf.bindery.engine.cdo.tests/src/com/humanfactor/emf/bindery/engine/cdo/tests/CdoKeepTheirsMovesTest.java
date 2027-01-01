@@ -396,7 +396,7 @@ class CdoKeepTheirsMovesTest {
 		assertTrue(conflicts > SEEDS.length / 4, "only " + conflicts + " conflicts");
 	}
 
-	/** Two branches go on, and are merged into each other by turns. */
+	/** Two branches go on, and are merged into each other by turns, or at the same time. */
 	@Test
 	void on06_noMovedElementIsLostWhenBranchesAreMergedAgainAndAgain() throws Exception {
 		List<String> failures = new ArrayList<>();
@@ -418,22 +418,29 @@ class CdoKeepTheirsMovesTest {
 					story += " mine " + Tree.text(mine.getRoot()) + " anns " + Tree.text(anns.getRoot());
 					mine.save(null, null);
 					anns.save(null, null);
-					EDocument into = round % 2 == 0 ? mine : anns;
 					Set<String> both = new LinkedHashSet<>(parents(mine.getRoot()).keySet());
 					both.retainAll(parents(anns.getRoot()).keySet());
-					into.getBranches().merge(into == mine ? branch : "MAIN", null);
-					Map<EObject, Resolution> choices = new HashMap<>();
-					for (EDocumentConflict each : into.getConflicts().getConflicts()) {
-						choices.put(each.element(),
-								random.nextBoolean() ? Resolution.KEEP_THEIRS : Resolution.KEEP_MINE);
+					// Sometimes each merges the other before either saves.
+					List<EDocument> merging = random.nextInt(4) == 0 ? List.of(mine, anns)
+							: List.of(round % 2 == 0 ? mine : anns);
+					for (EDocument into : merging) {
+						into.getBranches().merge(into == mine ? branch : "MAIN", null);
+						Map<EObject, Resolution> choices = new HashMap<>();
+						for (EDocumentConflict each : into.getConflicts().getConflicts()) {
+							choices.put(each.element(),
+									random.nextBoolean() ? Resolution.KEEP_THEIRS : Resolution.KEEP_MINE);
+						}
+						if (!choices.isEmpty()) {
+							into.getConflicts().resolve(choices, null);
+						}
+						story += " -> " + Tree.text(into.getRoot());
+						Set<String> lost = new LinkedHashSet<>(both);
+						lost.removeAll(nodes(into.getRoot()).keySet());
+						assertEquals(Set.of(), lost, "lost");
 					}
-					if (!choices.isEmpty()) {
-						into.getConflicts().resolve(choices, null);
+					for (EDocument into : merging) {
+						into.save(null, null);
 					}
-					story += " -> " + Tree.text(into.getRoot());
-					both.removeAll(nodes(into.getRoot()).keySet());
-					assertEquals(Set.of(), both, "lost");
-					into.save(null, null);
 				}
 				anns.getBranches().switchTo("MAIN", null);
 				finish(false);

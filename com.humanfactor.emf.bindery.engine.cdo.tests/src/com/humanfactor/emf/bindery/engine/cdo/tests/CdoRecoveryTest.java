@@ -857,6 +857,13 @@ class CdoRecoveryTest {
 		assertEquals(1, asked.size());
 		assertEquals(List.of("Uno", "Two", "Three"), titles(next));
 		next.save(null, null);
+
+		for (String title : List.of("Eins", "Un")) { // the restored element goes on like any other
+			doc = next;
+			edit(() -> issue(0).eSet(Tracker.TITLE, title));
+			next.save(null, null);
+		}
+		assertEquals(List.of("Un", "Two", "Three"), titles(next));
 	}
 
 	@Test

@@ -92,7 +92,6 @@ import org.eclipse.emf.cdo.CDOState;
 import org.eclipse.emf.cdo.common.revision.CDOIDAndVersion;
 import org.eclipse.emf.cdo.common.revision.CDORevision;
 import org.eclipse.emf.cdo.common.revision.CDORevisionKey;
-import org.eclipse.emf.cdo.common.revision.CDORevisionManager;
 import org.eclipse.emf.cdo.common.revision.CDORevisionUtil;
 import org.eclipse.emf.cdo.common.revision.delta.CDOContainerFeatureDelta;
 import org.eclipse.emf.cdo.common.revision.delta.CDOFeatureDelta;
@@ -2284,11 +2283,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 				if (object != null && object.cdoState() == CDOState.DIRTY && !clean.containsKey(object)
 						&& entry.getValue() != null) {
 					InternalCDORevision revision = (InternalCDORevision) entry.getValue();
-					clean.put(object, revision);
-					if (revision.getBranch() != internal.getBranch()) {
-						object.cdoRevision().setBranchPoint(revision);
-						object.cdoRevision().setVersion(revision.getVersion());
-					}
+					registerCleanRevision(internal, object, revision);
 				}
 			}
 		}
@@ -2362,6 +2357,17 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		pendingMerge = null;
 		if (merge != null && !merge.theirs.isClosed()) {
 			merge.theirs.close();
+		}
+	}
+
+	/** Records that {@code before} is what the changes to {@code object}, which CDO applied, started from. */
+	static void registerCleanRevision(InternalCDOTransaction transaction, InternalCDOObject object,
+			InternalCDORevision before) {
+		transaction.getCleanRevisions().put(object, before);
+		InternalCDORevision now = object.cdoRevision();
+		if (now != null && before.getBranch() != transaction.getBranch()) {
+			now.setBranchPoint(before);
+			now.setVersion(before.getVersion());
 		}
 	}
 

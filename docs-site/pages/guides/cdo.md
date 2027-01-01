@@ -53,6 +53,22 @@ If the connection drops while Save is committing, the server may already have th
 
 `isConnected()` tells whether the document has its connection, and listeners hear `connectionChanged` when it is lost and when it is back, with other users' changes brought in. The engine checks every 10 seconds that the server still answers; `CdoDocumentEngine.setCheckInterval(Duration)` changes that, and `Duration.ZERO` turns off both the check and connecting in the background. The engine never asks for a password by itself: if the server refuses the one it kept, the next Save asks.
 
+### After a crash
+
+Uncommitted changes are only in memory until Save. To keep them through a crash, pass a folder with `EDocument.OPTION_RECOVERY_FOLDER`:
+
+```java
+options.put(EDocument.OPTION_RECOVERY_FOLDER, new File(workArea, "recovery"));
+options.put(EDocumentRecoveryHandler.OPTION_RECOVERY_HANDLER,
+        (EDocumentRecoveryHandler) (question, time) -> EDocumentRecoveryHandler.Decision.RESTORE);
+```
+
+The engine writes the changes there within about two seconds, and deletes them after Save, Rollback or Close. When the document is opened again after a crash, Open asks with EDOC-408 whether to restore or discard them. Restored changes are uncommitted, as before; where another user changed the same element meanwhile, it is in conflict. Only the same user is asked, for the same branch.
+
+Generated editors do all this by themselves, with a folder in the workspace. The files hold model content and aren't encrypted; see [Configure the engines](../operate/configuration.md#unsaved-edits) to move them or turn them off.
+
+### Locks after a lost connection
+
 The server releases your locks when the connection drops. Once it is back, the engine takes them again, unless another user changed, deleted or locked the element meanwhile. Listeners hear `locksLost` with those elements, and generated editors say so on the status line. If the server hasn't noticed yet that the old connection is gone, it keeps the locks for it: they show as locked under your own name until the server lets go, and then the engine takes them.
 
 If another user deletes a document you have open, CDO empties it, and changes that weren't committed are lost. Listeners hear `deleted`, `CdoDocument.isDeleted()` is true, and the document stays open until you close it. Save, Save As... and Save On... fail with [EDOC-101](../reference/errors.md#edoc-101). Generated editors say so on the status line.
@@ -130,6 +146,7 @@ The editor tab shows the CDO engine icon with the Locked by you, Locked by someo
 | [EDOC-107](../reference/errors.md#edoc-107) | Creating a branch whose name is taken |
 | [EDOC-109](../reference/errors.md#edoc-109) | Offline mode without the fragment, or on a repository not set up for it |
 | [EDOC-306](../reference/errors.md#edoc-306) | A server query failed |
+| [EDOC-408](../reference/errors.md#edoc-408) | Open found unsaved edits that a crash left |
 | [EDOC-501](../reference/errors.md#edoc-501) | The server refused the sign-in, or none was given |
 | [EDOC-601](../reference/errors.md#edoc-601) | The server can't be reached |
 | [EDOC-602](../reference/errors.md#edoc-602) | The connection dropped; the document keeps its changes |

@@ -30,6 +30,7 @@ import com.humanfactor.emf.bindery.core.EDocumentDiagnostic;
 import com.humanfactor.emf.bindery.core.EDocumentError;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentLinkHandler;
+import com.humanfactor.emf.bindery.core.EDocumentRecoveryHandler;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler.Decision;
 import com.humanfactor.emf.bindery.ui.EDocumentCloseConfirmer;
@@ -99,6 +100,30 @@ public final class EDocumentDialogs {
 				display.syncExec(ask);
 			}
 			return decision[0];
+		};
+	}
+
+	/**
+	 * @return a recovery handler (EDOC-408) that asks with the buttons Restore Edits, Discard Edits and Cancel. It may
+	 *         be called from any thread: it asks on the display's thread.
+	 */
+	public static EDocumentRecoveryHandler recoveryHandler(Supplier<Shell> shell) {
+		return (question, time) -> {
+			int[] pressed = { -1 };
+			Display display = Display.getDefault();
+			Runnable ask = () -> pressed[0] = new MessageDialog(shell.get(), question.getError().getCatalogName(), null,
+					question.getMessage() + " Restore them as unsaved changes, or discard them for good?",
+					MessageDialog.QUESTION, 0, "Restore Edits", "Discard Edits", "Cancel").open();
+			if (Display.getCurrent() == display) {
+				ask.run();
+			} else {
+				display.syncExec(ask);
+			}
+			return switch (pressed[0]) {
+			case 0 -> EDocumentRecoveryHandler.Decision.RESTORE;
+			case 1 -> EDocumentRecoveryHandler.Decision.DISCARD;
+			default -> EDocumentRecoveryHandler.Decision.CANCEL;
+			};
 		};
 	}
 

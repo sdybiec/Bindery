@@ -104,6 +104,21 @@ What each folder holds:
 !!! warning
     A local copy holds changes the server doesn't have until the user commits. Deleting the folder loses them.
 
+## Unsaved edits
+
+Eclipse applications keep the unsaved edits of open CDO documents on the user's disk, to restore them after a crash, in the workspace folder `.metadata/.plugins/com.humanfactor.emf.bindery.ui/recovery`. The files appear within about two seconds of an edit and are deleted after Save, Rollback or Close. They hold the changed parts of the model and new attachments, **unencrypted**, in folders that only the user can read where the file system supports that.
+
+To keep them elsewhere, or not at all, set these preferences in the product's `plugin_customization.ini`:
+
+```ini
+# another folder
+com.humanfactor.emf.bindery.ui/recoveryFolder=/var/lib/shop/recovery
+# or none
+com.humanfactor.emf.bindery.ui/keepUnsavedEdits=false
+```
+
+Programs without the Eclipse UI keep nothing unless they pass `EDocument.OPTION_RECOVERY_FOLDER`.
+
 ## Timeouts
 
 | Engine | Timeout | Error |

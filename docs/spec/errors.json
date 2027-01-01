@@ -589,6 +589,23 @@
       "retryable": false
     },
     {
+      "code": "EDOC-408",
+      "constant": "UNSAVED_EDITS_FOUND",
+      "name": "Unsaved edits found",
+      "category": "Saving",
+      "severity": "warning",
+      "engines": [
+        "cdo"
+      ],
+      "message": "{uri} has edits from {time} that were never saved.",
+      "placeholders": [
+        "time",
+        "uri"
+      ],
+      "recovery": "Restore them, discard them, or cancel",
+      "retryable": false
+    },
+    {
       "code": "EDOC-501",
       "constant": "SIGN_IN_NEEDED",
       "name": "Sign-in needed",

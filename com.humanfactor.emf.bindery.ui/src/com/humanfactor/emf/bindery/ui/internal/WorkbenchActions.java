@@ -9,6 +9,7 @@
  */
 package com.humanfactor.emf.bindery.ui.internal;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -18,6 +19,7 @@ import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentEngine;
 import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.core.EDocumentLinkHandler;
+import com.humanfactor.emf.bindery.core.EDocumentRecoveryHandler;
 import com.humanfactor.emf.bindery.ui.EDocumentActions;
 import com.humanfactor.emf.bindery.ui.dialogs.EDocumentDialogs;
 
@@ -51,8 +53,12 @@ public final class WorkbenchActions {
 
 	/** @return the options the workbench's actions pass to the SPI: its warning dialogs and sign-in (SH-07) */
 	public static Map<String, ?> options(Supplier<Shell> shell) {
-		return Map.of(EDocument.OPTION_WARNING_HANDLER, EDocumentDialogs.warningHandler(shell),
-				EDocumentLinkHandler.OPTION_LINK_HANDLER, EDocumentDialogs.linkHandler(shell),
-				EDocument.OPTION_CREDENTIAL_PROVIDER, EDocumentDialogs.credentialProvider(shell));
+		Map<String, Object> options = new HashMap<>(Map.of(EDocument.OPTION_WARNING_HANDLER,
+				EDocumentDialogs.warningHandler(shell), EDocumentLinkHandler.OPTION_LINK_HANDLER,
+				EDocumentDialogs.linkHandler(shell), EDocumentRecoveryHandler.OPTION_RECOVERY_HANDLER,
+				EDocumentDialogs.recoveryHandler(shell), EDocument.OPTION_CREDENTIAL_PROVIDER,
+				EDocumentDialogs.credentialProvider(shell)));
+		RecoveryFolder.addTo(options);
+		return options;
 	}
 }

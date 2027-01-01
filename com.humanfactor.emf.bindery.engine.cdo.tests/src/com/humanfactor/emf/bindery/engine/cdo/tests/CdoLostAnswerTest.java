@@ -259,6 +259,12 @@ class CdoLostAnswerTest {
 
 		((CdoDocument) doc).rollback();
 		callTheServer();
+		if (!connectedAgain) { // the call connected again, and the document catches up in the background
+			long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+			while (!"Mine".equals(doc.getRoot().eGet(Tracker.NAME)) && System.nanoTime() < end) {
+				Thread.sleep(10);
+			}
+		}
 
 		assertFalse(doc.isSaveNeeded());
 		assertEquals("Mine", doc.getRoot().eGet(Tracker.NAME));

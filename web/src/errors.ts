@@ -45,6 +45,7 @@ export type EDocumentCode =
   | "EDOC-405"
   | "EDOC-406"
   | "EDOC-407"
+  | "EDOC-408"
   | "EDOC-501"
   | "EDOC-502"
   | "EDOC-503"
@@ -463,6 +464,18 @@ export const EDocumentError = {
     message: "{documents} {count:has/have} unsaved changes that must be {action} too.",
     recovery: "Agree, or cancel",
     placeholders: ["action", "count", "documents"],
+    retryable: false,
+  },
+  UNSAVED_EDITS_FOUND: {
+    code: "EDOC-408",
+    constant: "UNSAVED_EDITS_FOUND",
+    name: "Unsaved edits found",
+    category: "Saving",
+    severity: "warning",
+    engines: ["cdo"],
+    message: "{uri} has edits from {time} that were never saved.",
+    recovery: "Restore them, discard them, or cancel",
+    placeholders: ["time", "uri"],
     retryable: false,
   },
   SIGN_IN_NEEDED: {

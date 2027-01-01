@@ -407,6 +407,16 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 		return new Transaction(this, branch);
 	}
 
+	/** @return whether the server took {@code commit}, which an earlier program sent (EDOC-408) */
+	boolean isTaken(CdoSentCommit commit) {
+		return commit.isTaken(connection);
+	}
+
+	/** Has the next commit of {@code transaction} go on from {@code commit}, which the server took (EDOC-408). */
+	void keepSent(InternalCDOTransaction transaction, CdoSentCommit commit) {
+		connection.keep(transaction, commit);
+	}
+
 	/** @return whether the server took a commit of {@code transaction} that is still without its answer */
 	boolean isCommitTaken(InternalCDOTransaction transaction) {
 		return connection.isTaken(transaction);

@@ -40,6 +40,7 @@ import org.eclipse.emf.cdo.server.net4j.CDONet4jServerUtil;
 import org.eclipse.emf.cdo.spi.server.RepositoryConfigurator;
 import org.eclipse.emf.cdo.transaction.CDOTransaction;
 import org.eclipse.emf.cdo.util.CDOUtil;
+import org.eclipse.emf.cdo.view.CDOView;
 import org.eclipse.emf.cdo.util.CommitException;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAnnotation;
@@ -609,6 +610,43 @@ class CdoKeysTest {
 		assertEquals(1, conflict.theirs().size());
 		conflict.mine().get(0).eSet(model.name, "Eva");
 		document.save(null, null);
+	}
+
+	/**
+	 * A refused Save asks the server for its newest commit. Here the answer comes before that commit's notification,
+	 * and the repository keeps no past states to tell its changes from.
+	 */
+	@Test
+	void on03_aCommitArrivesThoughTheClientAskedAboutItBefore() throws Exception {
+		start(false, Map.of());
+		open();
+		CDOView view = CDOUtil.getCDOObject(mine.getRoot()).cdoView();
+		List<Long> heard = new CopyOnWriteArrayList<>();
+		repository().addHandler(new IRepository.WriteAccessHandler() {
+			@Override
+			public void handleTransactionBeforeCommitting(ITransaction transaction, CommitContext context,
+					OMMonitor monitor) {
+				// nothing
+			}
+
+			@Override
+			public void handleTransactionAfterCommitted(ITransaction transaction, CommitContext context,
+					OMMonitor monitor) { // the other clients don't know of the commit yet
+				heard.add(view.getSession().getCommitInfoManager().getCommitInfo(view.getBranch(), Long.MAX_VALUE, false)
+						.getTimeStamp());
+			}
+		});
+
+		rename(theirs, 0, 0, "Eve");
+		theirs.save(null, null);
+
+		assertEquals(List.of(repository().getLastCommitTimeStamp()), heard, "the client asked about this commit");
+		assertTrue(view.waitForUpdate(heard.get(0), 10_000), "the commit arrives");
+		assertEquals(List.of("Eve", "Bob"), names(mine, 0));
+		rename(theirs, 0, 1, "Flo");
+		theirs.save(null, null);
+		assertTrue(view.waitForUpdate(repository().getLastCommitTimeStamp(), 10_000), "so does the next one");
+		assertEquals(List.of("Eve", "Flo"), names(mine, 0));
 	}
 
 	@Test

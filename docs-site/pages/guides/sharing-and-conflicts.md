@@ -167,6 +167,7 @@ conflicts.resolve(Map.of(element, EDocumentConflict.Resolution.KEEP_THEIRS), mon
 - Each `EDocumentConflict` names the element, whether another user deleted it, and each feature both users changed, with my value and theirs. An empty `features()` means both users changed the element in different features.
 - `resolve(choices, monitor)` resolves every conflict at once. `KEEP_THEIRS` drops my changes to the element. `KEEP_MINE`, the default for an element `choices` doesn't name, takes theirs and reapplies mine on top, so my value wins where both changed a feature. My changes to elements not in conflict are kept.
 - An element another user deleted can only be `KEEP_THEIRS`; choosing `KEEP_MINE` for it throws `IllegalArgumentException`.
+- On CDO, an element you moved stays where you moved it, even with `KEEP_THEIRS` for the element it is in now. Only what you created in that element is dropped. Choose `KEEP_THEIRS` for the moved element itself to undo your move, if the other user moved it too.
 - `linked()` names elements that are resolved together, because one change of theirs conflicts with my changes to each of them: choosing `KEEP_THEIRS` for one keeps theirs for all. Vellum and EMFStore link elements this way; CDO resolves each element alone, so `linked()` is empty there.
 - Resolving empties the command stack and leaves the result uncommitted: commit next. On Vellum and EMFStore it needs the server; if another user committed meanwhile, conflicts with their changes resolve as `KEEP_MINE`.
 

@@ -17,8 +17,6 @@ import org.eclipse.emf.cdo.common.commit.CDOChangeSetData;
 import org.eclipse.emf.cdo.common.id.CDOID;
 import org.eclipse.emf.cdo.common.revision.CDOIDAndVersion;
 import org.eclipse.emf.cdo.common.revision.CDORevisionKey;
-import org.eclipse.emf.cdo.common.revision.delta.CDOContainerFeatureDelta;
-import org.eclipse.emf.cdo.common.revision.delta.CDORevisionDelta;
 import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevision;
 import org.eclipse.emf.cdo.util.ObjectNotFoundException;
 import org.eclipse.emf.ecore.EReference;
@@ -38,15 +36,14 @@ final class CdoMoves {
 	}
 
 	/**
-	 * Before {@code transaction} applies {@code changes}: takes each element that they move out of the one it is moved
-	 * out of, if they delete that.
+	 * Before {@code transaction} applies {@code changes}: takes each element that they keep out of the one that contains
+	 * it now, if they delete that. An element that is changed, and not deleted, is kept; where it goes may be where it was
+	 * when the changes started, and then they don't show it as a move.
 	 */
 	static void letGo(InternalCDOTransaction transaction, CDOChangeSetData changes) {
 		Set<CDOID> moved = new HashSet<>();
 		for (CDORevisionKey change : changes.getChangedObjects()) {
-			if (((CDORevisionDelta) change).getFeatureDelta(CDOContainerFeatureDelta.CONTAINER_FEATURE) != null) {
-				moved.add(change.getID());
-			}
+			moved.add(change.getID());
 		}
 		if (!moved.isEmpty()) {
 			for (CDOIDAndVersion each : changes.getDetachedObjects()) {

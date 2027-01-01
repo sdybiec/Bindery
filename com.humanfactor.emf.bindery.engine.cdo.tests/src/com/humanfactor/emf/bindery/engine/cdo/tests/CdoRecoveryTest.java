@@ -19,14 +19,17 @@ import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.FileStore;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -154,10 +157,27 @@ class CdoRecoveryTest {
 		return false;
 	}
 
+	/** Copies a folder as it is at one time, although the document may be replacing or deleting a file in it. */
 	static void copy(Path from, Path to) throws IOException {
-		try (Stream<Path> all = Files.walk(from)) {
-			for (Path each : all.toList()) {
-				Files.copy(each, to.resolve(from.relativize(each).toString()));
+		while (true) {
+			try (Stream<Path> all = Files.walk(from)) {
+				for (Path each : all.toList()) {
+					Files.copy(each, to.resolve(from.relativize(each).toString()));
+				}
+				return;
+			} catch (NoSuchFileException | UncheckedIOException e) {
+				assertTrue(Files.exists(from), from + " is there");
+				delete(to);
+			}
+		}
+	}
+
+	private static void delete(Path folder) throws IOException {
+		if (Files.exists(folder)) {
+			try (Stream<Path> all = Files.walk(folder)) {
+				for (Path each : all.sorted(Comparator.reverseOrder()).toList()) {
+					Files.delete(each);
+				}
 			}
 		}
 	}

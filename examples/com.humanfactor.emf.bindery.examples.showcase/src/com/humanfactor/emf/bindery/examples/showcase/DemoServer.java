@@ -29,6 +29,9 @@ public enum DemoServer {
 	/** The user name and password of the Vellum and EMFStore servers. CDO asks for no sign-in. */
 	public static final String USER = "demo";
 
+	/** The port of the EMFStore server's interface for browsers, {@code https://localhost:47805} (WEB-08). */
+	public static final int EMFSTORE_WEB_PORT = 47805;
+
 	/** {@link #USER}'s password. */
 	public static final String PASSWORD = "demo";
 

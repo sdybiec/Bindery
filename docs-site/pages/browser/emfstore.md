@@ -112,12 +112,14 @@ An administrator can upgrade a project's model while changes wait in the browser
 
 Without waiting changes, Update loads the upgraded project by itself, if your app has the new model registered ([EDOC-201](../reference/errors.md#edoc-201) otherwise).
 
+The browser showcase does all of this with the desktop showcase's EMFStore server ([Try the showcase](../getting-started/showcase.md#work-offline)). In [`examples/showcase-web`](../../../examples/showcase-web), `src/emfstore.ts` signs in and lists projects and local copies, and `src/sw.js` is the service worker.
+
 ## Limits
 
 - **Without a storage, changes that aren't committed are lost when the page closes or reloads,** saved or not. Ask `emfstore.hasPending()` whether there are any, and warn the user.
 - **Browsers need HTTP/2 for more than five open projects,** counting all tabs. Without it, requests to the server wait without an error. EMFStore 2.15.0 and later offer it. If a web server is in front, turn it on there too; for nginx, `http2 on;`.
 - Projects can't be created in the browser.
-- Attachments aren't supported: New asks before it stores a model with attachment values ([EDOC-801](../reference/errors.md#edoc-801)).
+- Attachments aren't supported: New asks before it stores a model with attachment values, and Save On... to another engine before it copies one without their content ([EDOC-801](../reference/errors.md#edoc-801)).
 - There is no version history, and [business keys](index.md#business-keys) aren't checked by Commit.
 - A command that changed several elements isn't kept or dropped as a whole in a conflict, as it is on the desktop.
 

@@ -110,7 +110,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-802 | Move failed | Error | All | {uri} could not be moved to {target}: {detail}. | Retry; the original is unchanged |
 | EDOC-804 | Linked documents | Warning | Shared | {uri} links to {count} {count:document/documents} outside {target}. | Add them, save without the links, or cancel |
 
-Save On... (SPI-09) asks EDOC-801 for each feature the document holds that its copy leaves behind. So far that is the version history of a shared Vellum or EMFStore document and of a CDO document, which stays with the original whichever engine the copy goes to: "XMI can't keep the version history of Orders."
+Save On... (SPI-09) asks EDOC-801 for each feature the document holds that its copy leaves behind. So far that is the version history of a shared Vellum or EMFStore document and of a CDO document, which stays with the original whichever engine the copy goes to: "XMI can't keep the version history of Orders." EMFStore in the browser asks it for attachments too, whose content it doesn't have (05-browser.md).
 
 EDOC-409 is asked by Open when a program ended without closing the document. An `EDocumentRecoveryHandler` can answer it with Restore, Discard or Cancel; where a warning handler answers it, Continue restores the edits (02-engines.md, CDO engine, Recovery files).
 

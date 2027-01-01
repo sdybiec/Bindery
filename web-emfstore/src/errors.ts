@@ -7,13 +7,33 @@
 // SPDX-License-Identifier: EPL-2.0
 
 // The EDOC exceptions for what the browser client of EMFStore reports (05-browser.md, EMFStore engine, Errors).
+import type { EObject } from "@emf-sapwood/core";
 import {
+  attachmentValues,
   displayName,
   EDocumentError,
+  type EDocumentEngine,
   type EDocumentErrorInfo,
   EDocumentException,
+  type EDocumentOptions,
 } from "@humanfactor/bindery-web";
 import { CopyInUseError, ModelChangedError, ServerError, UnknownModelError } from "emfstore-web-client";
+
+/** Asks before a model with attachments is stored without their content, which this engine doesn't have (EDOC-801). */
+export async function confirmWithoutAttachments(
+  root: EObject,
+  uri: string,
+  target: EDocumentEngine,
+  options: EDocumentOptions,
+): Promise<void> {
+  if (attachmentValues([root]).length > 0) {
+    const values = { target: target.name, feature: "attachments", uri: displayName(uri) };
+    const warning = new EDocumentException(EDocumentError.FEATURE_NOT_CARRIED, values);
+    if (options.confirm === undefined || !(await options.confirm(warning.diagnostic))) {
+      throw warning;
+    }
+  }
+}
 
 export function failure(
   e: unknown,

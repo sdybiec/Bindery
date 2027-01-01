@@ -126,12 +126,12 @@ jobs:
           else
             echo "MAVEN_ARGS=-Daether.connector.http.retryHandler.interval=1000" >> "$GITHUB_ENV"
           fi
-      # The showcase's demo servers use fixed ports, 47801 to 47803 (DemoServer). Linux gives outgoing connections
+      # The showcase's demo servers use fixed ports, 47801 to 47803 and 47805 (DemoServer). Linux gives outgoing connections
       # ports from 32768 up, so any program's connection could hold one, and the showcase tests then fail with "Port
       # 47802 is in use". Windows starts at 49152.
       - name: Keep the demo servers' ports free
         if: runner.os == 'Linux'
-        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=47801-47804
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=47801-47805
       # EmfStoreBrowserTest runs the browser's EMFStore engine (web-emfstore/, 05-browser.md, EMFStore engine) on a
       # server and the desktop's projects, in Node.js and in Chromium. Linux only, like the other browser checks. Playwright
       # isn't kept in the package, as for the showcase below.
@@ -147,6 +147,22 @@ jobs:
           npm ci --prefix web-emfstore --no-audit --no-fund
           npm --prefix web-emfstore test
           cd web-emfstore
+          npm install --no-save --no-audit --no-fund playwright@1
+          npx playwright install --with-deps chromium
+      # The browser showcase (examples/showcase-web, 00-overview.md, Examples) type checks and builds before the Maven
+      # build, whose BrowserShowcaseTest opens the built site in Chromium and works offline with the desktop showcase's
+      # EMFStore server. Playwright is installed here rather than kept in its package, so a machine with its own
+      # Playwright keeps using that one.
+      - name: Build the browser showcase
+        if: runner.os == 'Linux'
+        working-directory: examples/showcase-web
+        run: |
+          npm ci --no-audit --no-fund
+          # The type check reads the three packages' sources through file: links, with their own dependencies. The step
+          # above installed those of web/ and web-emfstore/.
+          npm ci --prefix ../../web-vellum --no-audit --no-fund
+          npm run typecheck
+          npm run build
           npm install --no-save --no-audit --no-fund playwright@1
           npx playwright install --with-deps chromium
       # The UI tests open dialogs (com.humanfactor.emf.bindery.ui.tests): on Linux they need a virtual display.
@@ -172,21 +188,11 @@ jobs:
         run: |
           npm ci --prefix web-vellum --no-audit --no-fund
           npm --prefix web-vellum test
-      # The browser showcase (examples/showcase-web, 00-overview.md, Examples) on the same Vellum packages: it type
-      # checks and builds, then two browsers share a library through a Vellum server its test starts. Playwright is
-      # installed here rather than kept in its package, so a machine with its own Playwright keeps using that one.
+      # The browser showcase again: two browsers share a library through a Vellum server its test starts.
       - name: The browser showcase
         if: runner.os == 'Linux'
         working-directory: examples/showcase-web
-        run: |
-          npm ci --no-audit --no-fund
-          # The type check reads web/'s sources through its file: link, with web/'s own dependencies.
-          npm ci --prefix ../../web --no-audit --no-fund
-          npm run typecheck
-          npm run build
-          npm install --no-save --no-audit --no-fund playwright@1
-          npx playwright install --with-deps chromium
-          npm test
+        run: npm test
       # The showcase (examples/, 00-overview.md, Examples): unsigned downloads with a Java runtime, for trying
       # Bindery. Every build writes all three; Linux's are kept, two weeks.
       - name: Upload the showcase for Linux

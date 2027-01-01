@@ -183,7 +183,7 @@ against the upgraded server. Until the server is upgraded, users of the new appl
 ## A reference setup
 
 [`DemoServers.java`](../../../examples/com.humanfactor.emf.bindery.examples.showcase/src/com/humanfactor/emf/bindery/examples/showcase/DemoServers.java)
-(`startEmfStore`) runs an EMFStore server inside the showcase on port 47803: it makes the keystore with `keytool`,
+(`startEmfStore`) runs an EMFStore server inside the showcase on port 47803, with its interface for browsers on 47805: it makes the keystore with `keytool`,
 writes `es.properties` from EMFStore's defaults, starts the server, and calls `addServer` with the exported
 certificate. The engine's tests do the same in
 [`TestServer.java`](../../../com.humanfactor.emf.bindery.engine.emfstore.tests/src/com/humanfactor/emf/bindery/engine/emfstore/tests/TestServer.java),

@@ -46,6 +46,8 @@ header h1 { font-size: 18px; margin: 0; }
 .sidebar { border-right: 1px solid var(--line); padding: 8px 14px; overflow: auto; background: var(--tint); }
 .sidebar h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 14px 0 6px; }
 .sidebar ul { list-style: none; padding: 0; margin: 6px 0; }
+.copy { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 0 8px; }
+.copy button.link { font-size: 12px; }
 .hint { color: var(--muted); font-size: 12px; margin: 6px 0; }
 main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); }

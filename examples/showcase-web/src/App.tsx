@@ -14,9 +14,12 @@ import {
   type EDocument,
   type EDocumentDiagnostic,
 } from "@humanfactor/bindery-web";
+import type { EmfStoreDocument } from "@humanfactor/bindery-web-emfstore";
 import type { VellumDocument } from "@humanfactor/bindery-web-vellum";
+import { ServerError } from "emfstore-web-client";
 import { useDialogs } from "./dialogs.tsx";
 import { Editor } from "./Editor.tsx";
+import { EMFSTORE_SERVER, EMFSTORE_URL, type EmfStoreProjectEntry } from "./emfstore.ts";
 import { createClassics } from "./samples.ts";
 import { BROWSER_FOLDER, Showcase } from "./showcase.ts";
 import { DEMO_SERVER } from "./vellum.ts";
@@ -27,6 +30,10 @@ function describe(error: unknown): string {
   if (error instanceof TypeError && /fetch/i.test(error.message)) {
     return `The Vellum server at ${DEMO_SERVER} can't be reached. Start the desktop showcase, which runs it, then try again.`;
   }
+  if (error instanceof ServerError && error.status === 0) {
+    return `The EMFStore server at ${EMFSTORE_SERVER} can't be reached. Libraries on this device still open.`;
+  }
+  if (error instanceof ServerError && error.sessionEnded) return "The user name or password is wrong. Try again.";
   if (error instanceof Error && error.name === "AbortError") return "";
   return error instanceof Error ? error.message : String(error);
 }
@@ -35,14 +42,31 @@ function nameOf(uri: string): string {
   return decodeURIComponent(uri.slice(uri.lastIndexOf("/") + 1)).replace(/\.library$/, "");
 }
 
-function isVellum(document: EDocument | null): document is VellumDocument & EDocument {
-  return document?.engine.id === "vellum";
+/** A document with a local copy and a server to commit to. */
+type SharedDocument = VellumDocument | EmfStoreDocument;
+
+function isEmfStore(document: EDocument | null): document is EmfStoreDocument {
+  return document?.engine.id === "emfstore";
+}
+
+function isShared(document: EDocument | null): document is SharedDocument {
+  return document?.engine.id === "vellum" || isEmfStore(document);
 }
 
 export function App() {
   const [dialogs, dialog] = useDialogs();
   const [showcase, setShowcase] = useState<Showcase | null>(null);
-  const [document, setDocument] = useState<EDocument | null>(null);
+  const [chosen, setChosen] = useState<EDocument | null>(null);
+  // A closed document has nothing to show, and its `closed` event comes before the action that closed it ends.
+  const document = chosen?.isOpen ? chosen : null;
+  /**
+   * Shows another document. The one before stays open if it has unsaved changes, and its library's link shows it again.
+   * Otherwise one on EMFStore is closed, since Check Out Again and Remove need that.
+   */
+  const setDocument = useCallback(async (next: EDocument | null) => {
+    setChosen(next);
+    if (document !== next && isEmfStore(document) && !document.isSaveNeeded) await document.close("discard");
+  }, [document]);
   const [revision, setRevision] = useState(0);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -50,6 +74,9 @@ export function App() {
   const [browserLibraries, setBrowserLibraries] = useState<string[]>([]);
   const [folder, setFolder] = useState<{ name: string; libraries: string[] } | null>(null);
   const [projects, setProjects] = useState<string[] | null>(null);
+  const [emfProjects, setEmfProjects] = useState<EmfStoreProjectEntry[]>([]);
+  /** The libraries of the EMFStore project the user picked, if it has several. */
+  const [emfLibraries, setEmfLibraries] = useState<{ project: string; uris: string[] } | null>(null);
 
   const report = useCallback((failure: unknown) => setError(describe(failure)), []);
   const confirm = useCallback(async (diagnostic: EDocumentDiagnostic) => {
@@ -67,6 +94,11 @@ export function App() {
     if (showcase) setBrowserLibraries(await showcase.browserLibraries());
   }, [showcase]);
   useEffect(() => { void refreshBrowser().catch(report); }, [refreshBrowser, report]);
+
+  const refreshEmfStore = useCallback(async () => {
+    if (showcase) setEmfProjects(await showcase.emfstore.projects());
+  }, [showcase]);
+  useEffect(() => { void refreshEmfStore().catch(report); }, [refreshEmfStore, report]);
 
   // Redraw the toolbar and the element states when the document or its command stack changes (SPI-11).
   useEffect(() => {
@@ -91,15 +123,16 @@ export function App() {
     } catch (failure) {
       report(failure);
     } finally {
+      await refreshEmfStore().catch(report); // what waits on this device may have changed
       setBusy(false);
       setRevision((value) => value + 1);
     }
-  }, [report]);
+  }, [report, refreshEmfStore]);
 
   const open = (uri: string) => run(async () => {
     if (!showcase) return;
     const opened = await showcase.open(uri, confirm);
-    setDocument(opened);
+    await setDocument(opened);
     return `Opened ${opened.displayName}${opened.isReadOnly ? ", read-only" : ""}.`;
   });
 
@@ -108,7 +141,7 @@ export function App() {
     const name = await dialogs.prompt("Create the Classics", "Library name", "Classics", "Create");
     if (name === null) return;
     const created = await createClassics(showcase.engines, `${BROWSER_FOLDER}${encodeURIComponent(name)}.library`);
-    setDocument(created);
+    await setDocument(created);
     await refreshBrowser();
     return `Created ${created.displayName} with eight books and their covers.`;
   });
@@ -128,6 +161,40 @@ export function App() {
     setProjects(await showcase.sessions.projects(DEMO_SERVER));
   });
 
+  const connectEmfStore = () => run(async () => {
+    if (!showcase) return;
+    await showcase.emfstore.online(async () => undefined);
+    return `Connected to ${EMFSTORE_SERVER}.`;
+  });
+
+  const openProject = (project: EmfStoreProjectEntry) => run(async () => {
+    if (!showcase) return;
+    const uris = await showcase.emfstore.documents(project);
+    setEmfLibraries(uris.length > 1 ? { project: project.uri, uris } : null);
+    if (uris.length === 0) return `${project.name} has no libraries.`;
+    if (uris.length > 1) return `${project.name} has ${uris.length} libraries. Choose one.`;
+    const opened = await showcase.open(uris[0], confirm);
+    await setDocument(opened);
+    return `Opened ${opened.displayName}${opened.isReadOnly ? ", read-only" : ""}.`;
+  });
+
+  const checkOutAgain = (project: EmfStoreProjectEntry) => run(async () => {
+    if (!showcase) return;
+    // A copy that can't be opened any more can still be replaced, by the project's address if it has one library.
+    const [first] = await showcase.emfstore.documents(project).catch(() => [project.uri]);
+    if (first === undefined) return `${project.name} has no libraries.`;
+    const opened = await showcase.emfstore.checkout(first, { confirm });
+    await setDocument(opened);
+    return `Checked out ${opened.displayName} again.`;
+  });
+
+  const removeCopy = (project: EmfStoreProjectEntry) => run(async () => {
+    if (!showcase) return;
+    await showcase.emfstore.engine.removeLocalCopy(project.uri, { confirm });
+    setEmfLibraries(null);
+    return `Removed ${project.name} from this device. The server still has it.`;
+  });
+
   const close = () => run(async () => {
     if (!document) return;
     if (document.isSaveNeeded) {
@@ -137,7 +204,7 @@ export function App() {
     }
     await document.close("discard");
     const name = document.displayName;
-    setDocument(null);
+    await setDocument(null);
     return `Closed ${name}.`;
   });
 
@@ -156,7 +223,7 @@ export function App() {
     if (document.engine.id === "xmi") {
       await document.saveAs(uri, { confirm });
     } else {
-      setDocument(await document.saveOn(uri, { confirm }, showcase!.xmi));
+      await setDocument(await document.saveOn(uri, { confirm }, showcase!.xmi));
     }
     await refreshBrowser();
     return `Saved as ${name}.`;
@@ -169,7 +236,7 @@ export function App() {
     if (project === null) return;
     const uri = `vellum://${DEMO_SERVER}/${encodeURIComponent(project)}/${encodeURIComponent(project)}`;
     const shared = await document.saveOn(uri, { confirm }, showcase.engines.engineFor(uri));
-    setDocument(shared);
+    await setDocument(shared);
     setProjects(await showcase.sessions.projects(DEMO_SERVER));
     return `Saved ${document.displayName} on Vellum as ${project}. The desktop showcase opens it with Open From... too.`;
   });
@@ -179,33 +246,38 @@ export function App() {
     const name = await dialogs.prompt(`Save ${document.displayName} On This Browser`, "Library name", document.displayName, "Save");
     if (name === null) return;
     const copy = await document.saveOn(`${BROWSER_FOLDER}${encodeURIComponent(name)}.library`, { confirm }, showcase.xmi);
-    setDocument(copy);
+    await setDocument(copy);
     await refreshBrowser();
     return `Saved a copy of ${document.displayName} in this browser.`;
   });
 
   const commit = () => run(async () => {
-    if (!isVellum(document)) return;
+    if (!isShared(document)) return;
     const message = await dialogs.prompt(`Commit ${document.displayName}`, "Message", "Edited in the browser showcase", "Commit");
     if (message === null) return;
-    if (document.isSaveNeeded) await document.save();
-    await document.commit(message);
-    return `Committed ${document.displayName} to ${DEMO_SERVER}.`;
+    if (document.isSaveNeeded) await document.save({ confirm });
+    await online(document, () => document.commit(message));
+    return `Committed ${document.displayName} to ${serverOf(document)}.`;
   });
 
+  /** Runs an action that needs the document's server. Vellum's client signs in by itself. */
+  const online = (shared: SharedDocument, action: () => Promise<void>) =>
+    isEmfStore(shared) ? showcase!.emfstore.online(action) : action();
+  const serverOf = (shared: SharedDocument) => (isEmfStore(shared) ? EMFSTORE_SERVER : DEMO_SERVER);
+
   const update = () => run(async () => {
-    if (!isVellum(document)) return;
-    await document.update();
-    return `Updated ${document.displayName} from ${DEMO_SERVER}.`;
+    if (!isShared(document)) return;
+    await online(document, () => document.update());
+    return `Updated ${document.displayName} from ${serverOf(document)}.`;
   });
 
   const resolve = (choice: "KEEP_MINE" | "KEEP_THEIRS") => run(async () => {
-    if (!isVellum(document)) return;
-    await document.resolve(choice);
+    if (!isShared(document)) return;
+    await online(document, () => document.resolve(choice));
     return choice === "KEEP_MINE" ? "Kept your changes." : "Kept the server's changes.";
   });
 
-  const vellum = isVellum(document) ? document : null;
+  const shared = isShared(document) ? document : null;
   return (
     <div className="app" data-revision={revision}>
       <header>
@@ -257,6 +329,44 @@ export function App() {
           {projects?.length === 0 && <p className="hint">No projects yet. Save a library On Vellum to share it.</p>}
           {!projects && <p className="hint">The desktop showcase runs this server. Start it first.</p>}
         </section>
+        <section>
+          <h2>EMFStore on {EMFSTORE_SERVER}</h2>
+          <button type="button" disabled={!showcase || busy} onClick={connectEmfStore}>
+            {showcase?.emfstore.isSignedIn ? "Refresh" : "Connect…"}
+          </button>
+          <ul aria-label="EMFStore projects">
+            {emfProjects.map((project) => (
+              <li key={project.uri}>
+                <button type="button" className="link" disabled={busy} onClick={() => openProject(project)}>{project.name}</button>
+                {project.isOnDevice && (
+                  <div className="copy">
+                    <span>{project.hasPending ? "Changes to commit on this device" : "On this device"}</span>
+                    <button type="button" className="link" disabled={busy} aria-label={`Check out ${project.name} again`}
+                      onClick={() => checkOutAgain(project)}>Check Out Again…</button>
+                    <button type="button" className="link" disabled={busy} aria-label={`Remove ${project.name} from this device`}
+                      onClick={() => removeCopy(project)}>Remove</button>
+                  </div>
+                )}
+                {emfLibraries?.project === project.uri && (
+                  <ul>
+                    {emfLibraries.uris.map((uri) => (
+                      <li key={uri}><button type="button" className="link" disabled={busy} onClick={() => open(uri)}>{nameOf(uri)}</button></li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+          {emfProjects.length === 0 && (
+            <p className="hint">Libraries the desktop showcase saved On EMFStore. Once opened, they stay on this device and open without a connection.</p>
+          )}
+          {!showcase?.emfstore.isSignedIn && (
+            <p className="hint">
+              The desktop showcase runs this server. Before you connect the first time, <a href={EMFSTORE_URL} target="_blank"
+                rel="noreferrer">open its address</a> and accept its certificate, which the showcase made itself.
+            </p>
+          )}
+        </section>
       </aside>
       <main>
         {document && (
@@ -269,19 +379,25 @@ export function App() {
             {document.engine.id !== "xmi" && <button type="button" disabled={busy} onClick={saveOnBrowser}>Save On This Browser…</button>}
             <button type="button" disabled={busy || !document.commandStack.canUndo()} onClick={() => document.commandStack.undo()}>Undo</button>
             <button type="button" disabled={busy || !document.commandStack.canRedo()} onClick={() => document.commandStack.redo()}>Redo</button>
-            {vellum && <button type="button" disabled={busy || vellum.isReadOnly} onClick={commit}>Commit…</button>}
-            {vellum && <button type="button" disabled={busy} onClick={update}>Update</button>}
+            {shared && <button type="button" disabled={busy || shared.isReadOnly} onClick={commit}>Commit…</button>}
+            {shared && <button type="button" disabled={busy || shared.isReadOnly} onClick={update}>Update</button>}
             <button type="button" disabled={busy} onClick={close}>Close</button>
           </div>
         )}
-        {vellum?.isOutOfDate && (
+        {isEmfStore(document) && document.isUpgradeNeeded && (
           <div className="notice" role="status">
-            Another user committed to {vellum.displayName}. <button type="button" onClick={update}>Update</button>
+            The server has a newer version of this library's model, so your changes can't be committed. Save a copy On This
+            Browser to keep them, or close the library and check it out again without them.
           </div>
         )}
-        {vellum && vellum.conflictCount > 0 && (
+        {shared?.isOutOfDate && !shared.isReadOnly && (
+          <div className="notice" role="status">
+            Another user committed to {shared.displayName}. <button type="button" onClick={update}>Update</button>
+          </div>
+        )}
+        {shared && shared.conflictCount > 0 && (
           <div className="notice conflict" role="alert">
-            {vellum.conflictCount === 1 ? "One change conflicts" : `${vellum.conflictCount} changes conflict`} with the server's.
+            {shared.conflictCount === 1 ? "One change conflicts" : `${shared.conflictCount} changes conflict`} with the server's.
             <button type="button" onClick={() => resolve("KEEP_MINE")}>Keep Mine</button>
             <button type="button" onClick={() => resolve("KEEP_THEIRS")}>Keep Theirs</button>
           </div>
@@ -295,7 +411,8 @@ export function App() {
               <p>
                 This page edits libraries of books with Bindery, the EMF persistence framework, running on Sapwood in
                 your browser. Create the Classics to start, then save them on the desktop showcase's Vellum server and
-                open them there, or open the desktop's libraries from its Showcase folder.
+                open them there, or open the desktop's libraries from its Showcase folder. Libraries you open from its
+                EMFStore server stay on this device: you can edit and save them without a connection, and commit later.
               </p>
             </div>
           )}

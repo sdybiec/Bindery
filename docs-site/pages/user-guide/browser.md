@@ -2,11 +2,11 @@
 
 ## 10. Try Bindery in a web browser
 
-The browser showcase edits the same Library model through Sapwood and Bindery's asynchronous EDocument API. It supports local XMI documents and the desktop showcase's Vellum server. Bindery also has a browser engine for [EMFStore](../browser/emfstore.md), which the showcase doesn't use. CDO is not a browser engine yet.
+The browser showcase edits the same Library model through Sapwood and Bindery's asynchronous EDocument API. It supports local XMI documents and the desktop showcase's Vellum and EMFStore servers; libraries on EMFStore can be edited offline. CDO is not a browser engine yet.
 
 <figure markdown>
-![Desktop Java EMF and browser TypeScript Sapwood clients share a Vellum repository. Both have XMI support; CDO and EMFStore are desktop-only.](../assets/user-guide/08_desktop_browser_interoperability.svg)
-<figcaption>Figure 9. Desktop and browser clients can collaborate through Vellum, while supporting different sets of persistence engines. The picture shows the engines of the browser showcase.</figcaption>
+![Desktop Java EMF and browser TypeScript Sapwood clients share a Vellum repository. Both have XMI support; the picture shows CDO and EMFStore on the desktop only.](../assets/user-guide/08_desktop_browser_interoperability.svg)
+<figcaption>Figure 9. Desktop and browser clients can collaborate through Vellum, while supporting different sets of persistence engines. The picture is from before the browser showcase could use EMFStore.</figcaption>
 </figure>
 
 Open the browser showcase: [sdybiec.github.io/Bindery/showcase/](https://sdybiec.github.io/Bindery/showcase/)
@@ -23,6 +23,10 @@ Open the browser showcase: [sdybiec.github.io/Bindery/showcase/](https://sdybiec
 2. **Publish a copy.** With a browser XMI document open, select Save On Vellum… and give it a project name. Then open that project in the desktop with Open From....
 3. **Edit across clients.** Commit a changed book from the desktop; the browser shows a notice to Update. Or change and Save in the browser, click Commit…, enter a message, then update from the desktop.
 4. **Resolve a conflict.** Change the same feature in both clients and commit one. The other client can Update, then choose Keep Mine or Keep Theirs if a conflict is reported. The showcase offers whole-conflict choices; the engine also supports element-by-element choices.
+
+### Exercise: edit without a connection
+
+Follow [Work offline](../getting-started/showcase.md#work-offline) with a library on the EMFStore server.
 
 Browser storage is isolated by origin and profile. To keep a backup, copy the document and its contents to an appropriate durable store; do not rely on browser-local storage alone. The desktop demo servers run on your computer only.
 

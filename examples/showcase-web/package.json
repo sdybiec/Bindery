@@ -2,7 +2,7 @@
   "name": "@humanfactor/bindery-showcase-web",
   "version": "0.1.0",
   "private": true,
-  "description": "The Bindery showcase in the browser: libraries of books edited through Bindery's EDocument API, kept in the browser's storage, a folder the user picks, or the desktop showcase's Vellum server (00-overview.md, Examples).",
+  "description": "The Bindery showcase in the browser: libraries of books edited through Bindery's EDocument API, kept in the browser's storage, a folder the user picks, or the desktop showcase's Vellum and EMFStore servers (00-overview.md, Examples).",
   "license": "EPL-2.0",
   "type": "module",
   "engines": {
@@ -13,7 +13,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-timeout=300000 test/*.test.mjs"
+    "test": "node --test --test-timeout=300000 test/*.test.mjs",
+    "test:offline": "node --test --test-timeout=120000 test/offline/*.test.mjs"
   },
   "dependencies": {
     "@emf-sapwood/core": "0.5.2",
@@ -22,7 +23,9 @@
     "@emf-sapwood/storage": "0.5.2",
     "@emf-sapwood/xmi": "0.5.2",
     "@humanfactor/bindery-web": "file:../../web",
+    "@humanfactor/bindery-web-emfstore": "file:../../web-emfstore",
     "@humanfactor/bindery-web-vellum": "file:../../web-vellum",
+    "emfstore-web-client": "2.16.0",
     "@emf-vellum/client": "1.12.0",
     "@emf-vellum/engine": "1.12.0",
     "@emf-vellum/sapwood": "1.12.0",

@@ -36,7 +36,6 @@ import org.eclipse.net4j.Net4jUtil;
 import org.eclipse.net4j.channel.ChannelException;
 import org.eclipse.net4j.connector.ConnectorException;
 import org.eclipse.net4j.connector.IConnector;
-import org.eclipse.net4j.tcp.TCPUtil;
 import org.eclipse.net4j.util.concurrent.TimeoutRuntimeException;
 import org.eclipse.net4j.util.container.ContainerUtil;
 import org.eclipse.net4j.util.container.IManagedContainer;
@@ -90,8 +89,11 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	/** How often the engine checks that each server still answers, unless {@link #setCheckInterval} says otherwise. */
 	public static final Duration DEFAULT_CHECK_INTERVAL = Duration.ofSeconds(10);
 
-	/** Net4j's TCP transport; {@code TCPUtil} takes {@code host[:port]} and uses CDO's port 2036 by default. */
-	public static final Connector TCP = (container, server) -> TCPUtil.getConnector(container, server);
+	/**
+	 * Net4j's TCP transport, to {@code host[:port]}, on CDO's port 2036 by default. It fails at once if the server
+	 * refuses, where Net4j's {@code TCPUtil.getConnector} waits 10 seconds.
+	 */
+	public static final Connector TCP = CdoTcp::connect;
 
 	/**
 	 * New and Open option, a {@link Boolean}: {@code true} opens the document in offline mode, on a local copy of
@@ -344,6 +346,12 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	 * connects through the engine's {@link Connector} and signs in through the credential provider (SH-07).
 	 */
 	CDONet4jSessionConfiguration remoteConfiguration(CdoAddress address, Map<String, ?> options) {
+		return remoteConfiguration(container(), address, options);
+	}
+
+	/** As {@link #remoteConfiguration(CdoAddress, Map)}, in this container, which fails once the engine is disposed. */
+	CDONet4jSessionConfiguration remoteConfiguration(IManagedContainer in, CdoAddress address,
+			Map<String, ?> options) {
 		EDocumentCredentialProvider given = EDocumentCredentialProvider.from(options);
 		EDocumentCredentialProvider provider = given != null ? given : lastProvider;
 		EDocumentCredentialProvider.Request request = new EDocumentCredentialProvider.Request(ID, address.server(),
@@ -353,7 +361,7 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		asker.signedIn = true; // asks each time: the provider offers a remembered password without the dialog
 		IConnector net4j;
 		try {
-			net4j = connector.connect(container(), address.server());
+			net4j = connector.connect(in, address.server());
 		} catch (TimeoutRuntimeException | ConnectorException e) {
 			throw e;
 		} catch (RuntimeException e) {
@@ -822,11 +830,11 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		return diagnostic(EDocumentError.UNREADABLE, uri).value("detail", detail).cause(e).toException();
 	}
 
-	private synchronized IManagedContainer container() {
+	synchronized IManagedContainer container() {
 		if (container == null) {
 			container = ContainerUtil.createContainer();
 			Net4jUtil.prepareContainer(container);
-			TCPUtil.prepareContainer(container);
+			CdoTcp.prepareContainer(container);
 			CDONet4jUtil.prepareContainer(container);
 			LifecycleUtil.activate(container);
 		}

@@ -49,6 +49,8 @@ final class CdoAttachments extends EDocumentAttachments {
 	private final CdoDocumentEngine engine;
 	/** Content created since the last Save, one file per digest; {@code null} until there is some. */
 	private Path pending;
+	/** Whether {@link #pending} goes with the document; otherwise it is the recovery file's (EDOC-409). */
+	private boolean temporary;
 	/** The digests the last commit stored, whose pending copies it drops. */
 	private final Set<String> storing = new HashSet<>();
 	/** New and Save On... (SPI-09): the original document's attachments, which hold the model's content. */
@@ -170,7 +172,7 @@ final class CdoAttachments extends EDocumentAttachments {
 	}
 
 	void dispose() {
-		if (pending != null) {
+		if (pending != null && temporary) {
 			try (Stream<Path> files = Files.walk(pending)) {
 				for (Path file : files.sorted(Comparator.reverseOrder()).toList()) {
 					Files.deleteIfExists(file);
@@ -178,8 +180,8 @@ final class CdoAttachments extends EDocumentAttachments {
 			} catch (IOException e) {
 				// Best effort: temporary files.
 			}
-			pending = null;
 		}
+		pending = null;
 	}
 
 	private InputStream content(EDocumentAttachment value) throws IOException, EDocumentException {
@@ -224,9 +226,19 @@ final class CdoAttachments extends EDocumentAttachments {
 
 	private Path pendingFolder() throws IOException {
 		if (pending == null) {
-			pending = Files.createTempDirectory("bindery-cdo-attachments");
+			pending = document.recoveryAttachments();
+			temporary = pending == null;
+			if (temporary) {
+				pending = Files.createTempDirectory("bindery-cdo-attachments");
+			}
 		}
 		return pending;
+	}
+
+	/** The content of restored edits is in {@code folder} (EDOC-409). */
+	void restored(Path folder) {
+		pending = folder;
+		temporary = false;
 	}
 
 	private EDocumentException missing(EDocumentAttachment value, Throwable cause) {

@@ -13,20 +13,33 @@ import static com.humanfactor.emf.bindery.core.EDocumentAttachments.valuesIn;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.Set;
-import java.time.Instant;
-import java.util.Comparator;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+
 import org.eclipse.emf.cdo.common.branch.CDOBranch;
 import org.eclipse.emf.cdo.common.branch.CDOBranchPoint;
 import org.eclipse.emf.cdo.common.branch.CDODuplicateBranchException;
@@ -38,11 +51,35 @@ import org.eclipse.emf.edit.command.ChangeCommand;
 import org.eclipse.emf.spi.cdo.DefaultCDOMerger;
 import org.eclipse.emf.spi.cdo.InternalCDOView;
 import org.eclipse.net4j.util.collection.Pair;
+
+import com.humanfactor.emf.bindery.core.AdapterFactoryProvider;
+import com.humanfactor.emf.bindery.core.BasicEDocumentCommandStack;
+import com.humanfactor.emf.bindery.core.EDocument;
+import com.humanfactor.emf.bindery.core.EDocumentAttachments;
 import com.humanfactor.emf.bindery.core.EDocumentBranches;
+import com.humanfactor.emf.bindery.core.EDocumentCommandStack;
 import com.humanfactor.emf.bindery.core.EDocumentCommit;
+import com.humanfactor.emf.bindery.core.EDocumentConflict;
+import com.humanfactor.emf.bindery.core.EDocumentConflicts;
+import com.humanfactor.emf.bindery.core.EDocumentDiagnostic;
+import com.humanfactor.emf.bindery.core.EDocumentEditingDomainFactory;
+import com.humanfactor.emf.bindery.core.EDocumentEngine;
+import com.humanfactor.emf.bindery.core.EDocumentError;
+import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentHistory;
 import com.humanfactor.emf.bindery.core.EDocumentKeyConflict;
+import com.humanfactor.emf.bindery.core.EDocumentLinkHandler;
+import com.humanfactor.emf.bindery.core.EDocumentLinks;
+import com.humanfactor.emf.bindery.core.EDocumentListener;
+import com.humanfactor.emf.bindery.core.EDocumentListeners;
+import com.humanfactor.emf.bindery.core.EDocumentLocks;
+import com.humanfactor.emf.bindery.core.EDocumentObjectState;
 import com.humanfactor.emf.bindery.core.EDocumentQueries;
+import com.humanfactor.emf.bindery.core.EDocumentRecoveryHandler;
+import com.humanfactor.emf.bindery.core.EDocumentStackOperation;
+import com.humanfactor.emf.bindery.core.EDocumentSynchronization;
+import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
+
 import org.eclipse.emf.cdo.view.CDOQuery;
 import org.eclipse.emf.cdo.CDOState;
 import org.eclipse.emf.cdo.common.commit.CDOChangeSetData;
@@ -59,19 +96,6 @@ import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.spi.cdo.InternalCDOObject;
 import org.eclipse.emf.spi.cdo.InternalCDOTransaction;
 import org.eclipse.net4j.util.concurrent.IRWLockManager.LockType;
-import com.humanfactor.emf.bindery.core.EDocumentConflict;
-import com.humanfactor.emf.bindery.core.EDocumentConflicts;
-import com.humanfactor.emf.bindery.core.EDocumentLinkHandler;
-import com.humanfactor.emf.bindery.core.EDocumentLinks;
-import com.humanfactor.emf.bindery.core.EDocumentLocks;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BiFunction;
-import java.util.function.Consumer;
-
 import org.eclipse.emf.cdo.CDOObject;
 import org.eclipse.emf.cdo.common.id.CDOID;
 import org.eclipse.emf.cdo.common.lock.CDOLockOwner;
@@ -115,21 +139,6 @@ import org.eclipse.net4j.util.event.IEvent;
 import org.eclipse.net4j.util.event.IListener;
 import org.eclipse.net4j.util.event.ThrowableEvent;
 
-import com.humanfactor.emf.bindery.core.AdapterFactoryProvider;
-import com.humanfactor.emf.bindery.core.BasicEDocumentCommandStack;
-import com.humanfactor.emf.bindery.core.EDocument;
-import com.humanfactor.emf.bindery.core.EDocumentAttachments;
-import com.humanfactor.emf.bindery.core.EDocumentCommandStack;
-import com.humanfactor.emf.bindery.core.EDocumentStackOperation;
-import com.humanfactor.emf.bindery.core.EDocumentEditingDomainFactory;
-import com.humanfactor.emf.bindery.core.EDocumentEngine;
-import com.humanfactor.emf.bindery.core.EDocumentError;
-import com.humanfactor.emf.bindery.core.EDocumentException;
-import com.humanfactor.emf.bindery.core.EDocumentListener;
-import com.humanfactor.emf.bindery.core.EDocumentListeners;
-import com.humanfactor.emf.bindery.core.EDocumentObjectState;
-import com.humanfactor.emf.bindery.core.EDocumentSynchronization;
-import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 import com.humanfactor.emf.bindery.engine.xmi.XmiUpgrading;
 import com.humanfactor.emf.upgrade.MigrationCancelledException;
 import com.humanfactor.emf.upgrade.NewerVersionException;
@@ -203,6 +212,9 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	/** An offline document's actions beyond NOSSC and its state against the server, else {@code null}. */
 	private final CdoOffline.Document offline;
 	private boolean copyReleased;
+	/** Keeps the uncommitted edits in a file (EDOC-409), or {@code null}. */
+	private CdoRecovery recovery;
+	private volatile boolean merged;
 
 	CdoDocument(CdoDocumentEngine engine, CdoAddress address, CDONet4jSession session, Map<String, ?> options,
 			boolean readOnly) {
@@ -268,6 +280,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		this.view = opener.apply(resourceSet, this.readOnly);
 		view.addListener(viewListener);
 		configureView();
+		startRecovery();
 		session.addListener(sessionListener);
 		this.offline = copy == null ? null : copy.attach(this);
 	}
@@ -366,9 +379,126 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		} finally {
 			monitor.done();
 		}
-		upgradeIfOlder(monitor);
+		if (!restoreEdits()) {
+			upgradeIfOlder(monitor);
+		}
 		keys.report(getRoot().eResource());
 		open = true;
+	}
+
+	// --- Recovery files (EDOC-409) ---
+
+	/** Keeps the uncommitted edits in the folder of {@link #OPTION_RECOVERY_FOLDER}, if the document can have any. */
+	private void startRecovery() {
+		if (recovery == null && !readOnly && copy == null
+				&& options.get(OPTION_RECOVERY_FOLDER) instanceof File folder) {
+			recovery = new CdoRecovery(this, folder.toPath());
+		}
+	}
+
+	/**
+	 * Asks about edits that a program left without saving or discarding them (EDOC-409).
+	 *
+	 * @return whether the document has them now, upgraded if need be
+	 * @throws EDocumentException EDOC-409 if the user cancelled; EDOC-301 if they can't be restored; the file stays
+	 */
+	private boolean restoreEdits() throws EDocumentException {
+		if (recovery == null) {
+			return false;
+		}
+		for (CdoRecovery.Leftover found = recovery.find(); found != null; found = recovery.find()) {
+			boolean settled = false;
+			try {
+				CdoRecovery.Content content = null;
+				Exception problem = null;
+				try {
+					content = recovery.read(found);
+				} catch (IOException e) {
+					problem = e;
+				} catch (RuntimeException e) {
+					EDocumentException failure = engine.failure(e, uri, address.server());
+					if (failure.getError() != EDocumentError.UNREADABLE) {
+						throw failure;
+					}
+					problem = e;
+				}
+				if (content != null && !content.unsaved) {
+					recovery.discard(found); // the server has them: only its answer was lost
+					settled = true;
+					continue;
+				}
+				EDocumentDiagnostic question = engine.diagnostic(EDocumentError.UNSAVED_EDITS_FOUND, uri)
+						.value("time", DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+								.withZone(ZoneId.systemDefault()).format(found.time()))
+						.build();
+				switch (EDocumentRecoveryHandler.ask(options, question, found.time())) {
+				case RESTORE -> {
+					if (content == null) {
+						throw notRestored(problem);
+					}
+					try {
+						recovery.restore(found, content);
+					} catch (RuntimeException e) {
+						EDocumentException failure = engine.failure(e, uri, address.server());
+						throw failure.getError() == EDocumentError.UNREADABLE ? notRestored(e) : failure;
+					}
+					settled = true;
+					Path files = recovery.restoredAttachments();
+					if (files != null) {
+						attachments.restored(files);
+					}
+					upgradeNeeded = content.upgraded;
+					stack().markSaveNeeded();
+					return content.upgraded;
+				}
+				case DISCARD -> {
+					recovery.discard(found);
+					settled = true;
+				}
+				case CANCEL -> throw new EDocumentException(question);
+				}
+			} finally {
+				if (!settled) {
+					recovery.leave(found);
+				}
+			}
+		}
+		return false;
+	}
+
+	private EDocumentException notRestored(Exception problem) {
+		String detail = problem.getMessage() == null ? problem.getClass().getSimpleName() : problem.getMessage();
+		return engine.diagnostic(EDocumentError.UNREADABLE, uri)
+				.value("detail", "its unsaved edits can't be restored: " + detail).cause(problem).toException();
+	}
+
+	/** @return the recovery file's folder for new attachment content, or {@code null} for a temporary one */
+	Path recoveryAttachments() {
+		try {
+			return recovery == null ? null : recovery.attachments();
+		} catch (IOException e) {
+			return null; // writing the edits says what is wrong with the folder
+		}
+	}
+
+	CDOID resourceID() {
+		return rootResource.cdoID();
+	}
+
+	/**
+	 * @return whether the transaction holds a merge of another branch (ON-06), which the recovery file doesn't keep:
+	 *         CDO has to commit it as one
+	 */
+	boolean isMerged() {
+		return merged;
+	}
+
+	boolean isTaken(CdoSentCommit commit) {
+		return ((CdoSession) session).isTaken(commit);
+	}
+
+	void keepSent(CdoSentCommit commit) {
+		((CdoSession) session).keepSent((InternalCDOTransaction) view, commit);
 	}
 
 	/**
@@ -778,6 +908,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		checkOpen();
 		if (!readOnly) {
 			rollbackTransaction(transaction());
+			editsSettled();
 			endMerge(); // Rollback discards the merge (ON-06)
 			forgetKeys();
 			stack().flush();
@@ -832,10 +963,12 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			view.close();
 			view = session.openTransaction(resourceSet);
 			view.addListener(viewListener);
-		configureView();
+			configureView();
 			readOnly = false;
+			startRecovery();
 		} else {
 			rollbackTransaction(transaction());
+			editsSettled();
 		}
 		forgetKeys();
 		// CDO tells this view about the other transaction's commit in another thread.
@@ -882,6 +1015,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			save(options, monitor);
 		} else if (!readOnly) {
 			rollbackTransaction(transaction());
+			editsSettled();
 		}
 		dispose();
 		engine.closed(this, address);
@@ -994,6 +1128,9 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	}
 
 	void dispose() {
+		if (open && recovery != null) {
+			recovery.flush(); // not closed by the user: the edits are found at the next Open
+		}
 		open = false;
 		endMerge();
 		if (offline != null) {
@@ -1005,6 +1142,9 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			view.close();
 		}
 		attachments.dispose();
+		if (recovery != null) {
+			recovery.close();
+		}
 		if (ownsAdapterFactory && adapterFactory instanceof ComposedAdapterFactory composed) {
 			composed.dispose();
 		}
@@ -1055,7 +1195,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	// --- Business keys (SH-10) ---
 
 	/** Tells that the model isn't as it was when {@link #keyConflicts} were found. */
-	private final class ChangeHandler implements CDOTransactionHandler1 {
+	private final class ChangeHandler implements CDOTransactionHandler1.WithUndo {
 
 		@Override
 		public void attachingObject(CDOTransaction transaction, CDOObject object) {
@@ -1071,11 +1211,27 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		public void modifyingObject(CDOTransaction transaction, CDOObject object, CDOFeatureDelta featureDelta) {
 			changed();
 		}
+
+		@Override
+		public void undoingObject(CDOTransaction transaction, CDOObject object, CDOFeatureDelta featureDelta) {
+			changed();
+		}
 	}
 
 	private void changed() {
 		changes.incrementAndGet();
 		keyConflicts = null;
+		if (open && recovery != null) {
+			recovery.changed();
+		}
+	}
+
+	/** The uncommitted edits were committed or discarded. */
+	private void editsSettled() {
+		merged = false;
+		if (recovery != null) {
+			recovery.clear();
+		}
 	}
 
 	/** The duplicates to decide (SH-10): none until an action found some, and then as the model is now. */
@@ -1287,9 +1443,13 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		transaction.getNewObjects().values().forEach(changed::add);
 		transaction.getDirtyObjects().values().forEach(changed::add);
 		List<CDOResourceNode> stored = attachments.store(valuesIn(changed.iterator()), transaction);
+		boolean recorded = transaction == view && open && recovery != null && recovery.saving();
 		try {
 			transaction.commit();
 		} catch (CommitException | RuntimeException e) {
+			if (recorded && !isUnanswered(transaction)) {
+				recovery.refused();
+			}
 			if (!isUnanswered(transaction)) { // or the server may have them
 				for (CDOResourceNode node : stored) {
 					EcoreUtil.remove(node);
@@ -1303,6 +1463,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		if (transaction == view) {
 			stack().saveIsDone();
 			upgradeNeeded = false;
+			editsSettled();
 		}
 		attachments.saved();
 	}
@@ -1809,6 +1970,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 				}
 			}
 			stack().flush();
+			changed();
 			findKeyConflicts();
 		}
 
@@ -1959,6 +2121,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 				object.cdoInternalPostLoad();
 				internal.registerAttached(object, true);
 			}
+			CdoEdits.skipIds(internal);
 		}
 
 		/** @return the raw value of {@code feature} in {@code revision}, for comparing */
@@ -2477,6 +2640,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			try {
 				CDOTransaction transaction = transaction();
 				transaction.merge(source.getHead(), merger);
+				merged = true;
 				// As after resolving a commit's conflicts: CDO leaves the merged elements dirty without the
 				// revision a later edit compares with, so record this branch's committed one (SH-09).
 				Map<CDOID, CDORevision> before = new HashMap<>();

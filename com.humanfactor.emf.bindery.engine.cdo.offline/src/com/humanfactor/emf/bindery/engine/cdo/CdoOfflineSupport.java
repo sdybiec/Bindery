@@ -25,12 +25,14 @@ import java.util.Map;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.eclipse.emf.cdo.CDOObject;
 import org.eclipse.emf.cdo.common.CDOCommonSession.Options.PassiveUpdateMode;
 import org.eclipse.emf.cdo.common.branch.CDOBranch;
+import org.eclipse.emf.cdo.common.commit.CDOChangeSet;
 import org.eclipse.emf.cdo.common.commit.CDOChangeSetData;
 import org.eclipse.emf.cdo.common.commit.CDOCommitInfo;
 import org.eclipse.emf.cdo.common.id.CDOID;
@@ -48,6 +50,7 @@ import org.eclipse.emf.cdo.server.db.CDODBUtil;
 import org.eclipse.emf.cdo.server.db.mapping.IMappingStrategy;
 import org.eclipse.emf.cdo.session.CDOSessionConfiguration;
 import org.eclipse.emf.cdo.session.CDOSessionInvalidationEvent;
+import org.eclipse.emf.cdo.spi.common.branch.CDOBranchUtil;
 import org.eclipse.emf.cdo.transaction.CDOCommitContext;
 import org.eclipse.emf.cdo.transaction.CDOMerger;
 import org.eclipse.emf.cdo.transaction.CDOTransaction;
@@ -67,11 +70,14 @@ import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.emf.spi.cdo.DefaultCDOMerger;
+import org.eclipse.emf.spi.cdo.InternalCDOSession;
 import org.eclipse.emf.spi.cdo.InternalCDOTransaction.ChangeSetOutdatedException;
+import org.eclipse.emf.spi.cdo.InternalCDOTransaction;
 import org.eclipse.net4j.db.DBUtil;
 import org.eclipse.net4j.db.h2.H2Adapter;
 import org.eclipse.net4j.util.container.ContainerEventAdapter;
 import org.eclipse.net4j.util.container.IContainer;
+import org.eclipse.net4j.util.container.IManagedContainer;
 import org.eclipse.net4j.util.event.IListener;
 import org.eclipse.net4j.util.lifecycle.LifecycleUtil;
 import org.eclipse.net4j.util.security.IPasswordCredentials;
@@ -247,9 +253,14 @@ final class CdoOfflineSupport implements CdoOffline {
 		/** The newest commit on the server's {@code MAIN} that the watch has heard of, or 0. */
 		volatile long serverHead;
 		private volatile CDONet4jSession watch;
+		private volatile Thread watcher;
 		private volatile boolean closed;
 		/** Whether the workspace's next session on the server is a Commit's. */
 		private boolean committing;
+		/** Runs an Update, whose changes go into the next transaction that its thread opens on the local session. */
+		private volatile Updating updating;
+		/** Why {@link #letGo} closed the transaction of the Update or Commit that is under way, or null. */
+		private RuntimeException stopped;
 
 		LocalCopy(CdoAddress address, Map<String, ?> options, File folder) {
 			this.address = address;
@@ -275,7 +286,11 @@ final class CdoOfflineSupport implements CdoOffline {
 
 		/** A configuration for a session on the server, signing in through {@link #credentials}. */
 		CDONet4jSessionConfiguration remote() {
-			CDONet4jSessionConfiguration configuration = engine.remoteConfiguration(address, options);
+			return remote(engine.container());
+		}
+
+		private CDONet4jSessionConfiguration remote(IManagedContainer container) {
+			CDONet4jSessionConfiguration configuration = engine.remoteConfiguration(container, address, options);
 			credentials.provider = configuration.getCredentialsProvider() instanceof IPasswordCredentialsProvider p
 					? p
 					: null;
@@ -299,13 +314,46 @@ final class CdoOfflineSupport implements CdoOffline {
 							protected void onAdded(IContainer<CDOView> session, CDOView view) {
 								if (view instanceof CDOTransaction transaction) {
 									transaction.addTransactionHandler(new OthersFirst(taken));
+									letGo((InternalCDOTransaction) transaction, workspace::getLocalChanges);
 								}
 							}
 						});
 					}
 				});
 			}
+			Updating update = updating;
+			if (update != null) {
+				configuration.setPassiveUpdateEnabled(false); // the newest commit stays the one the Update takes
+				configuration.addListener(event -> {
+					if (event instanceof CDOSessionConfiguration.SessionOpenedEvent opened) {
+						update.server = (InternalCDOSession) opened.getOpenedSession();
+					}
+				});
+			}
 			return configuration;
+		}
+
+		/**
+		 * Runs {@link CdoMoves} in a listener, whose exceptions Net4j only logs: if it fails, closes the transaction,
+		 * so that CDO can't apply the changes to it and lose what the moved elements contain.
+		 */
+		private void letGo(InternalCDOTransaction transaction, Supplier<CDOChangeSetData> changes) {
+			try {
+				CdoMoves.letGo(transaction, changes.get());
+			} catch (RuntimeException e) {
+				stopped = e;
+				transaction.close();
+			}
+		}
+
+		/** Runs an Update or Commit of the workspace; if {@link #letGo} stopped it, fails with the reason for that. */
+		private <T> T applying(Supplier<T> work) {
+			stopped = null;
+			try {
+				return work.get();
+			} catch (RuntimeException e) {
+				throw stopped != null ? stopped : e;
+			}
 		}
 
 		void resume() throws EDocumentException {
@@ -364,6 +412,26 @@ final class CdoOfflineSupport implements CdoOffline {
 			local.options().setPassiveUpdateMode(PassiveUpdateMode.CHANGES);
 			CDOPackageRegistry packages = local.getPackageRegistry();
 			packages.putEPackage(BinderyTypes.eINSTANCE);
+			// CDO's workspace opens the transaction and applies the merged changes to it right after.
+			local.addListener(new ContainerEventAdapter<CDOView>() {
+				@Override
+				protected void onAdded(IContainer<CDOView> session, CDOView view) {
+					Updating update = updating;
+					if (update != null && update.thread == Thread.currentThread()
+							&& view instanceof InternalCDOTransaction transaction) {
+						letGo(transaction, update::changes);
+					}
+				}
+			});
+		}
+
+		CDOTransaction update(Merger merger) throws EDocumentException {
+			updating = new Updating(this, merger);
+			try {
+				return onServer(() -> applying(() -> workspace.update(merger)));
+			} finally {
+				updating = null;
+			}
 		}
 
 		@Override
@@ -397,6 +465,10 @@ final class CdoOfflineSupport implements CdoOffline {
 		void close() {
 			closed = true;
 			closed(this);
+			Thread watching = watcher;
+			if (watching != null) {
+				end(watching);
+			}
 			CDONet4jSession session = watch;
 			watch = null;
 			if (session != null) {
@@ -406,6 +478,26 @@ final class CdoOfflineSupport implements CdoOffline {
 				workspace.close();
 			}
 			credentials.refused();
+		}
+
+		/**
+		 * Ends the watch's wait for an answer, or else closing the engine's connection waits for it too, up to 10
+		 * seconds. Net4j loses an interrupt that comes before it waits, so this tries until the watch ends, on a thread
+		 * of its own.
+		 */
+		private static void end(Thread watching) {
+			Thread ending = new Thread(() -> {
+				try {
+					for (int i = 0; i < 200 && watching.isAlive(); i++) {
+						watching.interrupt();
+						watching.join(50);
+					}
+				} catch (InterruptedException e) {
+					// Nobody interrupts this thread.
+				}
+			}, "Bindery CDO offline watch ends");
+			ending.setDaemon(true);
+			ending.start();
 		}
 
 		boolean isOutOfDate() {
@@ -421,15 +513,28 @@ final class CdoOfflineSupport implements CdoOffline {
 			if (watch != null || closed) {
 				return;
 			}
-			Thread thread = new Thread(this::watch, "Bindery CDO offline watch: " + address.repository());
+			IManagedContainer container = engine.container(); // one made later would outlive the engine
+			Thread thread = new Thread(() -> watch(container), "Bindery CDO offline watch: " + address.repository());
 			thread.setDaemon(true);
+			watcher = thread;
 			thread.start();
 		}
 
-		private void watch() {
+		private void watch(IManagedContainer container) {
+			try {
+				startSession(container);
+			} finally {
+				watcher = null;
+			}
+		}
+
+		private void startSession(IManagedContainer container) {
+			if (closed) {
+				return;
+			}
 			CDONet4jSession session;
 			try {
-				session = remote().openNet4jSession();
+				session = remote(container).openNet4jSession();
 			} catch (RuntimeException e) {
 				return;
 			}
@@ -561,12 +666,14 @@ final class CdoOfflineSupport implements CdoOffline {
 			copy.committing = true;
 			try {
 				copy.onServer(() -> {
-					try {
-						return copy.workspace
-								.checkin(comment instanceof String text && !text.isEmpty() ? text : null);
-					} catch (CommitException e) {
-						throw new CheckinFailed(e);
-					}
+					return copy.applying(() -> {
+						try {
+							return copy.workspace
+									.checkin(comment instanceof String text && !text.isEmpty() ? text : null);
+						} catch (CommitException e) {
+							throw new CheckinFailed(e);
+						}
+					});
 				});
 			} catch (EDocumentException e) {
 				othersFirst = cause(e, OthersCommittedFirst.class);
@@ -688,7 +795,7 @@ final class CdoOfflineSupport implements CdoOffline {
 			Merger merger = new Merger(choices);
 			CDOTransaction merged;
 			try {
-				merged = copy.onServer(() -> copy.workspace.update(merger));
+				merged = copy.update(merger);
 			} catch (EDocumentException e) {
 				if (cause(e, CDOMerger.ConflictException.class)) {
 					conflicts.found(merger.getConflicts());
@@ -808,6 +915,30 @@ final class CdoOfflineSupport implements CdoOffline {
 		}
 	}
 
+	/** An Update that is under way on the thread that made this. */
+	private static final class Updating {
+		final Thread thread = Thread.currentThread();
+		private final LocalCopy copy;
+		private final Merger merger;
+		/** The workspace's session on the server. */
+		InternalCDOSession server;
+
+		Updating(LocalCopy copy, Merger merger) {
+			this.copy = copy;
+			this.merger = merger;
+		}
+
+		/** The changes CDO is about to apply: the merged ones or, as it doesn't merge without local ones, the server's. */
+		CDOChangeSetData changes() {
+			if (merger.result != null) {
+				return merger.result;
+			}
+			CDOBranch main = server.getBranchManager().getMainBranch();
+			return server.getSessionProtocol().loadChangeSets(CDOBranchUtil.createRange(
+					main.getPoint(copy.workspace.getTimeStamp()), main.getPoint(server.getLastUpdateTime())))[0];
+		}
+	}
+
 	/**
 	 * CDO's per-feature merger, with the target being the local copy's changes and the source the server's. An
 	 * element the local copy deleted and the server changed stays deleted. With choices (SH-09), an element resolved
@@ -817,9 +948,18 @@ final class CdoOfflineSupport implements CdoOffline {
 	private static final class Merger extends DefaultCDOMerger.PerFeature.ManyValued {
 		private final Map<CDOID, EDocumentConflict.Resolution> choices;
 		private boolean keepingMine;
+		/** The changes of both, once they are merged. */
+		private CDOChangeSetData result;
 
 		Merger(Map<CDOID, EDocumentConflict.Resolution> choices) {
 			this.choices = choices;
+		}
+
+		@Override
+		public synchronized CDOChangeSetData merge(CDOChangeSet target, CDOChangeSet source) throws ConflictException {
+			result = null;
+			result = super.merge(target, source);
+			return result;
 		}
 
 		@Override

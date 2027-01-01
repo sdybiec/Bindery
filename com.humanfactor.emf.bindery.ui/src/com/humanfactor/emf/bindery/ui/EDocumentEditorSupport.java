@@ -62,9 +62,11 @@ import com.humanfactor.emf.bindery.core.EDocumentEngines;
 import com.humanfactor.emf.bindery.core.EDocumentException;
 import com.humanfactor.emf.bindery.core.EDocumentLinkHandler;
 import com.humanfactor.emf.bindery.core.EDocumentListener;
+import com.humanfactor.emf.bindery.core.EDocumentRecoveryHandler;
 import com.humanfactor.emf.bindery.core.EDocumentUnloading;
 import com.humanfactor.emf.bindery.ui.EDocumentCloseConfirmer.Answer;
 import com.humanfactor.emf.bindery.ui.dialogs.EDocumentDialogs;
+import com.humanfactor.emf.bindery.ui.internal.RecoveryFolder;
 import com.humanfactor.emf.partitioning.jface.ObjectIdComparer;
 
 /**
@@ -229,7 +231,8 @@ public class EDocumentEditorSupport {
 	 * The support a generated editor uses, as {@link #forEditor(IEditorPart, AdapterFactoryProvider)}, with
 	 * {@code documentOptions} added to the options every action on the document passes to the SPI: the generated
 	 * editor's {@code documentOptions()}, such as an engine's eviction budget (02-engines.md, Partitioning).
-	 * The support's own options win over them. It also says on the editor's status line when the oldest changes
+	 * The support's own options win over them, except for the folder that unsaved edits are kept in for after a crash
+	 * ({@link EDocument#OPTION_RECOVERY_FOLDER}), which is in the workspace unless they name one. It also says on the editor's status line when the oldest changes
 	 * can no longer be undone (02-engines.md, Partitioning, Undo and Redo).
 	 */
 	public static EDocumentEditorSupport forEditor(IEditorPart editor, AdapterFactoryProvider adapterFactories,
@@ -241,6 +244,8 @@ public class EDocumentEditorSupport {
 		}
 		options.put(EDocument.OPTION_WARNING_HANDLER, EDocumentDialogs.warningHandler(shell));
 		options.put(EDocumentLinkHandler.OPTION_LINK_HANDLER, EDocumentDialogs.linkHandler(shell));
+		options.put(EDocumentRecoveryHandler.OPTION_RECOVERY_HANDLER, EDocumentDialogs.recoveryHandler(shell));
+		RecoveryFolder.addTo(options);
 		options.put(EDocument.OPTION_CREDENTIAL_PROVIDER, EDocumentDialogs.credentialProvider(shell));
 		if (adapterFactories != null) {
 			options.put(EDocument.OPTION_ADAPTER_FACTORY_PROVIDER, adapterFactories);

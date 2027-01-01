@@ -17,8 +17,11 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 import org.eclipse.emf.cdo.common.branch.CDOBranch;
+import org.eclipse.emf.cdo.common.branch.CDOBranchPoint;
+import org.eclipse.emf.cdo.common.commit.CDOChangeSetData;
 import org.eclipse.emf.cdo.common.id.CDOID;
 import org.eclipse.emf.cdo.common.lock.CDOLockOwner;
+import org.eclipse.emf.cdo.common.revision.CDORevisionProvider;
 import org.eclipse.emf.cdo.common.util.NotAuthenticatedException;
 import org.eclipse.emf.cdo.common.util.TransportException;
 import org.eclipse.emf.cdo.internal.net4j.CDONet4jSessionConfigurationImpl;
@@ -35,8 +38,8 @@ import org.eclipse.net4j.channel.ChannelException;
 import org.eclipse.net4j.connector.ConnectorException;
 import org.eclipse.net4j.connector.IConnector;
 import org.eclipse.net4j.signal.RemoteException;
-import org.eclipse.net4j.util.container.IManagedContainer;
 import org.eclipse.net4j.util.concurrent.TimeoutRuntimeException;
+import org.eclipse.net4j.util.container.IManagedContainer;
 import org.eclipse.net4j.util.io.IORuntimeException;
 import org.eclipse.net4j.util.io.IOTimeoutException;
 import org.eclipse.net4j.util.lifecycle.LifecycleException;
@@ -378,6 +381,21 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 				adjustLockOwner();
 			}
 		}
+
+		@Override
+		public ApplyChangeSetResult applyChangeSet(CDOChangeSetData changes, CDORevisionProvider baseProvider,
+				CDORevisionProvider targetProvider, CDOBranchPoint source, boolean keepVersions)
+				throws ChangeSetOutdatedException {
+			synchronized (getViewMonitor()) {
+				lockView();
+				try {
+					CdoMoves.letGo(this, changes);
+					return super.applyChangeSet(changes, baseProvider, targetProvider, source, keepVersions);
+				} finally {
+					unlockView();
+				}
+			}
+		}
 	}
 
 	/**
@@ -405,6 +423,16 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 	@Override
 	protected InternalCDOTransaction createTransaction(CDOBranch branch) {
 		return new Transaction(this, branch);
+	}
+
+	/** @return whether the server took {@code commit}, which an earlier program sent (EDOC-409) */
+	boolean isTaken(CdoSentCommit commit) {
+		return commit.isTaken(connection);
+	}
+
+	/** Has the next commit of {@code transaction} go on from {@code commit}, which the server took (EDOC-409). */
+	void keepSent(InternalCDOTransaction transaction, CdoSentCommit commit) {
+		connection.keep(transaction, commit);
 	}
 
 	/** @return whether the server took a commit of {@code transaction} that is still without its answer */

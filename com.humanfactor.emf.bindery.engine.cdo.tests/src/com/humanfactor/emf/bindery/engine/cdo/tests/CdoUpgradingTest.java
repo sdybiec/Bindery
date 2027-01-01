@@ -19,6 +19,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -40,6 +41,7 @@ import org.eclipse.net4j.signal.SignalCounter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentDiagnostic;
@@ -308,6 +310,40 @@ class CdoUpgradingTest {
 		EDocument again = engine.open(uri, answering(Decision.CANCEL, new ArrayList<>()), null);
 		assertFalse(again.isUpgradeNeeded());
 		assertEquals(1, upgrader.upgrades);
+	}
+
+	/** An upgrade that wasn't saved before a crash comes back with the edits made since (EDOC-409). */
+	@Test
+	void edoc409_anUnsavedUpgradeIsRestoredWithoutUpgradingAgain(@TempDir Path temp) throws Exception {
+		URI uri = writeOld("Orders.tracker", "One", "Two");
+		List<EDocumentDiagnostic> asked = new ArrayList<>();
+		Map<String, Object> options = new HashMap<>(answering(Decision.CONTINUE, asked));
+		Path folder = temp.resolve("first");
+		options.put(EDocument.OPTION_RECOVERY_FOLDER, folder.toFile());
+		EDocument doc = engine.open(uri, options, null);
+		CdoDocumentEngineTest.set(doc, doc.getRoot(), V2.name(), "Mine");
+		long end = System.nanoTime() + 20_000_000_000L;
+		while (!CdoRecoveryTest.holds(folder, "Mine")) {
+			assertTrue(System.nanoTime() < end, "the edits are written");
+			Thread.sleep(20);
+		}
+		Path left = temp.resolve("left");
+		CdoRecoveryTest.copy(folder, left);
+		engine.dispose();
+		asked.clear();
+		options.put(EDocument.OPTION_RECOVERY_FOLDER, left.toFile());
+
+		doc = engine.open(uri, options, null);
+
+		assertEquals(List.of(EDocumentError.UNSAVED_EDITS_FOUND),
+				asked.stream().map(EDocumentDiagnostic::getError).toList());
+		assertEquals(1, upgrader.upgrades);
+		assertTrue(doc.isUpgradeNeeded());
+		assertEquals("Mine", doc.getRoot().eGet(V2.name()));
+		assertEquals(OLD + " [One, Two]", stored(uri));
+		doc.save(null, null);
+		assertFalse(doc.isUpgradeNeeded());
+		assertEquals(NEW + " [One, Two]", stored(uri));
 	}
 
 	@Test

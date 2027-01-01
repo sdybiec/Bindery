@@ -97,6 +97,17 @@ final class CdoSentCommit {
 		packages = List.copyOf(context.getNewPackageUnits());
 	}
 
+	/** A commit that a recovery file tells of (EDOC-409): the elements as they were sent. */
+	CdoSentCommit(InternalCDOTransaction transaction, Map<CDOID, InternalCDORevision> added,
+			Map<CDOID, InternalCDORevision> changed, Set<CDOID> detached) {
+		this.transaction = transaction;
+		branch = transaction.getBranch();
+		this.added.putAll(added);
+		this.changed.putAll(changed);
+		this.detached = Set.copyOf(detached);
+		packages = List.of();
+	}
+
 	/** A copy of the element as it is now, which later edits don't change, with IDs for the elements it refers to. */
 	private InternalCDORevision copy(CDOObject object) {
 		InternalCDORevision copy = ((InternalCDORevision) object.cdoRevision()).copy();

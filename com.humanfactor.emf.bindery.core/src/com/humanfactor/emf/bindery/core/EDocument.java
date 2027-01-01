@@ -81,6 +81,14 @@ public interface EDocument {
 	 */
 	String OPTION_SYNC_TIMEOUT = "com.humanfactor.emf.bindery.core.syncTimeout";
 
+	/**
+	 * New and Open option, a {@link java.io.File}: the folder in which an engine whose Save sends the changes to a
+	 * server keeps those not saved yet, to restore them after a crash (EDOC-409, {@link EDocumentRecoveryHandler}). The
+	 * files hold model content and aren't encrypted. Without it, or with another value, none are kept. Only CDO
+	 * documents in online mode use it: other engines keep changes where they are.
+	 */
+	String OPTION_RECOVERY_FOLDER = "com.humanfactor.emf.bindery.core.recoveryFolder";
+
 	/** How long Sync waits for other users unless {@link #OPTION_SYNC_TIMEOUT} says otherwise. */
 	Duration DEFAULT_SYNC_TIMEOUT = Duration.ofSeconds(30);
 

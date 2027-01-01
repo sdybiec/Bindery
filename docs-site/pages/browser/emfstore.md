@@ -64,6 +64,7 @@ If another user deleted an element, only theirs can be kept. If yet another vers
 ## Limits
 
 - **Changes that aren't committed are lost when the page closes or reloads,** saved or not. Ask `emfstore.hasPending()` whether there are any, and warn the user.
+- **At most five projects can be in use in one browser,** counting all its tabs. With six, requests to the server wait without an error until the documents of one are closed.
 - Projects can't be created in the browser.
 - Attachments aren't supported: New asks before it stores a model with attachment values ([EDOC-801](../reference/errors.md#edoc-801)).
 - There is no version history, and [business keys](index.md#business-keys) aren't checked by Commit.

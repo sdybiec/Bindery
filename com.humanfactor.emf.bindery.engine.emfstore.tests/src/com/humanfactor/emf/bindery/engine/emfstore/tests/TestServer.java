@@ -104,8 +104,9 @@ final class TestServer {
 		properties.setProperty(ServerConfiguration.AUTHENTICATION_POLICY, "model");
 		properties.setProperty(ServerConfiguration.KEYSTORE_ALIAS, ALIAS);
 		properties.setProperty(ServerConfiguration.KEYSTORE_PASSWORD, PASSWORD);
-		// The interface for browsers, on a free port.
+		// The interface for browsers, on a free port, for the pages of web-emfstore's tests (vitest.config.mjs).
 		properties.setProperty(ServerConfiguration.WEB_PORT, "0");
+		properties.setProperty(ServerConfiguration.WEB_ORIGINS, "http://localhost:47804");
 		// Without a super user password the server makes one up.
 		properties.setProperty(ServerConfiguration.SUPER_USER_PASSWORD, SUPER_PASSWORD);
 		Path conf = Path.of(ServerConfiguration.getConfFile());

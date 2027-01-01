@@ -7,14 +7,14 @@
 // SPDX-License-Identifier: EPL-2.0
 
 // What the tests against a real EMFStore server share. EmfStoreBrowserTest, in
-// com.humanfactor.emf.bindery.engine.emfstore.tests, starts the server, fills projects from the desktop and runs them.
-import { readFileSync } from "node:fs";
+// com.humanfactor.emf.bindery.engine.emfstore.tests, starts the server, fills projects from the desktop and runs them, in
+// Node.js and in a browser. vitest.config.mjs reads what it says about the server.
+import { files, setup as given } from "virtual:server-setup";
 import { create, type EClass, type EList, type EObject, type EPackage, globalRegistry, ResourceSet } from "@emf-sapwood/core";
 import { AddCommand, SetCommand } from "@emf-sapwood/edit";
 import { loadXmi } from "@emf-sapwood/xmi";
 import type { EDocument, EDocumentDiagnostic } from "@humanfactor/bindery-web";
 import { EmfStoreClient } from "emfstore-web-client";
-import { registerLibrary } from "../../web/test/fixtures.ts";
 import { type EmfStoreDocument, EmfStoreDocumentEngine } from "../src/index.ts";
 
 interface Setup {
@@ -24,16 +24,13 @@ interface Setup {
   readonly server: string;
   readonly user: string;
   readonly password: string;
-  /** The Ecore file of the desktop tests' ContractModel. */
-  readonly model: string;
   /** Projects that each hold sales/Orders, with Order 1 and Order 2, and shared/Products, with Product 1. */
   readonly projects: string[];
   /** A project with one document, named Old, and no folders. */
   readonly old: string;
 }
 
-export const setup = JSON.parse(readFileSync(process.env["BINDERY_EMFSTORE_SETUP"] ??
-  fail("Run these tests through EmfStoreBrowserTest, which starts an EMFStore server"), "utf8")) as Setup;
+export const setup = given as Setup;
 
 function fail(message: string): never {
   throw new Error(message);
@@ -43,28 +40,54 @@ let model: EPackage | null = null;
 
 export async function registerModel(): Promise<EPackage> {
   if (model === null) {
-    await registerLibrary(); // and Bindery's types
-    const resource = new ResourceSet().createResource("file:/tracker.ecore");
-    loadXmi(resource, readFileSync(setup.model));
-    model = resource.contents.get(0) as EPackage;
-    for (const each of model.eAllContents()) {
-      const feature = each.eClass().getEStructuralFeature("eType");
-      const type = feature === null ? null : each.eGet(feature) as EObject | null;
-      if (type?.eIsProxy()) {
-        each.eSet(feature!, globalRegistry.getEObject(String(type.eProxyURI())) ?? fail(`No ${type.eProxyURI()}`));
-      }
-    }
-    globalRegistry.register(model);
+    register(files.types); // Bindery's types
+    model = register(files.model); // the desktop tests' ContractModel
   }
   return model;
 }
+
+function register(ecore: string): EPackage {
+  const resource = new ResourceSet().createResource("file:/model.ecore");
+  loadXmi(resource, ecore);
+  const loaded = resource.contents.get(0) as EPackage;
+  for (const each of loaded.eAllContents()) {
+    const feature = each.eClass().getEStructuralFeature("eType");
+    const type = feature === null ? null : each.eGet(feature) as EObject | null;
+    if (type?.eIsProxy()) {
+      each.eSet(feature!, globalRegistry.getEObject(String(type.eProxyURI())) ?? fail(`No ${type.eProxyURI()}`));
+    }
+  }
+  globalRegistry.register(loaded);
+  return loaded;
+}
+
+const opened = new Set<EDocument>();
 
 /** An engine as another user's page has it. */
 export async function newPage(): Promise<EmfStoreDocumentEngine> {
   await registerModel();
   const client = new EmfStoreClient({ url: setup.url });
   await client.logIn(setup.user, setup.password);
-  return new EmfStoreDocumentEngine({ client: () => client });
+  const engine = new EmfStoreDocumentEngine({ client: () => client });
+  for (const method of ["open", "create"] as const) {
+    const original = (engine[method] as (...given: unknown[]) => Promise<EDocument>).bind(engine);
+    Object.assign(engine, {
+      [method]: async (...given: unknown[]) => {
+        const document = await original(...given);
+        opened.add(document);
+        return document;
+      },
+    });
+  }
+  return engine;
+}
+
+/** Ends what a test left open. A browser keeps six connections to a server, and each project in use has one. */
+export async function closeAll(): Promise<void> {
+  for (const document of opened) {
+    await document.close("discard", answering(true));
+  }
+  opened.clear();
 }
 
 let used = 0;

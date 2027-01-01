@@ -346,6 +346,12 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 	 * connects through the engine's {@link Connector} and signs in through the credential provider (SH-07).
 	 */
 	CDONet4jSessionConfiguration remoteConfiguration(CdoAddress address, Map<String, ?> options) {
+		return remoteConfiguration(container(), address, options);
+	}
+
+	/** As {@link #remoteConfiguration(CdoAddress, Map)}, in this container, which fails once the engine is disposed. */
+	CDONet4jSessionConfiguration remoteConfiguration(IManagedContainer in, CdoAddress address,
+			Map<String, ?> options) {
 		EDocumentCredentialProvider given = EDocumentCredentialProvider.from(options);
 		EDocumentCredentialProvider provider = given != null ? given : lastProvider;
 		EDocumentCredentialProvider.Request request = new EDocumentCredentialProvider.Request(ID, address.server(),
@@ -355,7 +361,7 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		asker.signedIn = true; // asks each time: the provider offers a remembered password without the dialog
 		IConnector net4j;
 		try {
-			net4j = connector.connect(container(), address.server());
+			net4j = connector.connect(in, address.server());
 		} catch (TimeoutRuntimeException | ConnectorException e) {
 			throw e;
 		} catch (RuntimeException e) {
@@ -824,7 +830,7 @@ public final class CdoDocumentEngine implements EDocumentEngine {
 		return diagnostic(EDocumentError.UNREADABLE, uri).value("detail", detail).cause(e).toException();
 	}
 
-	private synchronized IManagedContainer container() {
+	synchronized IManagedContainer container() {
 		if (container == null) {
 			container = ContainerUtil.createContainer();
 			Net4jUtil.prepareContainer(container);

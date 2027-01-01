@@ -143,11 +143,13 @@ class CdoTcpTest {
 	void off01_closingDoesntWaitForTheWatchesAnswer(@TempDir Path folder) throws Exception {
 		try (CdoKeeperTest.Relay relay = new CdoKeeperTest.Relay(server.listen())) {
 			engine.create(uri(relay.port()), Tracker.newTracker("Orders"), null, null);
+			engine.dispose();
 			Map<String, Object> offline = Map.of(CdoDocumentEngine.OPTION_OFFLINE, true);
 			CdoDocumentEngine away = engine();
 			away.setOfflineFolder(folder.toFile());
 			away.open(uri(relay.port()), offline, null);
 			away.dispose();
+			await(() -> Thread.getAllStackTraces().keySet().stream().noneMatch(CdoTcpTest::isWatch));
 
 			relay.swallowSecondAnswers();
 			away = engine();
@@ -158,9 +160,13 @@ class CdoTcpTest {
 		}
 	}
 
+	private static boolean isWatch(Thread thread) {
+		return thread.getName().startsWith("Bindery CDO offline watch:");
+	}
+
 	private static boolean isTheWatchWaiting() {
 		for (Map.Entry<Thread, StackTraceElement[]> each : Thread.getAllStackTraces().entrySet()) {
-			if (each.getKey().getName().startsWith("Bindery CDO offline watch")) {
+			if (isWatch(each.getKey())) {
 				for (StackTraceElement frame : each.getValue()) {
 					if (frame.getClassName().endsWith("SignalProtocol") && frame.getMethodName().equals("startSignal")) {
 						return true;

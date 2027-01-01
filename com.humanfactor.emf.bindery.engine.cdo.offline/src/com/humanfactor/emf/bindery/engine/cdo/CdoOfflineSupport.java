@@ -72,6 +72,7 @@ import org.eclipse.net4j.db.DBUtil;
 import org.eclipse.net4j.db.h2.H2Adapter;
 import org.eclipse.net4j.util.container.ContainerEventAdapter;
 import org.eclipse.net4j.util.container.IContainer;
+import org.eclipse.net4j.util.container.IManagedContainer;
 import org.eclipse.net4j.util.event.IListener;
 import org.eclipse.net4j.util.lifecycle.LifecycleUtil;
 import org.eclipse.net4j.util.security.IPasswordCredentials;
@@ -276,7 +277,11 @@ final class CdoOfflineSupport implements CdoOffline {
 
 		/** A configuration for a session on the server, signing in through {@link #credentials}. */
 		CDONet4jSessionConfiguration remote() {
-			CDONet4jSessionConfiguration configuration = engine.remoteConfiguration(address, options);
+			return remote(engine.container());
+		}
+
+		private CDONet4jSessionConfiguration remote(IManagedContainer container) {
+			CDONet4jSessionConfiguration configuration = engine.remoteConfiguration(container, address, options);
 			credentials.provider = configuration.getCredentialsProvider() instanceof IPasswordCredentialsProvider p
 					? p
 					: null;
@@ -400,8 +405,7 @@ final class CdoOfflineSupport implements CdoOffline {
 			closed(this);
 			Thread watching = watcher;
 			if (watching != null) {
-				// Or closing the engine's connection waits up to 10 seconds for the answer this may be waiting for.
-				watching.interrupt();
+				end(watching);
 			}
 			CDONet4jSession session = watch;
 			watch = null;
@@ -412,6 +416,26 @@ final class CdoOfflineSupport implements CdoOffline {
 				workspace.close();
 			}
 			credentials.refused();
+		}
+
+		/**
+		 * Ends the watch's wait for an answer, or else closing the engine's connection waits for it too, up to 10
+		 * seconds. Net4j loses an interrupt that comes before it waits, so this tries until the watch ends, on a thread
+		 * of its own.
+		 */
+		private static void end(Thread watching) {
+			Thread ending = new Thread(() -> {
+				try {
+					for (int i = 0; i < 200 && watching.isAlive(); i++) {
+						watching.interrupt();
+						watching.join(50);
+					}
+				} catch (InterruptedException e) {
+					// Nobody interrupts this thread.
+				}
+			}, "Bindery CDO offline watch ends");
+			ending.setDaemon(true);
+			ending.start();
 		}
 
 		boolean isOutOfDate() {
@@ -427,27 +451,28 @@ final class CdoOfflineSupport implements CdoOffline {
 			if (watch != null || closed) {
 				return;
 			}
-			Thread thread = new Thread(this::watch, "Bindery CDO offline watch: " + address.repository());
+			IManagedContainer container = engine.container(); // one made later would outlive the engine
+			Thread thread = new Thread(() -> watch(container), "Bindery CDO offline watch: " + address.repository());
 			thread.setDaemon(true);
 			watcher = thread;
 			thread.start();
 		}
 
-		private void watch() {
+		private void watch(IManagedContainer container) {
 			try {
-				startSession();
+				startSession(container);
 			} finally {
 				watcher = null;
 			}
 		}
 
-		private void startSession() {
+		private void startSession(IManagedContainer container) {
 			if (closed) {
 				return;
 			}
 			CDONet4jSession session;
 			try {
-				session = remote().openNet4jSession();
+				session = remote(container).openNet4jSession();
 			} catch (RuntimeException e) {
 				return;
 			}

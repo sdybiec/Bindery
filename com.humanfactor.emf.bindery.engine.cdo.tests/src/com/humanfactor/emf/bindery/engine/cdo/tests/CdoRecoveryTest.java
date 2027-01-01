@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.FileStore;
@@ -173,11 +174,29 @@ class CdoRecoveryTest {
 		}
 	}
 
-	/** Waits until the last edits are in the file. */
+	/** Waits until the file has the edits made so far: one begun before the last of them may end after it. */
 	private void awaitWritten() throws Exception {
-		Instant now = Instant.now();
-		await(() -> files(folder).stream().anyMatch(each -> each.toFile().lastModified() >= now.toEpochMilli()),
-				"the edits are written");
+		long now = System.currentTimeMillis();
+		await(() -> written() > now, "the edits are written");
+	}
+
+	/** @return when the edits in the newest file were taken from the document, or 0 if there is no file */
+	private long written() {
+		long newest = 0;
+		try {
+			for (Path file : files(folder)) {
+				try (DataInputStream in = new DataInputStream(Files.newInputStream(file))) {
+					in.readInt();
+					for (int i = 0; i < 3; i++) {
+						in.readUTF(); // document, branch and user
+					}
+					newest = Math.max(newest, in.readLong());
+				}
+			}
+		} catch (IOException e) {
+			return 0; // it is being replaced or deleted
+		}
+		return newest;
 	}
 
 	/** What a crash leaves: the folder as it is now, which no program has locked. */
@@ -736,6 +755,22 @@ class CdoRecoveryTest {
 		assertEquals(List.of("Uno", "Three", "Four"), titles(doc));
 		assertFalse(doc.isSaveNeeded());
 		assertEquals(List.of(), files(left));
+	}
+
+	/** The write that was due for the edits comes after the Save, and has nothing that it didn't send. */
+	@Test
+	void on02_aSaveThatTheServerTookIsNotOfferedAgain_writtenAfterIt() throws Exception {
+		editAll();
+		saveWithoutAnswer();
+		long sent = written();
+		edit(() -> issue(0).eSet(Tracker.TITLE, "Eins"));
+		doc.getEditingDomain().getCommandStack().undo();
+		await(() -> written() > sent, "the file is written again");
+
+		reopen(crash());
+
+		assertEquals(List.of(), asked);
+		assertFalse(doc.isSaveNeeded());
 	}
 
 	@Test

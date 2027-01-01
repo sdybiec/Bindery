@@ -67,10 +67,10 @@ This guide describes `main`. The project is licensed [EPL-2.0](../../../LICENSE)
 | **[`docs/spec/02-engines.md`](../../../docs/spec/02-engines.md)** | All persistence engines, partitioning, attachments, migration, history and the capability matrix. |
 | **[`docs/spec/03-errors.md`](../../../docs/spec/03-errors.md)** | EDOC catalog, recovery, logging and message conventions. |
 | **[`docs/spec/04-icons.md`](../../../docs/spec/04-icons.md)** | Official action and state icon semantics. |
-| **[`docs/spec/05-browser.md`](../../../docs/spec/05-browser.md)** | TypeScript API, stores, Vellum, partition reads and limits. |
+| **[`docs/spec/05-browser.md`](../../../docs/spec/05-browser.md)** | TypeScript API, stores, Vellum, EMFStore, partition reads and limits. |
 | **[`docs/brand/USAGE.md`](../../../docs/brand/USAGE.md)** | Official logo assets and colors. |
 | **[`docs-site/`](../../../docs-site)** | This site's pages, built with MkDocs. |
-| **[`examples/`](../../../examples), [`web/`](../../../web) and [`web-vellum/`](../../../web-vellum)** | Desktop and web showcase, bundled Library metamodel, and the browser packages. |
+| **[`examples/`](../../../examples), [`web/`](../../../web), [`web-vellum/`](../../../web-vellum) and [`web-emfstore/`](../../../web-emfstore)** | Desktop and web showcase, bundled Library metamodel, and the browser packages. |
 | **[`releng/`](../../../releng) and [`.github/workflows/`](../../../.github/workflows)** | Target, Oomph setup, p2 assembly, CI, GitHub Pages and publication. |
 
 For decisions that depend on current behavior, use the source on `main` and the specification rather than assumptions from older EDocument, earlier drafts or future planned features. Follow the repository's release instructions when a stable release becomes available.

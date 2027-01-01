@@ -241,7 +241,7 @@ Bindery uses the bundle `org.eclipse.emf.emfstore.client.directory`.
 
 **CDO** needs nothing on its server.
 
-**Older versions of Bindery** can't open a Vellum project once it has folders, and on EMFStore would show the folder tree as if it were the model. All users of a project have to update before a second document is added to it. The browser packages need the same work, and until then must refuse such a project with a clear message.
+**Older versions of Bindery** can't open a Vellum project once it has folders, and on EMFStore would show the folder tree as if it were the model. All users of a project have to update before a second document is added to it. The browser's EMFStore engine shows folders (WEB-08). Its Vellum engine needs the same work, and until then must refuse such a project with a clear message.
 
 ## What the prototypes found
 
@@ -290,7 +290,7 @@ Two abstract test classes hold the rules, `FoldersContract` and `LinkedDocuments
 4. Build folders, documents and the offer on EMFStore, on the fork's 2.12.0. Done.
 5. Make Vellum's changes and release them, then build the same on Vellum.
 6. Add folder operations (DIR-06) and the grouped commit and conflict dialogs.
-7. Bring the browser packages in line.
+7. Bring the browser packages in line. Done for EMFStore (05-browser.md, EMFStore engine).
 
 Each step moves its requirements into 02-engines.md with a capability matrix row.
 

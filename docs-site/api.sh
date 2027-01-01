@@ -110,5 +110,6 @@ EOF
 }
 typedoc web "@humanfactor/bindery-web"
 typedoc web-vellum "@humanfactor/bindery-web-vellum"
+typedoc web-emfstore "@humanfactor/bindery-web-emfstore"
 
 echo "api.sh: wrote $(find "$out" -name '*.html' | wc -l) pages to $out"

@@ -19,6 +19,7 @@ Require-Bundle: com.humanfactor.emf.bindery.engine.emfstore,
  org.eclipse.emf.emfstore.common,
  org.eclipse.emf.emfstore.server
 Import-Package: org.junit.jupiter.api;version="5.10.0",
+ org.junit.jupiter.api.condition;version="5.10.0",
  org.junit.jupiter.api.extension;version="5.10.0",
  org.junit.jupiter.api.function;version="5.10.0",
  org.junit.jupiter.api.io;version="5.10.0"

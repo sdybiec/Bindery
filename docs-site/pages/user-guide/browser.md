@@ -2,11 +2,11 @@
 
 ## 10. Try Bindery in a web browser
 
-The browser showcase edits the same Library model through Sapwood and Bindery's asynchronous EDocument API. It supports local XMI documents and the desktop showcase's Vellum server. CDO and EMFStore are not browser engines yet.
+The browser showcase edits the same Library model through Sapwood and Bindery's asynchronous EDocument API. It supports local XMI documents and the desktop showcase's Vellum server. Bindery also has a browser engine for [EMFStore](../browser/emfstore.md), which the showcase doesn't use. CDO is not a browser engine yet.
 
 <figure markdown>
 ![Desktop Java EMF and browser TypeScript Sapwood clients share a Vellum repository. Both have XMI support; CDO and EMFStore are desktop-only.](../assets/user-guide/08_desktop_browser_interoperability.svg)
-<figcaption>Figure 9. Desktop and browser clients can collaborate through Vellum, while supporting different sets of persistence engines. The browser engines shown are those on main.</figcaption>
+<figcaption>Figure 9. Desktop and browser clients can collaborate through Vellum, while supporting different sets of persistence engines. The picture shows the engines of the browser showcase.</figcaption>
 </figure>
 
 Open the browser showcase: [sdybiec.github.io/Bindery/showcase/](https://sdybiec.github.io/Bindery/showcase/)
@@ -59,6 +59,6 @@ Open http://localhost:5199. For the showcase's type check run `npm run typecheck
 
 - **XMI:** Register metamodels in Sapwood's package registry, register `XmiDocumentEngine`, and use the editing domain and command stack. Supply an asynchronous `confirm` for warnings.
 - **Vellum:** Provide the workspace and metamodel callbacks; the workspace brings its connection and durable store. Use the `watch` callback for version events, `blobs` for content, and durable `pending` and `cache` stores (`content`) for attachments. Without durable attachment stores, unsent content can disappear on reload.
-- **Know the browser limits:** Tessera documents open read-only, with an optional `evictionBudget` and asynchronous partition access; no Save, Save As... or Save On... from partitioned documents. Browser model migration is not implemented; only XMI and Vellum engines are provided.
+- **Know the browser limits:** Tessera documents open read-only, with an optional `evictionBudget` and asynchronous partition access; no Save, Save As... or Save On... from partitioned documents. Browser model migration is not implemented; only XMI, Vellum and EMFStore engines are provided.
 
-More: [Bindery in the browser](../browser/index.md); [XMI in the browser](../browser/xmi.md); [Vellum in the browser](../browser/vellum.md); [Browser options](../reference/options.md#browser-options).
+More: [Bindery in the browser](../browser/index.md); [XMI in the browser](../browser/xmi.md); [Vellum in the browser](../browser/vellum.md); [EMFStore in the browser](../browser/emfstore.md); [Browser options](../reference/options.md#browser-options).

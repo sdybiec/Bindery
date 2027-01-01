@@ -52,6 +52,7 @@ API_INDEXES = {
     "api/java/index.html": "Javadoc for Bindery's Java bundles",
     "api/web/index.html": "TypeDoc for @humanfactor/bindery-web",
     "api/web-vellum/index.html": "TypeDoc for @humanfactor/bindery-web-vellum",
+    "api/web-emfstore/index.html": "TypeDoc for @humanfactor/bindery-web-emfstore",
 }
 
 _state = {}

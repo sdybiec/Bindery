@@ -104,6 +104,8 @@ final class TestServer {
 		properties.setProperty(ServerConfiguration.AUTHENTICATION_POLICY, "model");
 		properties.setProperty(ServerConfiguration.KEYSTORE_ALIAS, ALIAS);
 		properties.setProperty(ServerConfiguration.KEYSTORE_PASSWORD, PASSWORD);
+		// The interface for browsers, on a free port.
+		properties.setProperty(ServerConfiguration.WEB_PORT, "0");
 		// Without a super user password the server makes one up.
 		properties.setProperty(ServerConfiguration.SUPER_USER_PASSWORD, SUPER_PASSWORD);
 		Path conf = Path.of(ServerConfiguration.getConfFile());
@@ -126,6 +128,11 @@ final class TestServer {
 
 	Path certificate() {
 		return certificate;
+	}
+
+	/** @return the address of the interface for browsers */
+	String webUrl() {
+		return "https://localhost:" + EMFStoreController.getInstance().getWebServer().getPort();
 	}
 
 	/** @return {@code emfstore://localhost:<port>} */

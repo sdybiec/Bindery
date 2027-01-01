@@ -117,10 +117,11 @@ The doc site's pages are in `docs-site/pages`, built with MkDocs and Material fo
 
 ### Sapwood
 
-Sapwood brings EMF to TypeScript and the browser. Two pieces keep Bindery and Sapwood apps in step (`docs/spec/00-overview.md`, Sapwood):
+Sapwood brings EMF to TypeScript and the browser. These pieces keep Bindery and Sapwood apps in step (`docs/spec/00-overview.md`, Sapwood):
 
 - `web/` is the TypeScript package for browser apps: the EDocument API over Sapwood with its XMI engine, which keeps attachment content beside each document as the desktop does and opens partitioned documents read-only, reading a save Tessera committed but didn't finish from its journal and, with an eviction budget, loading partitions as they're reached ([docs/spec/05-browser.md](docs/spec/05-browser.md)), Bindery's error catalog, the message filling that matches Java's, and the icons as SVG. Run `npm ci --prefix web`, then its tests with `npm --prefix web test` (Node.js 22.18 or later).
 - `web-vellum/` adds a Vellum engine for browser apps, on Vellum's Sapwood binding, with change notification, element states, element-by-element conflict resolution, attachment content, including removing content no value uses, Checkout and Share as separate steps when an app turns them off on Open and New, and version history: commits, the elements each changed, and past versions opened read-only. It takes Vellum's JavaScript packages from npm; to test it, run `npm ci --prefix web-vellum` and `npm --prefix web-vellum test`.
+- `web-emfstore/` adds an EMFStore engine for browser apps, on the EMFStore fork's browser client: browser and desktop users edit the same projects, with folders, Commit, Update, Sync, out-of-date notices, element states and conflict resolution. `EmfStoreBrowserTest` runs its tests against a server, after `npm ci --prefix web` and `npm ci --prefix web-emfstore`.
 - An interop check reads the documents Bindery's XMI engine writes with Sapwood. After the Maven build, install the Sapwood packages it uses with `npm ci --prefix tools/sapwood`, then run `node tools/sapwood/interop.mjs`.
 
 ### Maven Central
@@ -135,16 +136,17 @@ The files are in `com.humanfactor.emf.bindery.core/target/central-deferred`. The
 
 ### npm
 
-The browser packages, `@humanfactor/bindery-web` and `@humanfactor/bindery-web-vellum`, can be published to npm (`docs/spec/00-overview.md`, npm). To build them as npm would publish them and check them:
+The browser packages, `@humanfactor/bindery-web`, `@humanfactor/bindery-web-vellum` and `@humanfactor/bindery-web-emfstore`, can be published to npm (`docs/spec/00-overview.md`, npm). To build them as npm would publish them and check them:
 
 ```bash
 npm ci --prefix releng/npm
 npm ci --prefix web
 npm ci --prefix web-vellum
+npm ci --prefix web-emfstore
 node releng/npm/stage.mjs --smoke
 ```
 
-The packages are in `target/npm/web` and `target/npm/web-vellum`. The "Publish to npm" workflow (`.github/workflows/npm.yml`) publishes them, at the version both `package.json` files state, only when started from the Actions tab; tick `dry_run` to see what it would publish. One-time setup:
+The packages are in `target/npm/web`, `target/npm/web-vellum` and `target/npm/web-emfstore`. The "Publish to npm" workflow (`.github/workflows/npm.yml`) publishes them, at the version their `package.json` files state, only when started from the Actions tab; tick `dry_run` to see what it would publish. One-time setup:
 
 1. **The organization.** `humanfactor` on npmjs.com, on the free plan for public packages, which owns the `@humanfactor` scope.
 2. **The first publish.** A trusted publisher is set up on a package's settings page, so the packages need to exist first. Create a granular access token with read and write access to the organization's packages, with **Bypass two-factor authentication (2FA)** ticked and a short expiry, and save it in the repository as an Actions secret named `NPM_TOKEN`.

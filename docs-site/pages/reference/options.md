@@ -76,7 +76,7 @@ The browser packages take options objects. Their fields mirror the desktop optio
 
 ### `EDocumentOptions` (`@humanfactor/bindery-web`)
 
-Options every action takes, in the XMI and Vellum engines.
+Options every action takes, in every browser engine.
 
 | Field | Actions | Type | Default | What it does |
 | --- | --- | --- | --- | --- |
@@ -117,3 +117,11 @@ Given to the browser `VellumDocumentEngine`. `workspace` and `metamodel` are req
 | `localMetamodels` | `VellumLocalMetamodels` | In memory: a local-only project reopens only until the page reloads | Where the metamodel of each local-only project is kept |
 
 `VellumOptions` extends `EDocumentOptions` with `checkoutOnOpen`, `shareOnNew` and `keySettings`, to set any of them for one Open or New.
+
+### `EmfStoreDocumentEngineOptions` (`@humanfactor/bindery-web-emfstore`)
+
+Given to the browser `EmfStoreDocumentEngine`.
+
+| Field | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `client(server)` | Function | Required | Returns the `EmfStoreClient` of a server, with a user logged in. `server` is the host in the document's address |

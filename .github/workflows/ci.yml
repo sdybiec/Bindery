@@ -53,12 +53,13 @@ jobs:
         run: npm ci --prefix web
       - name: web tests
         run: npm --prefix web test
-      # The form npm publishes (00-overview.md, npm): both packages compile to JavaScript with declarations, install
+      # The form npm publishes (00-overview.md, npm): the packages compile to JavaScript with declarations, install
       # from their tarballs, import in Node, and type-check in an app. npm.yml publishes them.
       - name: The npm packages build
         run: |
           npm ci --prefix releng/npm --no-audit --no-fund
           npm ci --prefix web-vellum --no-audit --no-fund
+          npm ci --prefix web-emfstore --no-audit --no-fund
           node releng/npm/stage.mjs --smoke
 
   # A pull request that changes only documentation (anything under docs/, and Markdown files) skips the build;
@@ -131,6 +132,19 @@ jobs:
       - name: Keep the demo servers' ports free
         if: runner.os == 'Linux'
         run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=47801-47803
+      # EmfStoreBrowserTest runs the browser's EMFStore engine (web-emfstore/, 05-browser.md, EMFStore engine) on a
+      # server and the desktop's projects. Linux only, like the other browser checks.
+      - name: Set up Node.js 22
+        if: runner.os == 'Linux'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: EMFStore in the browser
+        if: runner.os == 'Linux'
+        run: |
+          npm ci --prefix web --no-audit --no-fund
+          npm ci --prefix web-emfstore --no-audit --no-fund
+          npm --prefix web-emfstore test
       # The UI tests open dialogs (com.humanfactor.emf.bindery.ui.tests): on Linux they need a virtual display.
       - name: Build and test
         run: |
@@ -142,11 +156,6 @@ jobs:
       # Sapwood (TypeScript EMF) reads the documents the XMI tests wrote to target/sapwood-interop, with the
       # published Sapwood packages tools/sapwood/package.json pins (00-overview.md, Sapwood). Linux only: the
       # check compares bytes, and the fixtures are the same on every platform.
-      - name: Set up Node.js 22
-        if: runner.os == 'Linux'
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - name: Sapwood reads Bindery's documents
         if: runner.os == 'Linux'
         run: |

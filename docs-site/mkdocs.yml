@@ -130,6 +130,7 @@ nav:
       - browser/index.md
       - XMI in the browser: browser/xmi.md
       - Vellum in the browser: browser/vellum.md
+      - EMFStore in the browser: browser/emfstore.md
   - Operate:
       - operate/index.md
       - Install Bindery in an application: operate/install.md

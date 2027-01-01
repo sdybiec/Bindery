@@ -1,9 +1,9 @@
 name: Publish to npm
 
-# Publishes Bindery's browser packages, @humanfactor/bindery-web and then @humanfactor/bindery-web-vellum, to npm with
+# Publishes Bindery's browser packages, @humanfactor/bindery-web and then the engines for Vellum and EMFStore, to npm with
 # provenance, built by releng/npm/stage.mjs (docs/spec/00-overview.md, npm). README.md, "npm", gives the one-time setup.
 #
-# It runs only when started by hand, and publishes the version web/package.json and web-vellum/package.json state.
+# It runs only when started by hand, and publishes the version the packages' package.json files state.
 # A package already on npm at that version is skipped, so a run that stopped partway can be run again. npm versions
 # are permanent: after 72 hours one can only be deprecated, and a version number can never be used twice. Tick
 # dry_run to see what npm would publish without publishing.
@@ -45,11 +45,13 @@ jobs:
           npm ci --prefix releng/npm --no-audit --no-fund
           npm ci --prefix web --no-audit --no-fund
           npm ci --prefix web-vellum --no-audit --no-fund
+          npm ci --prefix web-emfstore --no-audit --no-fund
       - name: Tests
         run: |
           npm --prefix web test
           npm --prefix web-vellum test
-      # Compiles both packages into target/npm, then installs their tarballs into an empty project, imports them in
+          npm --prefix web-emfstore test
+      # Compiles the packages into target/npm, then installs their tarballs into an empty project, imports them in
       # Node and type-checks an app against them.
       - name: Build and check the packages
         run: node releng/npm/stage.mjs --smoke
@@ -69,7 +71,7 @@ jobs:
           if [ "$DRY_RUN" = "true" ]; then
             PREVIEW=(--dry-run)
           fi
-          for FOLDER in web web-vellum; do
+          for FOLDER in web web-vellum web-emfstore; do
             NAME=$(node -p "require('./target/npm/${FOLDER}/package.json').name")
             VERSION=$(node -p "require('./target/npm/${FOLDER}/package.json').version")
             CODE=$(curl -sS --retry 6 --retry-all-errors --retry-max-time 120 -o /dev/null -w '%{http_code}' \

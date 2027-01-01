@@ -421,6 +421,12 @@ final class CdoTestServer implements AutoCloseable {
 		}
 	}
 
+	/** Accepts TCP connections on this port too. */
+	void listen(int port) {
+		TCPUtil.prepareContainer(container);
+		TCPUtil.getAcceptor(container, "localhost:" + port);
+	}
+
 	@Override
 	public void close() {
 		LifecycleUtil.deactivate(container);

@@ -424,6 +424,7 @@ class CdoKeeperTest {
 		private final List<Socket> sockets = new CopyOnWriteArrayList<>();
 		private final int target;
 		private volatile boolean swallow;
+		private volatile boolean swallowSecondAnswers;
 
 		Relay(int target) throws IOException {
 			this.target = target;
@@ -433,8 +434,8 @@ class CdoKeeperTest {
 					Socket server = new Socket(InetAddress.getLoopbackAddress(), target());
 					sockets.add(client);
 					sockets.add(server);
-					start(() -> pass(client.getInputStream(), server.getOutputStream()));
-					start(() -> pass(server.getInputStream(), client.getOutputStream()));
+					start(() -> pass(client.getInputStream(), server.getOutputStream(), false));
+					start(() -> pass(server.getInputStream(), client.getOutputStream(), true));
 				}
 			});
 		}
@@ -451,15 +452,22 @@ class CdoKeeperTest {
 			swallow = on;
 		}
 
+		/** From now on, each new connection passes only the server's first answer on. */
+		void swallowSecondAnswers() {
+			swallowSecondAnswers = true;
+		}
+
 		/** A connection that lost bytes stays dead, as a firewall's would. */
-		private void pass(InputStream in, OutputStream out) throws IOException {
+		private void pass(InputStream in, OutputStream out, boolean answers) throws IOException {
 			byte[] buffer = new byte[8192];
 			boolean dead = false;
+			boolean onlyOne = answers && swallowSecondAnswers;
 			for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) {
 				dead |= swallow;
 				if (!dead) {
 					out.write(buffer, 0, n);
 					out.flush();
+					dead = onlyOne;
 				}
 			}
 		}

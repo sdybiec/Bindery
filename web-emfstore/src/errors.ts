@@ -19,7 +19,7 @@ import {
 } from "@humanfactor/bindery-web";
 import { CopyInUseError, ModelChangedError, ServerError, UnknownModelError } from "emfstore-web-client";
 
-/** What the server says with status 503 when it isn't in maintenance, which has the operator's own words. */
+/** What a server before EMFStore 2.16.2 says with status 503 when it isn't in maintenance, which has the operator's own words. */
 const OTHERS_COMMIT = ["Too many others commit. Try again", "Others commit all the time. Try again"];
 
 /** Asks before a model with attachments is stored without their content, which this engine doesn't have (EDOC-801). */

@@ -39,7 +39,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-202 | Upgrade needed | Warning | All | {uri} uses version {from} of its metamodel. The current version is {to}. | Upgrade, or open the upgraded version read-only |
 | EDOC-203 | Upgrade failed | Error | All | Upgrading {uri} from {from} to {to} failed: {detail}. | Report the failure; the document was not changed |
 | EDOC-204 | Newer version | Error | All | {uri} uses version {version}, newer than this application supports. | Update the application |
-| EDOC-206 | Changes not carried | Warning | Vellum | Your uncommitted changes to {uri} can't move to version {to} of its metamodel: {detail}. | Open your copy read-only and Save As... to keep them, or cancel |
+| EDOC-206 | Changes not carried | Warning | Vellum, EMFStore | Your uncommitted changes to {uri} can't move to version {to} of its metamodel: {detail}. | Open your copy read-only and keep them with Save As... or Save On..., or cancel |
 
 ## Loading (3xx)
 

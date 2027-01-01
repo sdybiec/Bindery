@@ -21,6 +21,7 @@ Require-Bundle: com.humanfactor.emf.bindery.engine.emfstore,
  org.eclipse.emf.emfstore.server,
  org.eclipse.emf.emfstore.server.model
 Import-Package: org.junit.jupiter.api;version="5.10.0",
+ org.junit.jupiter.api.condition;version="5.10.0",
  org.junit.jupiter.api.function;version="5.10.0",
  org.junit.jupiter.api.io;version="5.10.0"
 Automatic-Module-Name: com.humanfactor.emf.bindery.engine.emfstore.migration.tests

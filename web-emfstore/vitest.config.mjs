@@ -18,11 +18,12 @@ const serverSetup = {
     }
     const file = process.env.BINDERY_EMFSTORE_SETUP;
     if (file === undefined) {
-      throw new Error("Run these tests through EmfStoreBrowserTest, which starts an EMFStore server");
+      throw new Error("Run these tests through EmfStoreBrowserTest or EmfStoreBrowserUpgradingTest, which start an EMFStore server");
     }
     const setup = JSON.parse(readFileSync(file, "utf8"));
     const files = {
       model: readFileSync(setup.model, "utf8"),
+      ...(setup.newer === undefined ? {} : { newer: readFileSync(setup.newer, "utf8") }),
       types: readFileSync(new URL("../web/test/fixtures/types.ecore", import.meta.url), "utf8"),
     };
     return `export const setup = ${JSON.stringify(setup)}; export const files = ${JSON.stringify(files)};`;

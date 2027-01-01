@@ -224,8 +224,6 @@ The browser's EMFStore engine, `EmfStoreDocumentEngine`, short ID `emfstore`, wo
 
 ### Working offline (WEB-09)
 
-**Status: agreed, built in part.** Everything but EDOC-206 after a model upgrade, which is marked so.
-
 On the desktop, and with Vellum in the browser, a user can close a document with saved changes, lose the connection, restart, and go on. With EMFStore in the browser, every change that isn't committed is gone when the page is, unless the app turns on what this section describes.
 
 **What the user sees**
@@ -274,7 +272,7 @@ With a yes, the document opens read-only at the server's newest version, without
 **Model upgrades (SPI-05).** An administrator can upgrade the project's model while a copy waits on a device. The browser has no upgrader, and the server refuses changes made with the older model.
 
 - *No changes wait.* Update loads the newest version. If the app doesn't have the new model, that is EDOC-201, and the copy stays as it was.
-- *Changes wait.* Commit, Update and Sync fail with EDOC-206, which will then apply to EMFStore too, and the document is read-only from then on. *Not built:* until then they fail with EDOC-401, which gives the reason, and the changes stay. Save On... keeps the changes in another document, such as an XMI file, and Checkout drops them. Save As... can't keep them, because the server would refuse the older model in any project.
+- *Changes wait.* Commit, Update and Sync fail with EDOC-206, and the project's open documents are read-only from then on (`isUpgradeNeeded`). Edits made while the server answered are saved with the rest, and the undo histories end. New and Save As... into the project fail with EDOC-206 too. Opened again, a copy on the device can be edited until the next action that needs the server, because Open doesn't ask it. An upgraded server may refuse an old copy by its model or by its checksum, which alone would be EDOC-705, so the engine compares the packages that the project uses on the server with the copy's: another version of a package (Cambium's naming, `.../<package>/<version>`) in place of the copy's is an upgrade. If the server can't be asked, the action fails for that reason, and the next one finds out. Save On... keeps the changes in another document, such as an XMI file, and Checkout drops them. Save As... can't keep them, because the server would refuse the older model in any project.
 - *The app was updated too, and no longer has the older model.* Open fails with EDOC-201, naming it, and keeps the copy. An app that changes its model should therefore ship both versions for a while, as for Vellum.
 
 **What the app still does**
@@ -283,7 +281,7 @@ With a yes, the document opens read-only at the server's newest version, without
 - Calls `navigator.storage.persist()`. Without it a browser may delete the copies when the disk is nearly full, and Safari does after seven days without a visit, unless the site is on the home screen.
 - Decides what is right on a shared computer. Copies aren't encrypted, and anyone who can use the browser's developer tools there can read them.
 
-**Tests.** `web-emfstore/test/offline.test.ts` stages what goes wrong against a stand-in for the server: lost connections and answers, a full disk, another user, edits during a Save. `EmfStoreBrowserTest` has the same work on a real server, with a storage in memory in Node.js and with the browser's own database and locks in Chromium.
+**Tests.** `web-emfstore/test/offline.test.ts` stages what goes wrong against a stand-in for the server: lost connections and answers, a full disk, another user, edits during a Save. `EmfStoreBrowserTest` has the same work on a real server, with a storage in memory in Node.js and with the browser's own database and locks in Chromium. `EmfStoreBrowserUpgradingTest` upgrades a real server's projects with Cambium while Node.js has copies with changes.
 
 **Decisions.** Settled in January 2027:
 
@@ -292,5 +290,3 @@ With a yes, the document opens read-only at the server's newest version, without
 3. **Changes from before a model upgrade are EDOC-206, and the document is read-only,** as with Vellum in the browser. EDOC-401 with the server's reason would tell the user to retry, which can't work.
 4. **A copy leaves the device only through `removeLocalCopy`.** On the desktop copies stay too. Deleting a copy when its last document closes and nothing waits would leave less on shared computers, but then only documents with waiting changes would open without a connection.
 5. **Unsaved changes are gone after a crash,** as with the desktop's EMFStore engine. CDO's recovery file (EDOC-409) could be a pattern for both later.
-
-**Left to build.** Model upgrades.

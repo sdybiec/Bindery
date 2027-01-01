@@ -57,7 +57,7 @@ failures without Bindery's dialogs logs them with `EDocumentDialogs.log`. A few 
 | [EDOC-112](../reference/errors.md#edoc-112) Open in another window | In the browser, another tab has the EMFStore project's local copy open | Close the project's documents in the other tab, or open the document read-only |
 | [EDOC-201](../reference/errors.md#edoc-201) Unknown content type | The document's metamodel isn't installed in the application | The metamodel bundle and its version |
 | [EDOC-204](../reference/errors.md#edoc-204) Newer version | Someone saved the document with a newer application | Every user runs the same application version; see [Upgrades](upgrades.md) |
-| [EDOC-206](../reference/errors.md#edoc-206) Changes not carried | A Vellum project was upgraded while a user had uncommitted changes that can't move to the new version | The message says why. The user opens the copy read-only and uses Save As... to a new project, or Checkout to discard the changes; see [Upgrades](upgrades.md#vellum) |
+| [EDOC-206](../reference/errors.md#edoc-206) Changes not carried | A Vellum project, or an EMFStore project open in a browser, was upgraded while a user had uncommitted changes that can't move to the new version | The message says why. On Vellum, the user opens the copy read-only and uses Save As... to a new project, or Checkout to discard the changes; see [Upgrades](upgrades.md#vellum). On EMFStore in the browser, Save On... keeps them in a file, and Checkout discards them; see [After a model upgrade](../browser/emfstore.md#after-a-model-upgrade) |
 
 ### Access: 5xx
 

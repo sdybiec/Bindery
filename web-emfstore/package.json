@@ -17,7 +17,8 @@
   "scripts": {
     "test": "vitest run --dir test",
     "test:server": "vitest run --dir server-test",
-    "test:chromium": "vitest run --dir server-test --browser.enabled"
+    "test:chromium": "vitest run --dir server-test --browser.enabled",
+    "test:upgrade": "vitest run --dir upgrade-test"
   },
   "dependencies": {
     "@emf-sapwood/core": "0.5.2",

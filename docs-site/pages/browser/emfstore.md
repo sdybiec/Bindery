@@ -101,7 +101,16 @@ Your app still has to:
 
 - Load its own pages without a connection, with a service worker, and use HTTPS. Browsers keep copies only for such pages and for `localhost`.
 - Call `navigator.storage.persist()`. Otherwise the browser may delete copies when the disk is nearly full, and Safari does after seven days without a visit.
-- Keep the older model registered for a while after you ship a new one. Without it, a copy with changes made with the old model doesn't open ([EDOC-201](../reference/errors.md#edoc-201)). Changes made before the server's model was upgraded can't be committed any more: save them elsewhere with Save On..., then run Checkout.
+- Keep the older model registered for a while after you ship a new one. Without it, a copy with changes made with the old model doesn't open ([EDOC-201](../reference/errors.md#edoc-201)). Changes made before the server's model was upgraded can't be committed any more ([After a model upgrade](#after-a-model-upgrade)).
+
+### After a model upgrade
+
+An administrator can upgrade a project's model while changes wait in the browser. The server refuses those changes, and the browser can't upgrade them. Commit, Update and Sync then fail with [EDOC-206](../reference/errors.md#edoc-206), and the project's documents become read-only: `isReadOnly` and `isUpgradeNeeded` are true. Listeners hear `statesChanged`. Offer the user two ways out:
+
+- **Keep the changes:** Save On... puts them in another document, such as an XMI file, at the older version.
+- **Go on with the project:** close its documents and run Checkout, which drops the changes and loads the upgraded project.
+
+Without waiting changes, Update loads the upgraded project by itself, if your app has the new model registered ([EDOC-201](../reference/errors.md#edoc-201) otherwise).
 
 ## Limits
 

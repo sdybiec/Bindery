@@ -44,6 +44,8 @@ public enum EDocumentError {
 	DELETE_DOCUMENT(110, Severity.WARNING, "Delete document", new String[] { "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-111 Not deleted (Location and identity): {uri} could not be deleted: {detail}. */
 	NOT_DELETED(111, Severity.ERROR, "Not deleted", new String[] { "vellum", "emfstore", "cdo" }, false),
+	/** EDOC-112 Open in another window (Location and identity): {uri} belongs to a project that is open in another window. */
+	OPEN_IN_ANOTHER_WINDOW(112, Severity.WARNING, "Open in another window", new String[] { "emfstore" }, false),
 	/** EDOC-201 Unknown content type (Content type and migration): {uri} uses metamodel {nsUri}, which is not installed. */
 	UNKNOWN_CONTENT_TYPE(201, Severity.ERROR, "Unknown content type", new String[] { "xmi", "vellum", "emfstore", "cdo" }, false),
 	/** EDOC-202 Upgrade needed (Content type and migration): {uri} uses version {from} of its metamodel. The current version is {to}. */

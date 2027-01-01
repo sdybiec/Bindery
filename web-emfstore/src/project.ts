@@ -7,14 +7,23 @@
 // SPDX-License-Identifier: EPL-2.0
 
 // The local copy of a project, which its open documents share (09-model-folders.md, DIR-04).
-import { EDocumentError, EDocumentException, type EDocumentOptions } from "@humanfactor/bindery-web";
-import { type Change, type Conflict, type KeptEdits, type Project, ServerError } from "emfstore-web-client";
+import {
+  displayName,
+  EDocumentError,
+  type EDocumentErrorInfo,
+  EDocumentException,
+  type EDocumentOptions,
+} from "@humanfactor/bindery-web";
+import { type Change, type Conflict, type EmfStoreClient, type KeptEdits, type Project, ServerError } from "emfstore-web-client";
 import type { EmfStoreDocument } from "./document.ts";
 import { failure } from "./errors.ts";
 import { EmfStoreFolders } from "./folders.ts";
 
 /** How often Sync starts again because another user committed between its Update and its Commit. */
 const MAX_SYNCS = 5;
+
+/** How long after the session ended to ask the server again whether the user has signed in, in milliseconds. */
+const SIGN_IN_WAIT = 30_000;
 
 /** What the user chose for the conflicts, as element IDs. */
 export interface Decided {
@@ -26,7 +35,7 @@ export interface Decided {
 export class EmfStoreProject {
   readonly server: string;
   readonly copy: Project;
-  readonly name: string;
+  name: string;
   readonly documents = new Set<EmfStoreDocument>();
   /** The edits as last saved, which the next Commit sends. */
   #saved: KeptEdits;
@@ -37,11 +46,30 @@ export class EmfStoreProject {
   /** What the pending edits say about each element, until the next edit. */
   #states: Map<string, "NEW" | "CHANGED"> | null = null;
   #busy: Promise<unknown> = Promise.resolve();
-  readonly #release: () => void;
-  isReleased = false;
+  readonly #client: EmfStoreClient;
+  /** Whose copy it is: the client may have another user by now. */
+  readonly #user: string | null;
+  readonly #release: (closed: Promise<void>) => void;
+  /** The actions that need the copy though no document may use it yet. */
+  #users = 0;
+  /** Ends once the copy is let go, so that it can be opened again, also by another tab. Null before. */
+  closed: Promise<void> | null = null;
+  /** Whether the device may have unsaved edits: a Commit that failed stored what it sent, with edits made meanwhile. */
+  #mayHaveStoredMore = false;
+  /** Whether out-of-date notices wait for the user to sign in again. */
+  #waitsForSignIn = false;
 
-  constructor(server: string, copy: Project, name: string, release: () => void) {
+  /** @param release called when nothing uses the copy any more, with the end of letting it go */
+  constructor(
+    server: string,
+    client: EmfStoreClient,
+    copy: Project,
+    name: string,
+    release: (closed: Promise<void>) => void,
+  ) {
     this.server = server;
+    this.#client = client;
+    this.#user = client.user;
     this.copy = copy;
     this.name = name;
     this.#saved = copy.keptEdits();
@@ -77,28 +105,69 @@ export class EmfStoreProject {
 
   add(document: EmfStoreDocument): void {
     this.documents.add(document);
-    this.#stopFollowing ??= this.copy.follow({
+    this.#follow();
+  }
+
+  /** Best effort: when it fails, the next action that reaches the server says what is wrong. */
+  #follow(): void {
+    if (this.#stopFollowing !== null) {
+      return;
+    }
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const stop = this.copy.follow({
       hold: true,
       onWaiting: () => this.setOutOfDate(true),
-      onError: () => undefined, // best effort: the next action that reaches the server says what is wrong
+      onError: (e, goesOn) => {
+        if (!goesOn && e instanceof ServerError && e.sessionEnded) {
+          this.#waitsForSignIn = true;
+          again = setTimeout(() => this.#followAgain(), SIGN_IN_WAIT);
+        }
+      },
     });
+    this.#stopFollowing = () => {
+      clearTimeout(again);
+      stop();
+      this.#stopFollowing = null;
+      this.#waitsForSignIn = false;
+    };
   }
 
-  /** The last document's end lets go of the copy, unless it has changes that the server hasn't received. */
+  #followAgain(): void {
+    this.#stopFollowing?.();
+    this.#follow();
+  }
+
+  /** After the server answered: notices that ended with the session go on. */
+  #isSignedIn(): void {
+    if (this.#waitsForSignIn) {
+      this.#followAgain();
+    }
+  }
+
+  /** Keeps the copy until as many calls of `leave`, though no document uses it. */
+  enter(): void {
+    this.#users++;
+  }
+
+  leave(): void {
+    this.#users--;
+    this.#releaseIfUnused();
+  }
+
   remove(document: EmfStoreDocument): void {
     this.documents.delete(document);
-    this.releaseIfUnused();
+    this.#releaseIfUnused();
   }
 
-  releaseIfUnused(): void {
+  /** Lets go of the copy, unless it is only in memory and has changes that the server hasn't received. */
+  #releaseIfUnused(): void {
     if (this.documents.size > 0) {
       return;
     }
     this.#stopFollowing?.();
-    this.#stopFollowing = null;
-    if (!this.copy.hasEdits && !this.isReleased) {
-      this.isReleased = true;
-      this.#release();
+    if (this.#users === 0 && this.closed === null && (this.copy.isStored || !this.copy.hasEdits)) {
+      this.closed = this.copy.close();
+      this.#release(this.closed);
     }
   }
 
@@ -145,38 +214,106 @@ export class EmfStoreProject {
     }
   }
 
-  /** Keeps every edit as saved. Sends nothing. */
-  save(uri: string): void {
+  /**
+   * Keeps every edit as saved, on the device if the client has a storage. Sends nothing. If it fails, the documents
+   * still have unsaved changes (EDOC-401), as they do with edits made meanwhile.
+   */
+  async save(uri: string): Promise<void> {
+    const edits = this.#edits(uri);
+    const documents = [...this.documents];
+    documents.forEach((each) => each.isBeingSaved());
+    await this.#store(uri);
+    this.#saved = edits;
+    documents.forEach((each) => each.wasSaved());
+    this.#statesChanged();
+  }
+
+  #edits(uri: string): KeptEdits {
     try {
-      this.#saved = this.copy.keptEdits();
+      return this.copy.keptEdits();
     } catch (e) {
       throw failure(e, uri, this.server, "write");
     }
-    this.documents.forEach((each) => each.wasSaved());
-    this.#statesChanged();
+  }
+
+  /** Stores the edits as they are at this moment. */
+  async #store(uri: string): Promise<void> {
+    if (this.copy.isStored) {
+      try {
+        await this.copy.save();
+      } catch (e) {
+        throw failure(e, uri, this.server, "write");
+      }
+    }
+  }
+
+  /** Makes a change and saves it with all others. If that fails, everything is as before, except the undo histories. */
+  async change(uri: string, edit: () => void): Promise<void> {
+    const before = this.#edits(uri);
+    const unsaved = new Set(this.othersUnsaved(null));
+    try {
+      edit();
+      await this.save(uri);
+    } catch (e) {
+      this.#revertTo(before, unsaved);
+      this.#statesChanged();
+      throw e;
+    }
+  }
+
+  /** Takes back every edit since the last save, in memory. */
+  takeBack(): void {
+    this.#revertTo(this.#saved);
+  }
+
+  #revertTo(edits: KeptEdits, unsaved: ReadonlySet<EmfStoreDocument> = new Set()): void {
+    this.copy.revertTo(edits);
+    this.#states = null;
+    [...this.documents].forEach((each) => each.showAgain(false, unsaved.has(each)));
   }
 
   /** Takes back every edit since the last save. */
-  discard(): void {
-    this.copy.revertTo(this.#saved);
-    this.#states = null;
-    this.documents.forEach((each) => each.showAgain(false));
+  async discard(uri: string): Promise<void> {
+    this.takeBack();
     this.#statesChanged();
+    if (this.#mayHaveStoredMore) {
+      await this.#store(uri);
+      this.#mayHaveStoredMore = false;
+    }
+  }
+
+  /** Brings a copy without edits up to date, as another user may have added a document or renamed the project. */
+  async refresh(uri: string): Promise<void> {
+    try {
+      const change = await this.copy.refresh();
+      this.name = (await this.#client.projects()).find((each) => each.id === this.copy.id)?.name ?? this.name;
+      this.#arrived(change);
+    } catch (e) {
+      throw this.#failure(e, uri, "read", EDocumentError.UNREADABLE);
+    }
+  }
+
+  /** The exception for a failed exchange with the server. Another user can't send this one's changes (EDOC-501). */
+  #failure(e: unknown, uri: string, permission: "read" | "write", otherwise?: EDocumentErrorInfo): EDocumentException {
+    if (this.#client.user !== this.#user) {
+      const values = { uri: displayName(uri), server: this.server };
+      return new EDocumentException(EDocumentError.SIGN_IN_NEEDED, values, { cause: e });
+    }
+    return failure(e, uri, this.server, permission, otherwise);
   }
 
   async commit(message: string, uri: string): Promise<void> {
-    if (!this.copy.hasEdits) {
-      return;
-    }
     let change: Change | null;
     try {
       ({ change } = await this.copy.commit(message, { onlyNewest: true }));
     } catch (e) {
+      this.#mayHaveStoredMore = this.copy.isStored;
       if (e instanceof ServerError && e.status === 409) {
         this.setOutOfDate(true);
       }
-      throw failure(e, uri, this.server, "write");
+      throw this.#failure(e, uri, "write");
     }
+    this.#isSignedIn();
     // with edits made meanwhile, the copy stays at its version, and what was saved stays what to go back to
     if (change !== null) {
       this.#arrived(change);
@@ -194,8 +331,9 @@ export class EmfStoreProject {
     try {
       ({ change, conflicts } = await this.copy.update({ ask: true, ...this.#decided }));
     } catch (e) {
-      throw failure(e, document.uri, this.server, "read");
+      throw this.#failure(e, document.uri, "read");
     }
+    this.#isSignedIn();
     if (change === null && conflicts.length > 0) {
       this.#conflicts = conflicts;
       this.#statesChanged();
@@ -225,6 +363,7 @@ export class EmfStoreProject {
     this.#states = null;
     this.#conflicts = [];
     this.#decided = { theirs: [], mine: [] };
+    this.#mayHaveStoredMore = false;
     if (change !== null) {
       const { folders } = this;
       for (const document of [...this.documents]) {

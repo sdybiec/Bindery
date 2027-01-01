@@ -61,9 +61,39 @@ try {
 
 If another user deleted an element, only theirs can be kept. If yet another version arrives with new conflicts while the user decides, `resolve` fails with [EDOC-702](../reference/errors.md#edoc-702) again for the new ones only.
 
+## Work offline
+
+Give the client a storage, and the engine keeps a copy of each project on the device. Documents opened before then open, and can be edited and saved, without a connection. Saved changes are there when the page is loaded again (WEB-09).
+
+```ts
+import { EmfStoreClient, IndexedDbStorage, ServerError } from "emfstore-web-client";
+
+const client = new EmfStoreClient({ url: "https://models.example.com:8443", storage: new IndexedDbStorage() });
+try {
+  localStorage.setItem("user", await client.logIn(user, password));
+} catch (e) {
+  const known = localStorage.getItem("user");
+  if (!(e instanceof ServerError) || e.status !== 0 || known === null) throw e;
+  client.workAs(known); // no connection: chooses whose copies to show, and proves nothing
+}
+```
+
+- **Open** shows the local copy, and doesn't bring it up to date. `document.isOutOfDate` soon says whether the server has more, and Update brings it in.
+- **Commit, Update and Sync** need the server and fail with [EDOC-601](../reference/errors.md#edoc-601) without it. Nothing is sent by itself later. After `workAs`, the first of them fails with [EDOC-501](../reference/errors.md#edoc-501) until you call `logIn`.
+- **Commit after a lost answer** never stores the same changes twice. If the user made more changes meanwhile it can fail with [EDOC-703](../reference/errors.md#edoc-703): run Sync.
+- **Save** fails with [EDOC-401](../reference/errors.md#edoc-401) if the device has no space, and the changes stay unsaved. The engine option `onStorageError` is called when what came from the server couldn't be kept.
+- **Two tabs:** one at a time has a project's copy. In another, Open asks through `confirm` ([EDOC-112](../reference/errors.md#edoc-112)) and then shows the document read-only, as the server has it.
+- **Each user has their own copies.** They aren't encrypted, so think twice on shared computers. `client.deleteStored(projectId)` deletes a copy, with changes that weren't committed.
+
+Your app still has to:
+
+- Load its own pages without a connection, with a service worker, and use HTTPS. Browsers keep copies only for such pages and for `localhost`.
+- Call `navigator.storage.persist()`. Otherwise the browser may delete copies when the disk is nearly full, and Safari does after seven days without a visit.
+- Keep the older model registered for a while after you ship a new one. Without it, a copy with changes made with the old model doesn't open ([EDOC-201](../reference/errors.md#edoc-201)). Changes made before the server's model was upgraded can't be committed any more: save them elsewhere with Save On..., then delete the copy.
+
 ## Limits
 
-- **Changes that aren't committed are lost when the page closes or reloads,** saved or not. Ask `emfstore.hasPending()` whether there are any, and warn the user.
+- **Without a storage, changes that aren't committed are lost when the page closes or reloads,** saved or not. Ask `emfstore.hasPending()` whether there are any, and warn the user.
 - **Browsers need HTTP/2 for more than five open projects,** counting all tabs. Without it, requests to the server wait without an error. EMFStore 2.15.0 and later offer it. If a web server is in front, turn it on there too; for nginx, `http2 on;`.
 - Projects can't be created in the browser.
 - Attachments aren't supported: New asks before it stores a model with attachment values ([EDOC-801](../reference/errors.md#edoc-801)).

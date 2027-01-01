@@ -29,6 +29,7 @@ In the tables, **All** means every engine, **Shared** means Vellum, EMFStore, an
 | EDOC-109 | Offline unavailable | Error | CDO | {uri} can't be opened offline. | Open it online, or ask {server}'s administrator to set it up for offline work |
 | EDOC-110 | Delete document | Warning | Shared | {uri} will be deleted from {server} for everyone. This can't be undone. | Delete it, or cancel |
 | EDOC-111 | Not deleted | Error | Shared | {uri} could not be deleted: {detail}. | Fix the cause, then delete it again |
+| EDOC-112 | Open in another window | Warning | EMFStore | {uri} belongs to a project that is open in another window. | Open it read-only from the server, or cancel |
 
 ## Content type and migration (2xx)
 

@@ -13,7 +13,7 @@ import {
   type EDocumentErrorInfo,
   EDocumentException,
 } from "@humanfactor/bindery-web";
-import { ServerError, UnknownModelError } from "emfstore-web-client";
+import { CopyInUseError, ModelChangedError, ServerError, UnknownModelError } from "emfstore-web-client";
 
 export function failure(
   e: unknown,
@@ -29,8 +29,13 @@ export function failure(
   const detail = String((e as { message?: unknown })?.message ?? e).replace(/\.$/, "");
   const as = (error: EDocumentErrorInfo, values: Record<string, unknown>) =>
     new EDocumentException(error, { uri: name, server, ...values }, { cause: e });
-  if (e instanceof UnknownModelError) {
-    return as(EDocumentError.UNKNOWN_CONTENT_TYPE, { nsUri: e.packages.join(", ") });
+  // a local copy with changes that were made with a model the app doesn't have any more
+  const unknown = e instanceof ModelChangedError ? e.cause : e;
+  if (unknown instanceof UnknownModelError) {
+    return as(EDocumentError.UNKNOWN_CONTENT_TYPE, { nsUri: unknown.packages.join(", ") });
+  }
+  if (e instanceof CopyInUseError) {
+    return as(EDocumentError.OPEN_IN_ANOTHER_WINDOW, {});
   }
   if (e instanceof ServerError) {
     switch (e.status) {

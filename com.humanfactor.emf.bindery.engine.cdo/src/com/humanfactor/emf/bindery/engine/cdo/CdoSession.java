@@ -16,22 +16,29 @@ import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
+import org.eclipse.emf.cdo.CDOState;
 import org.eclipse.emf.cdo.common.branch.CDOBranch;
 import org.eclipse.emf.cdo.common.branch.CDOBranchPoint;
+import org.eclipse.emf.cdo.common.branch.CDOBranchVersion;
 import org.eclipse.emf.cdo.common.commit.CDOChangeSetData;
 import org.eclipse.emf.cdo.common.id.CDOID;
 import org.eclipse.emf.cdo.common.lock.CDOLockOwner;
+import org.eclipse.emf.cdo.common.revision.CDORevision;
+import org.eclipse.emf.cdo.common.revision.CDORevisionFactory;
 import org.eclipse.emf.cdo.common.revision.CDORevisionProvider;
 import org.eclipse.emf.cdo.common.util.NotAuthenticatedException;
 import org.eclipse.emf.cdo.common.util.TransportException;
 import org.eclipse.emf.cdo.internal.net4j.CDONet4jSessionConfigurationImpl;
 import org.eclipse.emf.cdo.internal.net4j.RecoveringCDOSessionImpl;
 import org.eclipse.emf.cdo.net4j.CDOSessionRecoveryException;
+import org.eclipse.emf.cdo.spi.common.revision.InternalCDORevision;
 import org.eclipse.emf.cdo.transaction.CDOTransaction;
+import org.eclipse.emf.cdo.view.CDOView;
 import org.eclipse.emf.internal.cdo.transaction.CDOTransactionImpl;
 import org.eclipse.emf.internal.cdo.view.CDOViewImpl;
 import org.eclipse.emf.spi.cdo.CDOLockStateCache;
 import org.eclipse.emf.spi.cdo.CDOSessionProtocol;
+import org.eclipse.emf.spi.cdo.InternalCDOObject;
 import org.eclipse.emf.spi.cdo.InternalCDOSession;
 import org.eclipse.emf.spi.cdo.InternalCDOTransaction;
 import org.eclipse.emf.spi.cdo.InternalCDOView;
@@ -45,6 +52,9 @@ import org.eclipse.net4j.util.io.IORuntimeException;
 import org.eclipse.net4j.util.io.IOTimeoutException;
 import org.eclipse.net4j.util.lifecycle.LifecycleException;
 import org.eclipse.net4j.util.lifecycle.LifecycleUtil;
+
+import com.humanfactor.emf.bindery.core.EDocument;
+import com.humanfactor.emf.bindery.core.EDocumentChangeThread;
 
 /**
  * A CDO session that outlives its connection (EDOC-602): when the connection drops, its views and transactions stay
@@ -377,10 +387,160 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 		return opening == Thread.currentThread() ? 0 : super.getSessionID();
 	}
 
+	/** A view that follows other users' changes. */
+	private interface Following {
+		/** @return what it has yet to apply, or {@code null} if CDO applies changes on a thread of its own */
+		CdoIncoming incoming();
+	}
+
+	private static final class View extends CDOViewImpl implements Following {
+		private final CdoIncoming incoming;
+		/** The time of the commit applied last, or now: the view has it as its own time only afterwards. */
+		private long applied;
+
+		View(CdoSession session, CDOBranch branch, long time, EDocumentChangeThread thread) {
+			super(session, branch, time);
+			incoming = thread == null ? null : new CdoIncoming(thread, this::doInvalidate);
+		}
+
+		@Override
+		public CdoIncoming incoming() {
+			return incoming;
+		}
+
+		@Override
+		protected void doAfterActivate() throws Exception {
+			super.doAfterActivate();
+			if (incoming != null) {
+				incoming.opened();
+			}
+		}
+
+		@Override
+		protected void doDeactivate() throws Exception {
+			if (incoming != null) {
+				incoming.closed();
+			}
+			super.doDeactivate();
+		}
+
+		@Override
+		protected void doInvalidate(ViewInvalidationData data) {
+			applied = data.getLastUpdateTime();
+			super.doInvalidate(data);
+		}
+
+		@Override
+		public void invalidate(ViewInvalidationData data) {
+			if (incoming == null) {
+				super.invalidate(data);
+			} else {
+				incoming.add(data);
+			}
+		}
+
+		@Override
+		public boolean waitForUpdate(long updateTime, long timeoutMillis) {
+			return incoming == null ? super.waitForUpdate(updateTime, timeoutMillis)
+					: incoming.await(updateTime, timeoutMillis, super::waitForUpdate);
+		}
+
+		@Override
+		public InternalCDORevision getRevision(CDOID id, boolean loadOnDemand) {
+			InternalCDORevision revision = super.getRevision(id, loadOnDemand);
+			return revision == null && loadOnDemand ? deleted(this, id, Math.max(applied, getLastUpdateTime())) : revision;
+		}
+	}
+
+	/**
+	 * An element can be read while the news that another user deleted it is on its way to the view. If the view has to
+	 * fetch the element for that, the server has none any more, and CDO 4.28 then counts it as loaded, with nothing in
+	 * it: every read fails with "revision == null", even once the news is here. Until it is, the view shows the element
+	 * as it was; or empty and without a container, where neither the session nor a server without history has that.
+	 *
+	 * @param time the commit the view shows
+	 * @return the revision to show, or {@code null} if the view shows no such element
+	 */
+	private static InternalCDORevision deleted(CDOViewImpl view, CDOID id, long time) {
+		if (!view.isActive() || view.getTimeStamp() != CDOBranchPoint.UNSPECIFIED_DATE
+				|| time == CDOBranchPoint.UNSPECIFIED_DATE) {
+			return null;
+		}
+		InternalCDOSession session = view.getSession();
+		InternalCDORevision last = session.getRevisionManager().getRevision(id, view.getBranch().getPoint(time),
+				session.options().getCollectionLoadingPolicy().getInitialChunkSize(), CDORevision.DEPTH_NONE,
+				session.getRepositoryInfo().isSupportingAudits());
+		if (last != null) {
+			return last;
+		}
+		InternalCDOObject object = view.getObject(id, false);
+		if (object == null || object.cdoState() != CDOState.PROXY) {
+			return null;
+		}
+		InternalCDORevision empty = (InternalCDORevision) CDORevisionFactory.DEFAULT.createRevision(object.eClass());
+		empty.setID(id);
+		empty.setBranchPoint(view.getBranch().getHead());
+		empty.setVersion(CDOBranchVersion.FIRST_VERSION);
+		return empty;
+	}
+
 	/** Knows its own locks by the session's ID, which is another one on each connection. */
-	private static final class Transaction extends CDOTransactionImpl {
-		Transaction(CdoSession session, CDOBranch branch) {
+	private static final class Transaction extends CDOTransactionImpl implements Following {
+		private final CdoIncoming incoming;
+		/** The time of the commit applied last, or now: the view has it as its own time only afterwards. */
+		private long applied;
+
+		Transaction(CdoSession session, CDOBranch branch, EDocumentChangeThread thread) {
 			super(session, branch);
+			incoming = thread == null ? null : new CdoIncoming(thread, this::doInvalidate);
+		}
+
+		@Override
+		public CdoIncoming incoming() {
+			return incoming;
+		}
+
+		@Override
+		protected void doAfterActivate() throws Exception {
+			super.doAfterActivate();
+			if (incoming != null) {
+				incoming.opened();
+			}
+		}
+
+		@Override
+		protected void doDeactivate() throws Exception {
+			if (incoming != null) {
+				incoming.closed();
+			}
+			super.doDeactivate();
+		}
+
+		@Override
+		protected void doInvalidate(ViewInvalidationData data) {
+			applied = data.getLastUpdateTime();
+			super.doInvalidate(data);
+		}
+
+		@Override
+		public void invalidate(ViewInvalidationData data) {
+			if (incoming == null) {
+				super.invalidate(data);
+			} else {
+				incoming.add(data);
+			}
+		}
+
+		@Override
+		public boolean waitForUpdate(long updateTime, long timeoutMillis) {
+			return incoming == null ? super.waitForUpdate(updateTime, timeoutMillis)
+					: incoming.await(updateTime, timeoutMillis, super::waitForUpdate);
+		}
+
+		@Override
+		public InternalCDORevision getRevision(CDOID id, boolean loadOnDemand) {
+			InternalCDORevision revision = super.getRevision(id, loadOnDemand);
+			return revision == null && loadOnDemand ? deleted(this, id, Math.max(applied, getLastUpdateTime())) : revision;
 		}
 
 		void sessionChanged() {
@@ -429,7 +589,38 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 
 	@Override
 	protected InternalCDOTransaction createTransaction(CDOBranch branch) {
-		return new Transaction(this, branch);
+		return new Transaction(this, branch, changeThread.get());
+	}
+
+	@Override
+	protected InternalCDOView createView(CDOBranch branch, long timeStamp) {
+		return new View(this, branch, timeStamp, changeThread.get());
+	}
+
+	/**
+	 * @param thread the thread on which other users' changes come into the view that {@code open} opens
+	 *               ({@link EDocument#OPTION_CHANGE_THREAD}), or {@code null} for one of CDO's
+	 * @return the view
+	 */
+	static CDOView open(EDocumentChangeThread thread, Supplier<CDOView> open) {
+		changeThread.set(thread);
+		try {
+			return open.get();
+		} finally {
+			changeThread.remove();
+		}
+	}
+
+	/** Set while {@link #open} opens a view: CDO creates views without a way to pass anything on. */
+	private static final ThreadLocal<EDocumentChangeThread> changeThread = new ThreadLocal<>();
+
+	/** Applies the changes that wait for the caller's thread. The keeper may be waiting for that, for any view. */
+	private void applyIncoming() {
+		for (InternalCDOView view : getViews()) {
+			if (view instanceof Following following && following.incoming() != null) {
+				following.incoming().applyAll();
+			}
+		}
 	}
 
 	/** @return whether the server took {@code commit}, which an earlier program sent (EDOC-409) */
@@ -507,6 +698,7 @@ final class CdoSession extends RecoveringCDOSessionImpl {
 		Object lock = transaction.getViewMonitor();
 		synchronized (lock) {
 			while (!isCaughtUp()) {
+				applyIncoming();
 				if (!isActive() || !isConnected() || System.nanoTime() > end) {
 					throw new TransportException("The connection was lost while the document was catching up");
 				}

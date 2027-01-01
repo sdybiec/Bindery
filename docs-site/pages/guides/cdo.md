@@ -53,6 +53,18 @@ If the connection drops while Save is committing, the server may already have th
 
 `isConnected()` tells whether the document has its connection, and listeners hear `connectionChanged` when it is lost and when it is back, with other users' changes brought in. The engine checks every 10 seconds that the server still answers; `CdoDocumentEngine.setCheckInterval(Duration)` changes that, and `Duration.ZERO` turns off both the check and connecting in the background. The engine never asks for a password by itself: if the server refuses the one it kept, the next Save asks.
 
+### Changes and the user interface
+
+CDO applies other users' commits on a thread of its own. A viewer that reads a list at that moment fails, for example with a `ConcurrentModificationException`. An application with a user interface therefore names its thread when it creates or opens a document:
+
+```java
+options.put(EDocument.OPTION_CHANGE_THREAD, new EDocumentDisplayThread(display));
+```
+
+Each commit then waits until the display gets to it, and comes in as a whole, with its notifications and `updated`. Save, Save As... and the branch actions bring in what they wait for themselves. Don't let the display's thread wait for an action on another thread without running its event loop: that action may be waiting for the display to apply a change.
+
+`EDocumentDisplayThread` is in `com.humanfactor.emf.bindery.ui`; for another toolkit, implement `EDocumentChangeThread`. Generated editors do this by themselves.
+
 ### After a crash
 
 Uncommitted changes are only in memory until Save. To keep them through a crash, pass a folder with `EDocument.OPTION_RECOVERY_FOLDER`:

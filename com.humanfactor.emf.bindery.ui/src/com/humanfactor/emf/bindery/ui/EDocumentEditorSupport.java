@@ -243,6 +243,10 @@ public class EDocumentEditorSupport {
 			options.putAll(documentOptions);
 		}
 		options.put(EDocument.OPTION_WARNING_HANDLER, EDocumentDialogs.warningHandler(shell));
+		if (PlatformUI.isWorkbenchRunning()) {
+			options.put(EDocument.OPTION_CHANGE_THREAD,
+					new EDocumentDisplayThread(PlatformUI.getWorkbench().getDisplay()));
+		}
 		options.put(EDocumentLinkHandler.OPTION_LINK_HANDLER, EDocumentDialogs.linkHandler(shell));
 		options.put(EDocumentRecoveryHandler.OPTION_RECOVERY_HANDLER, EDocumentDialogs.recoveryHandler(shell));
 		RecoveryFolder.addTo(options);

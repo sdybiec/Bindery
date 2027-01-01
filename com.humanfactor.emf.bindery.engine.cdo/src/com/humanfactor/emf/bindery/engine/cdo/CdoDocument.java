@@ -64,6 +64,7 @@ import com.humanfactor.emf.bindery.core.BasicEDocumentCommandStack;
 import com.humanfactor.emf.bindery.core.EDocument;
 import com.humanfactor.emf.bindery.core.EDocumentAttachments;
 import com.humanfactor.emf.bindery.core.EDocumentBranches;
+import com.humanfactor.emf.bindery.core.EDocumentChangeThread;
 import com.humanfactor.emf.bindery.core.EDocumentCommandStack;
 import com.humanfactor.emf.bindery.core.EDocumentCommit;
 import com.humanfactor.emf.bindery.core.EDocumentConflict;
@@ -88,6 +89,7 @@ import com.humanfactor.emf.bindery.core.EDocumentSynchronization;
 import com.humanfactor.emf.bindery.core.EDocumentWarningHandler;
 
 import org.eclipse.emf.cdo.view.CDOQuery;
+import org.eclipse.emf.cdo.view.CDORevisionPrefetchingPolicy;
 import org.eclipse.emf.cdo.CDOState;
 import org.eclipse.emf.cdo.common.revision.CDOIDAndVersion;
 import org.eclipse.emf.cdo.common.revision.CDORevision;
@@ -283,7 +285,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			this.editingDomain = new Domain(adapterFactory, commandStack, resourceSet);
 		}
 		this.attachments = new CdoAttachments(this, engine);
-		this.view = opener.apply(resourceSet, this.readOnly);
+		this.view = open(() -> opener.apply(resourceSet, this.readOnly));
 		view.addListener(viewListener);
 		configureView();
 		startRecovery();
@@ -967,7 +969,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 		if (readOnly) {
 			view.removeListener(viewListener);
 			view.close();
-			view = session.openTransaction(resourceSet);
+			view = open(() -> session.openTransaction(resourceSet));
 			view.addListener(viewListener);
 			configureView();
 			readOnly = false;
@@ -1188,14 +1190,33 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 	 * Other users' locks and unlocks reach the view's lock states (EDOC-704, ON-10, the lock overlays of
 	 * 04-icons.md), and elements other users deleted notify their adapters (ON-03).
 	 */
+	/** Opens the document's view, which takes other users' changes on the thread the application named (SPI-11). */
+	private CDOView open(Supplier<CDOView> opener) {
+		return CdoSession.open(options.get(OPTION_CHANGE_THREAD) instanceof EDocumentChangeThread t ? t : null, opener);
+	}
+
 	private void configureView() {
 		// ON-04: an element of a list that isn't loaded yet is fetched with those after it, which are likely next.
-		view.options().setRevisionPrefetchingPolicy(CDOUtil.createRevisionPrefetchingPolicy(PREFETCHED));
+		CDORevisionPrefetchingPolicy next = CDOUtil.createRevisionPrefetchingPolicy(PREFETCHED);
+		view.options().setRevisionPrefetchingPolicy((revisions, point, owner, feature, list, index, id) -> {
+			if (isLoaded(id)) {
+				return List.of(); // as the next case
+			}
+			// ON-03: the server has no element any more whose deletion is on the way, and would be asked at every read.
+			List<CDOID> ids = next.loadAhead(revisions, point, owner, feature, list, index, id);
+			ids.removeIf(this::isLoaded);
+			return ids;
+		});
 		view.options().setLockNotificationEnabled(true);
 		view.options().setDetachmentNotificationEnabled(true);
 		if (view instanceof CDOTransaction transaction) {
 			transaction.addTransactionHandler(changeHandler);
 		}
+	}
+
+	private boolean isLoaded(CDOID id) {
+		InternalCDOObject object = (InternalCDOObject) view.getObject(id, false);
+		return object != null && object.cdoState() != CDOState.PROXY;
 	}
 
 	// --- Business keys (SH-10) ---
@@ -2863,6 +2884,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			if (branch == view.getBranch()) {
 				return;
 			}
+			catchUp(view.getBranch()); // a change that came after the switch would be for neither branch
 			catchUp(branch);
 			CDOView probe = session.openView(branch, CDOBranchPoint.UNSPECIFIED_DATE, new ResourceSetImpl());
 			try {
@@ -2900,6 +2922,7 @@ public final class CdoDocument implements EDocument, EDocumentSynchronization {
 			if (source == view.getBranch()) {
 				return;
 			}
+			catchUp(view.getBranch()); // the merge starts from what the document shows
 			catchUp(source);
 			endMerge();
 			moving = true;

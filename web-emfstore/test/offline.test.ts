@@ -514,3 +514,168 @@ test("WEB-08: without a storage, changes wait in memory for the next Open", asyn
   await library.close();
   expect(await engine.hasPending()).toBe(false);
 });
+
+test("WEB-09: Checkout replaces the local copy after asking, once the server has answered", async () => {
+  const page = await load();
+  let library = await page.open();
+  setTitle(library, 0, "Mine");
+  await expect(page.engine.checkout(LIBRARY)).rejects.toEqual(code("EDOC-105"));
+  await library.close("save");
+  server.elements.get("b")!.values.title = "Theirs";
+  server.version = 2;
+
+  await expect(page.engine.checkout(LIBRARY)).rejects.toEqual(code("EDOC-103"));
+  await expect(page.engine.checkout(LIBRARY, answer(false))).rejects.toEqual(code("EDOC-103"));
+  server.isOnline = false;
+  await expect(page.engine.checkout(LIBRARY, answer(true))).rejects.toEqual(code("EDOC-601"));
+  server.isOnline = true;
+  await expect(page.engine.checkout(`${PROJECT}/Missing`, answer(true))).rejects.toEqual(code("EDOC-101"));
+  library = await page.open();
+  expect(titles(library), "nothing is lost until then").toEqual(["Mine", "B"]);
+  await library.close();
+
+  const given = answer(true);
+  library = (await page.engine.checkout(LIBRARY, given)) as EmfStoreDocument;
+  expect([given.asked, titles(library), library.hasPending]).toEqual([["EDOC-103"], ["A", "Theirs"], false]);
+  await library.close();
+  expect(titles(await (await reload()).open())).toEqual(["A", "Theirs"]);
+});
+
+test("WEB-09: Checkout without a local copy is an Open that needs the server", async () => {
+  const page = await load();
+  server.isOnline = false;
+  await expect(page.engine.checkout(LIBRARY)).rejects.toEqual(code("EDOC-601"));
+  server.isOnline = true;
+  const library = (await page.engine.checkout(LIBRARY)) as EmfStoreDocument;
+  expect(titles(library)).toEqual(["A", "B"]);
+});
+
+test("WEB-09: Checkout gets out of a local copy that can't be opened any more", async () => {
+  const old = await (await load()).open();
+  setTitle(old, 0, "Mine");
+  await old.close("save");
+  storage.replace(NS, "http://example.com/shelf/old");
+  const page = await load();
+  await expect(page.open()).rejects.toEqual(code("EDOC-201"));
+  expect(titles(await page.engine.checkout(LIBRARY, answer(true)))).toEqual(["A", "B"]);
+});
+
+test("WEB-09: local copies are listed and removed without the server, after asking if changes are lost", async () => {
+  let page = await load();
+  expect(await page.engine.localCopies("models.example.com")).toEqual([]);
+  const library = await page.open();
+  const before = Date.now();
+  setTitle(library, 0, "Mine");
+  await library.save();
+  await expect(page.engine.removeLocalCopy(PROJECT, answer(true))).rejects.toEqual(code("EDOC-105"));
+  await library.close();
+
+  page = await reload();
+  const [copy, ...others] = await page.engine.localCopies("models.example.com");
+  expect([copy, others]).toEqual([{ uri: PROJECT, name: "Library", hasPending: true, savedAt: expect.any(Date) }, []]);
+  expect(copy.savedAt.getTime()).toBeGreaterThanOrEqual(before);
+  await expect(page.engine.removeLocalCopy(LIBRARY)).rejects.toEqual(code("EDOC-103"));
+  await expect(page.engine.removeLocalCopy(copy.uri, answer(false))).rejects.toEqual(code("EDOC-103"));
+  expect(await page.engine.hasPending()).toBe(true);
+  await page.engine.removeLocalCopy(copy.uri, answer(true));
+  expect([await page.engine.localCopies("models.example.com"), await page.engine.hasPending()]).toEqual([[], false]);
+  await page.engine.removeLocalCopy(copy.uri); // there is none any more
+  await expect(page.open()).rejects.toEqual(code("EDOC-601"));
+
+  server.isOnline = true;
+  page = await load();
+  await (await page.open()).close();
+  const given = answer(true);
+  await page.engine.removeLocalCopy(PROJECT, given);
+  expect(given.asked, "nothing would be lost").toEqual([]);
+});
+
+test("WEB-09: a copy that another tab has isn't replaced or removed", async () => {
+  const [one, two] = [await load(), await load()];
+  const library = await one.open();
+  setTitle(library, 0, "Mine");
+  await library.save();
+  await expect(two.engine.checkout(LIBRARY, answer(true))).rejects.toEqual(code("EDOC-112"));
+  await expect(two.engine.removeLocalCopy(PROJECT, answer(true))).rejects.toEqual(code("EDOC-112"));
+  const shown = await two.open(answer(true));
+  await library.close();
+  await expect(two.engine.checkout(LIBRARY, answer(true))).rejects.toEqual(code("EDOC-105"));
+  await shown.close();
+  expect(titles(await two.open())).toEqual(["Mine", "B"]);
+});
+
+test("WEB-09: changes that another tab saved while the user was asked are asked about again", async () => {
+  const [one, two] = [await load(), await load()];
+  await (await one.open()).close();
+  const asked: string[] = [];
+  const confirm = async ({ error }: EDocumentDiagnostic) => {
+    asked.push(error.code);
+    if (asked.length === 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const library = await one.open();
+      setTitle(library, 0, "Mine");
+      await library.close("save");
+      return true;
+    }
+    return false;
+  };
+  await expect(two.engine.checkout(LIBRARY, { confirm })).rejects.toEqual(code("EDOC-103"));
+  expect(asked.length).toBe(2);
+  expect(titles(await two.open())).toEqual(["Mine", "B"]);
+});
+
+test("WEB-09: Open waits for a Checkout, and Checkout for an Open", async () => {
+  const page = await load();
+  const library = await page.open();
+  setTitle(library, 0, "Mine");
+  await library.close("save");
+  const [replaced, opened] = await Promise.all([page.engine.checkout(LIBRARY, answer(true)), page.open()]);
+  expect([opened === replaced, titles(opened)]).toEqual([true, ["A", "B"]]);
+  await opened.close();
+  const opening = page.open();
+  await expect(Promise.all([page.engine.checkout(LIBRARY, answer(true)), opening])).rejects.toEqual(code("EDOC-105"));
+  await (await opening).close();
+});
+
+test("WEB-09: a user's name is needed to tell whose copies are meant", async () => {
+  const client = new EmfStoreClient({ url: "https://server", storage, fetch: server.fetch });
+  const engine = new EmfStoreDocumentEngine({ client: () => client });
+  await expect(engine.localCopies("models.example.com")).rejects.toEqual(code("EDOC-501"));
+  await expect(engine.removeLocalCopy(PROJECT)).rejects.toEqual(code("EDOC-501"));
+});
+
+test("without a storage, Checkout and removing drop the changes in memory", async () => {
+  const client = new EmfStoreClient({ url: "https://server", fetch: server.fetch });
+  await client.logIn("alice", "");
+  const engine = new EmfStoreDocumentEngine({ client: () => client });
+  for (const drop of [() => engine.checkout(LIBRARY, answer(true)).then((each) => each.close()), () => engine.removeLocalCopy(PROJECT, answer(true))]) {
+    const library = (await engine.open(LIBRARY)) as EmfStoreDocument;
+    setTitle(library, 0, "Mine");
+    await library.close("save");
+    expect([await engine.hasPending(), await engine.localCopies("models.example.com")]).toEqual([true, []]);
+    await expect(engine.checkout(LIBRARY)).rejects.toEqual(code("EDOC-103"));
+    await expect(engine.removeLocalCopy(PROJECT)).rejects.toEqual(code("EDOC-103"));
+    await drop();
+    expect(await engine.hasPending()).toBe(false);
+  }
+  expect(server.titles).toEqual(["A", "B"]);
+});
+
+test("WEB-09: a copy on its way out is waited for, and Checkout leaves nothing open", async () => {
+  const page = await load();
+  const close = Project.prototype.close;
+  let removing: Promise<void> | undefined;
+  const closed = vi.spyOn(Project.prototype, "close").mockImplementation(async function (this: Project) {
+    removing ??= page.engine.removeLocalCopy(PROJECT);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await close.call(this);
+  });
+  await (await page.open()).close();
+  await removing;
+  expect(await page.engine.localCopies("models.example.com")).toEqual([]);
+
+  await (await page.open()).close();
+  closed.mockClear();
+  await (await page.engine.checkout(LIBRARY, answer(true))).close();
+  expect(closed, "what it looked at first, and the document's copy").toHaveBeenCalledTimes(2);
+});

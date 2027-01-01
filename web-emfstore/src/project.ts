@@ -52,6 +52,8 @@ export class EmfStoreProject {
   readonly #release: (closed: Promise<void>) => void;
   /** The actions that need the copy though no document may use it yet. */
   #users = 0;
+  /** What waits for the last of them to end. */
+  readonly #whenLeft: (() => void)[] = [];
   /** Ends once the copy is let go, so that it can be opened again, also by another tab. Null before. */
   closed: Promise<void> | null = null;
   /** Whether the device may have unsaved edits: a Commit that failed stored what it sent, with edits made meanwhile. */
@@ -152,6 +154,24 @@ export class EmfStoreProject {
   leave(): void {
     this.#users--;
     this.#releaseIfUnused();
+    if (this.#users === 0) {
+      this.#whenLeft.splice(0).forEach((each) => each());
+    }
+  }
+
+  /** Waits until no action needs the copy. Documents may still be open. */
+  async left(): Promise<void> {
+    while (this.#users > 0) {
+      await new Promise<void>((resolve) => this.#whenLeft.push(resolve));
+    }
+  }
+
+  /** Lets go of the copy, with its edits. Only while nothing uses it. */
+  drop(): void {
+    if (this.closed === null) {
+      this.closed = this.copy.close();
+      this.#release(this.closed);
+    }
   }
 
   remove(document: EmfStoreDocument): void {
@@ -165,9 +185,8 @@ export class EmfStoreProject {
       return;
     }
     this.#stopFollowing?.();
-    if (this.#users === 0 && this.closed === null && (this.copy.isStored || !this.copy.hasEdits)) {
-      this.closed = this.copy.close();
-      this.#release(this.closed);
+    if (this.#users === 0 && (this.copy.isStored || !this.copy.hasEdits)) {
+      this.drop();
     }
   }
 

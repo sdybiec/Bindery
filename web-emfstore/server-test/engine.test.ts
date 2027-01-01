@@ -9,6 +9,7 @@
 import { ResourceSet } from "@emf-sapwood/core";
 import { afterEach, beforeAll, expect, test } from "vitest";
 import { EDocumentEngines } from "@humanfactor/bindery-web";
+import type { EmfStoreDocument } from "../src/index.ts";
 import { add, answering, closeAll, Connection, issue, issues, newPage, newProject, newStorage, open, registerModel, set, setup, titles, tracker, until } from "./support.ts";
 
 beforeAll(registerModel);
@@ -424,6 +425,33 @@ test("WEB-09: one tab at a time has a project's copy, and another shows it read-
   await shown.close();
   await orders.close();
   expect(titles(await open(two, uri))).toEqual(["Mine", "Order 2"]);
+});
+
+test("WEB-09: Checkout replaces a local copy, and copies are listed and removed", async () => {
+  const project = newProject();
+  const uri = `${project}/sales/Orders`;
+  const server = project.split("/")[2];
+  const storage = newStorage();
+  const page = await newPage(storage);
+  let orders = await open(page, uri);
+  set(orders, issues(orders)[0], "title", "Mine");
+  await orders.close("save");
+  const other = await open(await newPage(), uri);
+  set(other, issues(other)[0], "title", "Theirs");
+  await other.commit("Theirs");
+
+  await expect(page.checkout(uri)).rejects.toEqual(code("EDOC-103"));
+  const [copy] = await page.localCopies(server);
+  expect([copy.uri, copy.name !== "", copy.hasPending]).toEqual([project, true, true]);
+  orders = (await page.checkout(uri, answering(true))) as EmfStoreDocument;
+  expect([titles(orders), orders.hasPending]).toEqual([["Theirs", "Order 2"], false]);
+  const tab = await newPage(storage);
+  await expect(tab.removeLocalCopy(project)).rejects.toEqual(code("EDOC-112"));
+  await orders.close();
+
+  await tab.removeLocalCopy(project);
+  expect(await page.localCopies(server)).toEqual([]);
+  expect(titles(await open(page, uri))).toEqual(["Theirs", "Order 2"]);
 });
 
 test("a page can have many projects in use", async () => {

@@ -31,6 +31,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
@@ -259,7 +260,10 @@ final class CdoRecovery {
 						if (sending) {
 							sentBytes.add(now);
 						}
-						bytes = file(transaction, now, !sending);
+						// The write that was due for the edits may come after the Save that sent them.
+						boolean since = sentBytes.isEmpty()
+								|| !Arrays.equals(now, sentBytes.get(sentBytes.size() - 1));
+						bytes = file(transaction, now, since);
 					}
 				} finally {
 					transaction.unlockView();
@@ -294,6 +298,7 @@ final class CdoRecovery {
 		return bytes.toByteArray();
 	}
 
+	/** @param since whether {@code now} has edits that the last Save didn't send */
 	private byte[] file(InternalCDOTransaction transaction, byte[] now, boolean since) throws IOException {
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 		ExtendedDataOutputStream out = new ExtendedDataOutputStream(bytes);

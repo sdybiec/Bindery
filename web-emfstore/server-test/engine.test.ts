@@ -7,11 +7,12 @@
 // SPDX-License-Identifier: EPL-2.0
 
 import { ResourceSet } from "@emf-sapwood/core";
-import { beforeAll, expect, test } from "vitest";
+import { afterEach, beforeAll, expect, test } from "vitest";
 import { EDocumentEngines } from "@humanfactor/bindery-web";
-import { add, answering, issue, issues, newPage, newProject, open, registerModel, set, setup, titles, tracker, until } from "./support.ts";
+import { add, answering, closeAll, issue, issues, newPage, newProject, open, registerModel, set, setup, titles, tracker, until } from "./support.ts";
 
 beforeAll(registerModel);
+afterEach(closeAll);
 
 const code = (expected: string) => expect.objectContaining({ code: expected });
 
@@ -322,4 +323,30 @@ test("a read-only document can't be saved or committed", async () => {
   const orders = await open(await newPage(), `${newProject()}/sales/Orders`, { readOnly: true });
   expect(orders.isReadOnly).toBe(true);
   await expect(orders.commit("")).rejects.toEqual(code("EDOC-402"));
+});
+
+test("a page can have many projects in use", async () => {
+  const page = await newPage();
+  const documents = [];
+  for (let i = 0; i < 8; i++) {
+    documents.push(await open(page, `${newProject()}/sales/Orders`));
+  }
+  add(documents[7], documents[7].root, "issues", issue("Order 3"));
+  await documents[7].commit("Order 3");
+  expect(documents[7].hasPending).toBe(false);
+});
+
+test.runIf("document" in globalThis)("a page of a site that the server doesn't allow gets nothing", async () => {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts"); // so its origin isn't this page's
+  const url = JSON.stringify(`${setup.url}/web/v1/login`);
+  const body = JSON.stringify(JSON.stringify({ user: setup.user, password: setup.password }));
+  frame.srcdoc = `<script>fetch(${url}, { method: "POST", headers: { "Content-Type": "application/json" }, body: ${body} })
+    .then(() => "answered", () => "refused").then((result) => parent.postMessage({ result }, "*"))</script>`;
+  const result = new Promise((resolve) => {
+    addEventListener("message", ({ source, data }) => source === frame.contentWindow && resolve(data.result));
+  });
+  document.body.append(frame);
+  expect(await result).toBe("refused");
+  frame.remove();
 });

@@ -16,7 +16,8 @@
   ],
   "scripts": {
     "test": "vitest run --dir test",
-    "test:server": "vitest run --dir server-test"
+    "test:server": "vitest run --dir server-test",
+    "test:chromium": "vitest run --dir server-test --browser.enabled"
   },
   "dependencies": {
     "@emf-sapwood/core": "0.5.2",
@@ -27,6 +28,7 @@
     "emfstore-web-client": "2.14.0"
   },
   "devDependencies": {
+    "@vitest/browser": "2.1.9",
     "vitest": "2.1.9"
   }
 }

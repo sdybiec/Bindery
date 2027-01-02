@@ -7,8 +7,8 @@ The EMFStore engine keeps each document as a project on an EMFStore server. It u
 ## Get the server
 
 Download the server for Linux, Windows or macOS from the fork's
-[release 2.16.2](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/releases/tag/v2.16.2). To build it into a product
-of your own, take its bundles from the release's p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.16.2/`.
+[release 2.16.3](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/releases/tag/v2.16.3). To build it into a product
+of your own, take its bundles from the release's p2 site, `https://sdybiec.github.io/org.eclipse.emf.emfstore.core/releases/2.16.3/`.
 Use the client and server of the same version.
 
 A 2.0.0 server stored commits as links that are empty after a restart, though not those of clients that use Bindery's
@@ -23,27 +23,39 @@ answers over HTTPS through the Jetty it embeds, so it doesn't need a servlet con
 To upgrade stored projects when the metamodel changes, you also install EMFStore's Cambium migration on the server,
 with the application's upgraders (see [Upgrades](#upgrades)).
 
-To run it in a container, use the image `ghcr.io/sdybiec/emfstore-server:2.16.2`
-([In a container](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.16.2/docs/administration.md#in-a-container)).
+To run it in a container, use the image `ghcr.io/sdybiec/emfstore-server:2.16.3`
+([In a container](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.16.3/docs/administration.md#in-a-container)).
 
 ## Configure the server
 
 The server reads `conf/es.properties` in its folder, but fills in no missing setting, so start from the
 `es.properties` that EMFStore writes when it first starts and change what you need. An environment variable can set each
 of them too, such as `EMFSTORE_CONNECTION_PORT` for `emfstore.connection.port`, except the keystore's
-([Settings from environment variables](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.16.2/docs/administration.md#settings-from-environment-variables)).
+([Settings from environment variables](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.16.3/docs/administration.md#settings-from-environment-variables)).
 The settings Bindery's tests and showcase set:
 
 | Property | What to set |
 | --- | --- |
 | `emfstore.connection.port` | The port clients connect to. Bindery addresses omit it when it is 8080 |
 | `emfstore.serialization.allow` | `com.humanfactor.emf.bindery.core.EDocumentAttachment;com.humanfactor.emf.bindery.core.EDocumentAttachment$SerializedForm`, if documents hold attachments. The server refuses other serialized values, so a Commit that sets an attachment fails without it |
+| `emfstore.checksum.timezone` | The old server's time zone, such as `America/New_York`, if you move a server and your models have dates ([Time zone](#time-zone)). Bindery's tests and showcase don't set it |
 | `emfstore.keystore.alias`, `emfstore.keystore.password` | The key in the server's own keystore (below) |
 | `emfstore.accesscontrol.authentication.superuser` | The super user's name |
 | `emfstore.accesscontrol.authentication.superuser.password` | The super user's password. The server replaces it with a salted hash. Without one, it makes one and writes it to `conf/initial-super-user-password.txt` |
 
 The server keeps its files in the folder its location provider gives (extension point
 `org.eclipse.emf.emfstore.server.locationProvider`).
+
+## Time zone
+
+If your models have dates (`EDate`), EMFStore's checksum of a project depends on a time zone. The server uses its
+computer's and tells the clients, which can be in any other. This needs 2.16.3 on both sides: with an older client or
+server in another time zone than the other, a Commit fails although the server stored it.
+
+Keep the time zone when you move the server. Containers usually run in UTC, so set `emfstore.checksum.timezone` to the old
+server's time zone before you first start the new one. Without it, `check` reports wrong checksums and Update can fail,
+though nothing is damaged
+([Time zone](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.16.3/docs/administration.md#time-zone)).
 
 ## Certificates
 
@@ -59,7 +71,7 @@ EMFStore's client trusts a server only by a certificate it holds, and a new clie
 To replace the server's certificate without interrupting users, prepare the next one with `certificate-prepare` and switch
 later with `certificate-switch`. Clients learn the next certificate when they sign in to the server. A client that didn't
 sign in between the two needs `addServer` with the new certificate
-([The server's certificate](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.16.2/docs/administration.md#the-servers-certificate)).
+([The server's certificate](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.16.3/docs/administration.md#the-servers-certificate)).
 
 Every call to the server fails on a client that was never given the certificate. A server that still uses the keystore
 EMFStore 1.x shipped needs a new one, because everybody has that key.
@@ -111,7 +123,7 @@ When an application deletes a document ([Details and deletion](../guides/sharing
 privacy, have a server administrator do the deletion, then run `trash-purge`. When the user is an administrator of
 that project but not of the server, its attachments stay on the server's disk until you remove them. Backups still
 hold the project
-([Deleted projects](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.16.2/docs/administration.md#deleted-projects)).
+([Deleted projects](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.16.3/docs/administration.md#deleted-projects)).
 
 EMFStore keeps a whole project in memory, on the server and the client. Update and Checkout fetch large change sets in
 pages of at most 10,000 operations. Documents too large for memory belong on Vellum or CDO.
@@ -120,7 +132,7 @@ pages of at most 10,000 operations. Documents too large for memory belong on Vel
 
 To stop changes for a while, for example before you move the server, put it in maintenance with
 `maintenance on --message "Back at 5 pm."` and end it with `maintenance off`
-([EMFStore's administration guide](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.16.2/docs/administration.md#maintenance-and-stopping)).
+([EMFStore's administration guide](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.16.3/docs/administration.md#maintenance-and-stopping)).
 A restart ends it too. Meanwhile:
 
 - Users can sign in, open, check out and update documents, and save to their local copies.
@@ -134,7 +146,7 @@ Set `emfstore.admin.backup.time`, such as `02:15`, and the server makes a backup
 `emfstore.admin.backup.password` it encrypts them; without that password nobody can restore them. EMFStore's command line
 also backs up a running server, restores one project from a backup (`project-restore`), and checks
 that every stored version can still be read (`check`). See
-[EMFStore's administration guide](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.16.2/docs/administration.md#backup-and-restore).
+[EMFStore's administration guide](https://github.com/sdybiec/org.eclipse.emf.emfstore.core/blob/v2.16.3/docs/administration.md#backup-and-restore).
 After you restore an older state, users whose local copies are ahead of it get
 [EDOC-705](../reference/errors.md#edoc-705). They save their work with Save On... and check the document out again.
 
